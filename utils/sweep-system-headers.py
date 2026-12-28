@@ -13,7 +13,7 @@ Usage:
       [--scan DIR ...] [--glob PATTERN ...] [--exclude PATTERN ...]
       [--promised FILE] [--expected FILE] [--jobs N] [--keep DIR] [-v]
       [--parse [--parse-cc COMMAND ...] [--rejected FILE] [--write-rejected FILE]
-               [--refused FILE] [--write-refused FILE] [--partial]]
+               [--refused FILE] [--write-refused FILE] [--differing FILE] [--partial]]
 
 subc run natively:
   --native            subc preprocesses each header with its own macros and its own
@@ -78,7 +78,9 @@ The parser (utils/sweep_parse.py says how a header is checked and what its resul
                       the headers of those that do are swept, whatever the patterns. The reason
                       is the first error; its line and its column do not count. The line with `*`
                       as the header has the totals of the run that wrote the file, for all the
-                      compilers of it, as in `gcc 13.3.0 + clang 18.1.3`;
+                      compilers of it, as in `gcc 13.3.0 + clang 18.1.3`. A line of a run without
+                      --native lacks the numbers of the reference's own readings; they are not
+                      judged then;
   --write-rejected FILE  write the rejections and the totals of this run to FILE, in the place of
                       the lines of its target and compilers, unless anything else failed. The
                       lines of headers that this run did not sweep stay, unless the header is
@@ -91,18 +93,26 @@ The parser (utils/sweep_parse.py says how a header is checked and what its resul
   --write-refused FILE  write the refusals of this run to FILE, as --write-rejected does the
                       rejections. A header that is refused for the first time takes its assertions
                       from the totals: give --write-rejected too then;
+  --differing FILE    the assertions of subc that are known to fail after what the reference makes
+                      of a header by itself, one per line: TARGET<TAB>ASSERTION<TAB>REASON, the
+                      assertion as this script names it (`sizeof struct S`). Only a run with
+                      --native has that check; a --subc-arg that changes the C library (--sysroot)
+                      needs its like in --cc;
   --partial           the run is of some of the headers by intent (a --glob or a --scan of a few):
-                      its totals are neither judged nor written.
+                      its totals are neither judged nor written, and a known difference may be
+                      missing.
 After the summary, one more line has the numbers of headers by result, of assertions and of
 bit-fields; assertions that are for none of the compilers are apart. With -v the members that
 nothing can name, and so no assertion, are listed. The run fails also on a header that a reference
 rejects and that is promised, not recorded or recorded for another reason, on one recorded that is
 not rejected, on a header that subc refuses and that is not recorded or recorded for another reason,
-on one recorded that is not refused, on every other result but `clean` and `disagreement`, and if no
-header is clean or there was no assertion. With --rejected it fails if there are fewer clean
-headers, assertions or bit-fields than recorded, or more disagreements or members that nothing can
-name, or if no totals are recorded for its target and compilers; a difference the other way is a
-note.
+on one recorded that is not refused, on an assertion that fails after the reference's own reading
+and is not recorded, on one recorded that fails in no header, on every other result but `clean` and
+`disagreement`, and if no header is clean or there was no assertion. With --rejected it fails if
+there are fewer clean headers, assertions or bit-fields than recorded, or more disagreements or
+members that nothing can name, or if no totals are recorded for its target and compilers; with
+--native also if fewer assertions were checked after the reference's own readings, or more left out
+as what they are about is not there. A difference the other way is a note.
 
 It needs Python 3.8 or later.
 """
@@ -686,6 +696,9 @@ def parse_args(argv):
                          "target<TAB>header<TAB>reason lines")
     ap.add_argument("--write-refused", metavar="FILE",
                     help="record the refusals of this run in FILE")
+    ap.add_argument("--differing", metavar="FILE",
+                    help="the assertions that fail after what the reference makes of a header by "
+                         "itself, as target<TAB>assertion<TAB>reason lines")
     ap.add_argument("--partial", action="store_true",
                     help="the run is of some of the headers: neither judge nor record its totals")
     ap.add_argument("-v", "--verbose", action="store_true", help="list every header")
@@ -707,9 +720,11 @@ def parse_args(argv):
         for name, given in (("--parse-cc", args.parse_cc), ("--rejected", args.rejected),
                             ("--write-rejected", args.write_rejected),
                             ("--refused", args.refused), ("--write-refused", args.write_refused),
-                            ("--partial", args.partial)):
+                            ("--differing", args.differing), ("--partial", args.partial)):
             if given:
                 ap.error(f"{name} is allowed with --parse only")
+    if args.differing and not args.native:
+        ap.error("--differing is allowed with --native only")
     try:
         args.cc_cmd = shlex.split(args.cc)
     except ValueError as e:
@@ -833,6 +848,8 @@ def sweep(args, parser_mode) -> int:
     reasons = [f"{len(failed)} headers"] if failed else []
     if parse and outcome.totals_failed:
         reasons.append("totals")
+    if parse and outcome.differences_failed:
+        reasons.append("differences")
     if reasons:
         print(f"SWEEP: FAILED ({', '.join(reasons)})")
         return 1

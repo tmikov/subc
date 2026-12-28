@@ -6,12 +6,13 @@
 # --write-rejected (once per target; comments are kept):
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc gcc \
 #       --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
-#       --parse --parse-cc gcc --parse-cc clang --write-rejected utils/sweep-rejected.txt
+#       --parse --parse-cc gcc --parse-cc clang \
+#       --differing utils/sweep-differing.txt --write-rejected utils/sweep-rejected.txt
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --subc-arg=--target=aarch64-linux-gnu \
 #       --native --cc aarch64-linux-gnu-gcc \
 #       --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
 #       --parse --parse-cc aarch64-linux-gnu-gcc --parse-cc "clang --target=aarch64-linux-gnu" \
-#       --write-rejected utils/sweep-rejected.txt
+#       --differing utils/sweep-differing.txt --write-rejected utils/sweep-rejected.txt
 aarch64-linux-gnu	clang 18.1.3	asm-generic/ucontext.h	ucontext.h:8:2: error: unknown type name 'stack_t'
 aarch64-linux-gnu	clang 18.1.3	asm/ucontext.h	ucontext.h:25:2: error: unknown type name 'stack_t'
 aarch64-linux-gnu	clang 18.1.3	bits/getopt_core.h	getopt_core.h:28:1: error: unknown type name '__BEGIN_DECLS'
@@ -78,7 +79,7 @@ aarch64-linux-gnu	gcc 13.3.0	z3_optimization.h	z3_optimization.h:43:5: error: un
 aarch64-linux-gnu	gcc 13.3.0	z3_polynomial.h	z3_polynomial.h:43:4: error: unknown type name 'Z3_ast_vector'
 aarch64-linux-gnu	gcc 13.3.0	z3_rcf.h	z3_rcf.h:38:16: error: expected '=', ',', ';', 'asm' or '__attribute__' before 'Z3_rcf_del'
 aarch64-linux-gnu	gcc 13.3.0	z3_spacer.h	z3_spacer.h:45:4: error: unknown type name 'Z3_lbool'
-aarch64-linux-gnu	gcc 13.3.0 + clang 18.1.3	*	clean=1149 assertions=436245 bit-fields=748 disagreements=0 unnameable=0
+aarch64-linux-gnu	gcc 13.3.0 + clang 18.1.3	*	clean=1149 assertions=436245 bit-fields=748 disagreements=0 unnameable=0 own-assertions=253558 own-left-out=1
 x86_64-linux-gnu	clang 18.1.3	asm-generic/ucontext.h	ucontext.h:8:2: error: unknown type name 'stack_t'
 x86_64-linux-gnu	clang 18.1.3	asm/ucontext.h	ucontext.h:8:2: error: unknown type name 'stack_t'
 x86_64-linux-gnu	clang 18.1.3	bits/getopt_core.h	getopt_core.h:28:1: error: unknown type name '__BEGIN_DECLS'
@@ -143,4 +144,4 @@ x86_64-linux-gnu	gcc 13.3.0	z3_optimization.h	z3_optimization.h:43:5: error: unk
 x86_64-linux-gnu	gcc 13.3.0	z3_polynomial.h	z3_polynomial.h:43:4: error: unknown type name 'Z3_ast_vector'
 x86_64-linux-gnu	gcc 13.3.0	z3_rcf.h	z3_rcf.h:38:16: error: expected '=', ',', ';', 'asm' or '__attribute__' before 'Z3_rcf_del'
 x86_64-linux-gnu	gcc 13.3.0	z3_spacer.h	z3_spacer.h:45:4: error: unknown type name 'Z3_lbool'
-x86_64-linux-gnu	gcc 13.3.0 + clang 18.1.3	*	clean=1106 assertions=387095 bit-fields=458 disagreements=0 unnameable=0
+x86_64-linux-gnu	gcc 13.3.0 + clang 18.1.3	*	clean=1105 assertions=385782 bit-fields=458 disagreements=0 unnameable=0 own-assertions=224646 own-left-out=1

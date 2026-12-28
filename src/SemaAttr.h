@@ -116,7 +116,7 @@ unsigned Sema_attrOn(DeclKind kind, QualType type);
 ///   supported for integer and floating-point types` for any other non-integer type; a mode
 ///   Clang does not know is `unknown machine mode 'X'`, `XI` `unsupported machine mode 'XI'`;
 ///   the other modes Clang knows (floating, complex, vector) are subc's error `machine mode 'X'
-///   is not supported`, which makes the declaration invalid.
+///   is not supported yet`, which makes the declaration invalid.
 ///
 /// \param s The state (must not be NULL).
 /// \param kind The kind of the declaration: DECL_VAR, DECL_FUNCTION, DECL_TYPEDEF, DECL_PARAM
