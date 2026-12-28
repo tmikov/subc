@@ -65,11 +65,7 @@ void Sema_keepConflicting(Sema *s, Decl *d) {
   kept->hidesLinked = kept->hidesLinked || d->linkage != LINKAGE_NONE;
 }
 
-/// \param fn A function declaration.
-/// \return whether its body is a GNU89 inline definition (Clang's canRedefineFunction()):
-///   `extern` and `inline` written on it, and the `gnu_inline` attribute; such a body is not an
-///   external definition, and another definition may follow it.
-static bool isGnuInlineDefinition(const Decl *fn) {
+bool Sema_isGnuInlineDefinition(const Decl *fn) {
   return fn->kind == DECL_FUNCTION && fn->gnuInline && fn->isInline && (fn->storage & SC_EXTERN);
 }
 
@@ -163,14 +159,16 @@ void Sema_linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type) {
     defs->newestBody = Sema_bodyNumber(s);
   }
   d->type = type;
-  d->linkage = old->linkage;
+  // A static function may follow a GNU89 inline definition.
+  if (d->kind != DECL_FUNCTION || !(d->storage & SC_STATIC))
+    d->linkage = old->linkage;
   inheritAttrs(s, d, old);
   inheritKeptAttrs(s, d, old);
   if (d->definition == DEF_FULL && d->kind != DECL_TYPEDEF) {
     // The latest valid one: an invalid definition (an earlier redefinition) does not count, as
     // in Clang.
     const Decl *p = Decl_defs(old)->lastValid;
-    if (p && !isGnuInlineDefinition(p)) {
+    if (p && !Sema_isGnuInlineDefinition(p)) {
       // Clang links a redefinition but marks it invalid.
       Sema_errorNamed(s, d, "redefinition of '%s'");
       Sema_noteEarlierDecl(s, p, true);

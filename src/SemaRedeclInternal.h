@@ -45,6 +45,13 @@ void Sema_errorNamed(Sema *s, const Decl *d, const char *format);
 /// \param old The earlier one.
 void Sema_errorOtherKind(Sema *s, const Decl *d, const Decl *old);
 
+/// \param fn A declaration.
+/// \return whether it is a function whose body is, or would be, a GNU89 inline definition (Clang's
+///   canRedefineFunction()): `extern` and `inline` written on it, and the `gnu_inline` attribute;
+///   such a body is not an external definition, and another definition, even a `static` one, may
+///   follow it.
+bool Sema_isGnuInlineDefinition(const Decl *fn);
+
 /// Keep \p d, which is invalid or conflicts with an earlier declaration, marked invalid: out of
 /// sight if the current scope has a declaration of its name, else visible, as in Clang.
 ///
@@ -60,7 +67,8 @@ void Sema_keepConflicting(Sema *s, Decl *d);
 void Sema_makeVisible(Sema *s, Decl *d);
 
 /// Link \p d to \p old, whose redeclaration it is, give it the composite type \p type,
-/// \p old's linkage and the attributes it inherits, make it the visible declaration, and
+/// \p old's linkage (but internal to a `static` function, which may follow a GNU89 inline
+/// definition) and the attributes it inherits, make it the visible declaration, and
 /// report a second definition, unless the earlier one is a GNU89 inline definition.
 ///
 /// \param s The state.

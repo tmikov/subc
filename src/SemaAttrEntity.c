@@ -469,7 +469,8 @@ void Sema_checkMergedAttrs(Sema *s, Decl *d, bool hasBody) {
   const DeclExtra *extra = Decl_extra(d);
   if (!extra->attrCount && !extra->inheritedCount)
     return;
-  const Attr *a = Decl_findAttr(d, ATTR_WEAK);
+  // Its own: a `static` function after a GNU89 inline definition that is weak is right.
+  const Attr *a = findIn(extra->attrs, extra->attrCount, ATTR_WEAK);
   if (a && d->linkage != LINKAGE_EXTERNAL) {
     SourceMgr_reportError(s->sm, a->loc, "weak declaration cannot have internal linkage");
     dropAttr(s, d, ATTR_WEAK);

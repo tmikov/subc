@@ -104,7 +104,8 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
     Sema_keepConflicting(s, d);
     return;
   }
-  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
+  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL &&
+      !Sema_isGnuInlineDefinition(old)) {
     Sema_errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
     Sema_notePreviousDecl(s, old);
     Sema_keepConflicting(s, d);
