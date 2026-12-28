@@ -323,6 +323,14 @@ static bool checkReturnType(Sema *s, QualType ret, SMLoc loc, const Decl *fn) {
   return false;
 }
 
+/// Count a call in the function being parsed, if it may be evaluated.
+///
+/// \param s The state.
+static void countCall(Sema *s) {
+  if (s->function && Sema_isUse(s))
+    ++s->function->callCount;
+}
+
 /// Sema_actOnCall() for a callee and arguments that are there.
 ///
 /// \param s The state.
@@ -342,8 +350,10 @@ static Expr *checkedCall(
     unsigned count,
     SMRange rparen,
     QualType *type) {
-  if (Expr_isUnchecked(callee) || Sema_hasUnchecked(args, count))
+  if (Expr_isUnchecked(callee) || Sema_hasUnchecked(args, count)) {
+    countCall(s);
     return Sema_uncheckedCall(s, callee, args, count, rparen);
+  }
   SMLoc calleeLoc = callee->range.start;
   const Expr *named = Expr_ignoreParens(callee);
   if (named->kind == EXPR_OVERLOAD_REF && !named->u.declRef.decl) {
@@ -420,8 +430,7 @@ static Expr *checkedCall(
       return NULL;
   }
   SMRange range = {callee->range.start, rparen.end};
-  if (s->function && Sema_isUse(s))
-    ++s->function->callCount;
+  countCall(s);
   Expr *e = Expr_create(s->cur, EXPR_CALL, ret, range, callee->range.start);
   e->u.call.callee = callee;
   e->u.call.argCount = count;

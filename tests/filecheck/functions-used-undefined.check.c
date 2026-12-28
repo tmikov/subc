@@ -26,6 +26,8 @@ int f7(void) { return object; }
 inline int f8(void);
 int f8(void) { return object; }
 extern inline __attribute__((gnu_inline)) int f9(void) { return object; }
+inline int g1(int n) { int (*p)[n]; return sizeof(sizeof(p[called()]))
+  + sizeof(int[sizeof(object)]); }
 #elif defined ERROR
 static int undefined(void);
 int f1(void) { return undefined(); }
@@ -68,61 +70,78 @@ extern inline __attribute__((gnu_inline)) int g6(void); static inline int g7(voi
 int inlined(void) { return g1() + g2() + g3() + g4() + sizeof(g5()) + g6() + g7(); }
 inline int g3(void);
 inline int g4(void) { return 1; }
+// One that is GNU's `inline` later needs none, and one that is C's later does.
+inline int h1(void); extern inline __attribute__((gnu_inline)) int h2(void); int h3(void);
+int redeclared(void) { return h1() + h2() + h3(); }
+extern inline __attribute__((gnu_inline)) int h1(void); inline int h2(void);
+extern inline __attribute__((gnu_inline)) int h3(void);
+// Of an overload set, the functions that are chosen.
+static int i1(int) __attribute__((overloadable)); static int i1(double)
+  __attribute__((overloadable));
+static int i1(char *) __attribute__((overloadable)); static int i1(int *)
+  __attribute__((overloadable));
+int overloaded(void) { int (*p)(double) = i1, *q = 0; p = i1; return i1(1) + p(1) + i1(q); }
 // In a block; a builtin; a call no definition is needed for.
 inline int abs(int); extern int external(void);
 int declared(void) { extern int a5(void), b9(void); return a5() + b9() + abs(1) + external(); }
 #endif
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== {{$}}
-// CHECK-NEXT: {{.*}}.c:35:12: warning: function 'a1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:35:40: note: used here
-// CHECK-NEXT: {{.*}}.c:39:12: warning: function 'a5' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:39:41: note: used here
-// CHECK-NEXT: {{.*}}.c:55:12: warning: function 'd1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:56:18: note: used here
-// CHECK-NEXT: {{.*}}.c:55:22: warning: function 'd2' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:57:26: note: used here
+// CHECK-NEXT: {{.*}}.c:37:12: warning: function 'a1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:37:40: note: used here
+// CHECK-NEXT: {{.*}}.c:41:12: warning: function 'a5' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:41:41: note: used here
+// CHECK-NEXT: {{.*}}.c:57:12: warning: function 'd1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:58:18: note: used here
+// CHECK-NEXT: {{.*}}.c:57:22: warning: function 'd2' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:59:26: note: used here
 // CHECK-NEXT: {{^}}exit 0{{$}}
 // CHECK-NEXT: {{^}}== -Xsubc-parse-bodies{{$}}
-// CHECK-NEXT: {{.*}}.c:35:12: warning: function 'a1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:35:40: note: used here
-// CHECK-NEXT: {{.*}}.c:39:12: warning: function 'a5' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:39:41: note: used here
-// CHECK-NEXT: {{.*}}.c:41:22: warning: function 'b2' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:43:3: note: used here
-// CHECK-NEXT: {{.*}}.c:41:12: warning: function 'b1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:43:9: note: used here
-// CHECK-NEXT: {{.*}}.c:41:42: warning: function 'b4' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:44:84: note: used here
-// CHECK-NEXT: {{.*}}.c:41:52: warning: function 'b5' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:37:12: warning: function 'a1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:37:40: note: used here
+// CHECK-NEXT: {{.*}}.c:41:12: warning: function 'a5' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:41:41: note: used here
+// CHECK-NEXT: {{.*}}.c:43:22: warning: function 'b2' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:45:3: note: used here
+// CHECK-NEXT: {{.*}}.c:43:12: warning: function 'b1' has internal linkage but is not defined
 // CHECK-NEXT: {{.*}}.c:45:9: note: used here
-// CHECK-NEXT: {{.*}}.c:41:62: warning: function 'b6' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:45:42: note: used here
-// CHECK-NEXT: {{.*}}.c:41:72: warning: function 'b7' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:46:20: note: used here
-// CHECK-NEXT: {{.*}}.c:41:92: warning: function 'b9' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:47:10: note: used here
-// CHECK-NEXT: {{.*}}.c:50:22: warning: function 'c2' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:52:30: note: used here
-// CHECK-NEXT: {{.*}}.c:50:32: warning: function 'c3' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:52:45: note: used here
-// CHECK-NEXT: {{.*}}.c:50:42: warning: function 'c4' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:52:78: note: used here
-// CHECK-NEXT: {{.*}}.c:50:52: warning: function 'c5' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:52:84: note: used here
-// CHECK-NEXT: {{.*}}.c:55:12: warning: function 'd1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:56:18: note: used here
-// CHECK-NEXT: {{.*}}.c:55:22: warning: function 'd2' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:57:26: note: used here
-// CHECK-NEXT: {{.*}}.c:60:32: warning: function 'e4' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:61:48: note: used here
-// CHECK-NEXT: {{.*}}.c:66:12: warning: inline function 'g1' is not defined
-// CHECK-NEXT: {{.*}}.c:68:28: note: used here
-// CHECK-NEXT: {{.*}}.c:66:40: warning: inline function 'g2' is not defined
-// CHECK-NEXT: {{.*}}.c:68:35: note: used here
-// CHECK-NEXT: {{.*}}.c:67:75: warning: function 'g7' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:68:78: note: used here
-// CHECK-NEXT: {{.*}}.c:66:54: warning: inline function 'g3' is not defined
+// CHECK-NEXT: {{.*}}.c:43:42: warning: function 'b4' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:46:84: note: used here
+// CHECK-NEXT: {{.*}}.c:43:52: warning: function 'b5' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:47:9: note: used here
+// CHECK-NEXT: {{.*}}.c:43:62: warning: function 'b6' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:47:42: note: used here
+// CHECK-NEXT: {{.*}}.c:43:72: warning: function 'b7' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:48:20: note: used here
+// CHECK-NEXT: {{.*}}.c:43:92: warning: function 'b9' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:49:10: note: used here
+// CHECK-NEXT: {{.*}}.c:52:22: warning: function 'c2' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:54:30: note: used here
+// CHECK-NEXT: {{.*}}.c:52:32: warning: function 'c3' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:54:45: note: used here
+// CHECK-NEXT: {{.*}}.c:52:42: warning: function 'c4' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:54:78: note: used here
+// CHECK-NEXT: {{.*}}.c:52:52: warning: function 'c5' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:54:84: note: used here
+// CHECK-NEXT: {{.*}}.c:57:12: warning: function 'd1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:58:18: note: used here
+// CHECK-NEXT: {{.*}}.c:57:22: warning: function 'd2' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:59:26: note: used here
+// CHECK-NEXT: {{.*}}.c:62:32: warning: function 'e4' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:63:48: note: used here
+// CHECK-NEXT: {{.*}}.c:68:12: warning: inline function 'g1' is not defined
+// CHECK-NEXT: {{.*}}.c:70:28: note: used here
+// CHECK-NEXT: {{.*}}.c:68:40: warning: inline function 'g2' is not defined
+// CHECK-NEXT: {{.*}}.c:70:35: note: used here
+// CHECK-NEXT: {{.*}}.c:69:75: warning: function 'g7' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:70:78: note: used here
+// CHECK-NEXT: {{.*}}.c:68:54: warning: inline function 'g3' is not defined
+// CHECK-NEXT: {{.*}}.c:79:62: warning: function 'i1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:83:43: note: used here
+// CHECK-NEXT: {{.*}}.c:79:12: warning: function 'i1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:83:70: note: used here
+// CHECK-NEXT: {{.*}}.c:81:65: warning: function 'i1' has internal linkage but is not defined
+// CHECK-NEXT: {{.*}}.c:83:85: note: used here
 // CHECK-NEXT: {{^}}exit 0{{$}}
 // CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -DHEADERS{{$}}
 // CHECK-NEXT: {{^}}used.h:10:3: warning: static variable 'h_object' is used in an inline function with external linkage{{$}}
@@ -175,9 +194,15 @@ int declared(void) { extern int a5(void), b9(void); return a5() + b9() + abs(1) 
 // CHECK-NEXT: {{.*}}.c:15:12: note: 'object' declared here
 // CHECK-NEXT: {{.*}}.c:28:65: warning: static variable 'object' is used in an inline function with external linkage
 // CHECK-NEXT: {{.*}}.c:15:12: note: 'object' declared here
+// CHECK-NEXT: {{.*}}.c:29:60: warning: static function 'called' is used in an inline function with external linkage
+// CHECK-NEXT: {{.*}}.c:29:1: note: use 'static' to give inline function 'g1' internal linkage
+// CHECK-NEXT: {{.*}}.c:15:62: note: 'called' declared here
+// CHECK-NEXT: {{.*}}.c:30:23: warning: static variable 'object' is used in an inline function with external linkage
+// CHECK-NEXT: {{.*}}.c:29:1: note: use 'static' to give inline function 'g1' internal linkage
+// CHECK-NEXT: {{.*}}.c:15:12: note: 'object' declared here
 // CHECK-NEXT: {{^}}exit 0{{$}}
 // CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -DERROR{{$}}
-// CHECK-NEXT: {{.*}}.c:32:23: error: use of undeclared identifier 'missing'
+// CHECK-NEXT: {{.*}}.c:34:23: error: use of undeclared identifier 'missing'
 // CHECK-NEXT: {{^}}exit 1{{$}}
 // CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -Wsystem-headers -DSYSTEM{{$}}
 // CHECK-NEXT: {{^}}system.h:6:38: warning: static variable 's_object' is used in an inline function with external linkage{{$}}

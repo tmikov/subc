@@ -347,7 +347,8 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
       Sema_declSpecType(p->sema_, ds, TST_TYPENAME, td->type, range);
       continue;
     }
-    if (context != DECLARATOR_TYPE_NAME && isValidAfterIdentifierInDeclarator(Parser_peekNext(p)))
+    if (range.start == p->notName_ ||
+        (context != DECLARATOR_TYPE_NAME && isValidAfterIdentifierInDeclarator(Parser_peekNext(p))))
       return;
     const char *keyword = Sema_reportMissingTag(p->sema_, id, range.start);
     if (keyword) {

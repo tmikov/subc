@@ -87,6 +87,7 @@ static void testTagMark(void) {
        true},
       {"union __attribute__((warn_unused_result)) s { int m; }; union s f(void);", true},
       {"enum __attribute__((warn_unused_result)) s { A }; enum s f(void);", true},
+      {"enum s { A } __attribute__((warn_unused_result)); enum s f(void);", true},
       {"struct s { int m; }; struct __attribute__((warn_unused_result)) s; struct s f(void);",
        false},
   };
@@ -121,6 +122,22 @@ static void testBuiltinMarks(void) {
     TEST_ASSERT(ParserFixture_lookup(&f, "sqrt")->isConst == kTargets[i].sqrtConst, "sqrt");
     ParserFixture_done(&f);
   }
+  TEST_PASS();
+}
+
+/// The marks of builtins that no declaration declares, once one is used.
+static void testUndeclaredBuiltinMarks(void) {
+  ParserFixture f;
+  parse(
+      &f,
+      "x86_64-linux-gnu",
+      "int f(void) { return __builtin_abs(1) + __builtin_ffs(1); } void g(void) { exit(1); }",
+      true);
+  TEST_ASSERT(ParserFixture_lookup(&f, "__builtin_abs")->isConst, "__builtin_abs");
+  TEST_ASSERT(!ParserFixture_lookup(&f, "__builtin_abs")->noreturn, "it returns");
+  TEST_ASSERT(!ParserFixture_lookup(&f, "exit")->isConst, "exit");
+  TEST_ASSERT(ParserFixture_lookup(&f, "exit")->noreturn, "it does not return");
+  ParserFixture_done(&f);
   TEST_PASS();
 }
 
@@ -314,6 +331,7 @@ int test_sema_attr_main(void) {
   testFunctionMarks();
   testTagMark();
   testBuiltinMarks();
+  testUndeclaredBuiltinMarks();
   testCleanup();
   testUsed();
   testAliasDefinition();

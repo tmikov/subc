@@ -323,7 +323,14 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
   case ATTR_POINTER_RESULT: {
     QualType fn = functionTypeOf(*owner->type);
     if (fn.type && QualType_kind(FunctionType_return(fn)) != TY_POINTER) {
-      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to return values that are pointers");
+      bool orReferences =
+          !strcmp(a->info->name, "alloc_align") || !strcmp(a->info->name, "assume_aligned");
+      Sema_warnIgnoredAttr(
+          s,
+          a,
+          orReferences
+              ? "'%s' attribute only applies to return values that are pointers or references"
+              : "'%s' attribute only applies to return values that are pointers");
       return false;
     }
     return true;
