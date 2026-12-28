@@ -461,7 +461,13 @@ typedef struct Expr {
       /// of an atomic type the type it holds.
       QualType writtenType;
     } cast;
-    /// EXPR_SIZEOF and EXPR_ALIGNOF.
+    /// EXPR_SIZEOF and EXPR_ALIGNOF. No field says whether the operand is evaluated where the
+    /// operator is; its type does (C11 6.5.3.4p2, 6.7.6.2p5). EXPR_ALIGNOF evaluates none.
+    /// EXPR_SIZEOF evaluates one for which QualType_isVariableArray(\c argType) holds: \c argExpr
+    /// whole, or what the type name evaluates (see ArrayType_sizeExpr() and Type_typeofOperand()).
+    /// It does not evaluate any other expression, not even one of another variably modified type;
+    /// of any other type name it is unspecified whether a bound is evaluated (`int (*)[i++]`: not
+    /// by Clang).
     struct {
       /// The keyword as written: KW_sizeof, KW__Alignof, KW___alignof or KW___alignof__.
       Keyword spelling;

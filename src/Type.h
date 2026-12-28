@@ -1059,7 +1059,12 @@ uint64_t ArrayType_size(QualType t);
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, NULL if the
 ///   latter's bound is not written; that of an ARRAY_BOUND_CONSTANT array of arrays of variable
-///   length, if it was made with it; NULL for the other bounds.
+///   length, if it was made with it; NULL for the other bounds. That of an ARRAY_BOUND_VARIABLE
+///   array is evaluated each time the declaration or the type name in which it is written is
+///   reached (C11 6.7.6.2p5), but for a parameter's (see Decl::u.param.bound) and in an operand
+///   of `sizeof` or `_Alignof` that is not evaluated (see Expr::u.trait): once for a typedef,
+///   where it is declared, not where its name is used, nor where the type of an object declared
+///   with it is taken (`sizeof x`, `__typeof__(x)`).
 const void *ArrayType_sizeExpr(QualType t);
 
 /// \param t A type whose canonical type is a function type.

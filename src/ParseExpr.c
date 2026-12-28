@@ -583,8 +583,7 @@ static COMPILER_NEVER_INLINE void parseBareTypeName(Parser *p, Keyword spelling,
 ///
 /// \param p The parser.
 /// \param e Receives the expression, or NULL if nothing is left of it; not written if the operand
-/// is
-///   still to come.
+///   is still to come.
 /// \return whether the operand is still to come.
 static bool parseTraitPrefix(Parser *p, Expr **e) {
   Keyword spelling = Parser_tok(p)->u.ident->keyword;

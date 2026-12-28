@@ -361,7 +361,10 @@ typedef struct Decl {
     struct {
       /// On the first declaration, the definitions of the object (see Decl_defs()).
       DeclDefs defs;
-      /// The initializer, resolved (see Init.h), in the compilation's arena, or NULL.
+      /// The initializer, resolved (see Init.h), or NULL. It is in the compilation's arena, but
+      /// for that of an object with automatic storage duration and no constant type, which is in
+      /// the arena of the external declaration (Sema::cur) and is read while its body is:
+      /// Sema_releaseBody() clears it.
       struct Init *init;
       /// For a definition of an object of a constant type, whose value a constant expression
       /// may read: what the evaluation of its initializer gave (a VarConstStatus).
@@ -577,8 +580,12 @@ static inline Decl *Decl_entityDefinition(const Decl *d) {
 ///   the prototype made of the promoted types of its parameters, or after an earlier prototype
 ///   the composite type (`int (float, char)` after `int f(float, char);`: the parameters' own
 ///   types). So what a call passes is in the type of the declaration, for both, not in the types of
-///   \c params. Whether the type of the function has that prototype for the program is another
-///   matter: see Decl_isUnprototyped().
+///   \c params. An argument for a parameter arrives with the type that this one has in the type of
+///   the declaration, the promoted one if no earlier prototype says otherwise (a `float` as a
+///   `double`, a `char` as an `int`), and is converted to the parameter's own type at the entry to
+///   the function (6.9.1p10). No node says so: whoever generates code compares the two types.
+///   Whether the type of the function has that prototype for the program is another matter: see
+///   Decl_isUnprototyped().
 static inline bool Decl_hasIdentifierList(const Decl *d) {
   return d->kind == DECL_FUNCTION && !d->u.function.hasPrototype && d->u.function.paramCount;
 }

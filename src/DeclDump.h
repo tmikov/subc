@@ -32,9 +32,11 @@
 /// structure, a union or an enumeration; a declaration of a tag that is nowhere defined says
 /// `incomplete`. Under a definition, indented:
 ///
-///     member <name|(anonymous)|(unnamed bit-field)> '<type>' offset=N [invalid]
-///     [warn_unused_result] member <name|(unnamed bit-field)> '<type>' bit-offset=N width=W
-///     [invalid] enum-const <name> '<type>' = <value> [invalid]
+///     member <name|(anonymous)> '<type>' offset=N [invalid] [warn_unused_result]
+///
+///     member <name|(unnamed bit-field)> '<type>' bit-offset=N width=W [invalid]
+///
+///     enum-const <name> '<type>' = <value> [invalid]
 ///
 /// The members of an anonymous member are indented under it, and all offsets are from the start
 /// of the structure or union of the definition. They are listed there only: the line of the
