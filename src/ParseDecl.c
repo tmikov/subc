@@ -185,8 +185,7 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   TypeNameResult result = Parser_endTypeName(p, tn, &t);
   FixedSizePool_free(&p->frames_, tn);
   if (result != TYPE_NAME_VALID) {
-    if (!Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI))
-      Parser_abandonBracket(p, &br);
+    Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
     return;
   }
   if (Parser_endBracket(p, &br) == BRACKET_LEFT_OPEN)

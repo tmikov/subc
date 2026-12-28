@@ -232,7 +232,7 @@ static bool assignmentOperator(int kind, ExprOp *op) {
 /// Skip a bracketed group, the current token being its opener, to its closer, as parsing it
 /// would: each opener under the bracket limit; a closer of another kind, a `;` (but in braces)
 /// or the end of the file is Clang's `expected ')'` (or `']'`, `'}'`) for the innermost group,
-/// and the groups still open are given up.
+/// and the groups still open are left so.
 ///
 /// \param p The parser.
 static void skipBracketed(Parser *p) {
@@ -277,8 +277,6 @@ static void skipBracketed(Parser *p) {
       continue;
     }
     Parser_closeBracket(p, &cur);
-    for (size_t i = top; i-- > base;)
-      Parser_abandonBracket(p, &((const ParserBracket *)stack->data)[i]);
     ParserStack_truncate(stack, base, sizeof(ParserBracket));
   }
 }

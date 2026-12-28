@@ -715,16 +715,16 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
   size_t depth = 0;
   uint64_t bitOffset = 0;
   if (!RecordType_findMember(recordType, name->name, path, MEMBER_PATH_MAX, &depth, &bitOffset)) {
-    QualType shown = QualType_unqualified(QualType_canonical(recordType));
+    QualType shown = QualType_unqualified(recordType);
     TypoCorrection tc;
     if (!Sema_correctMember(s, recordType, name->name, &tc)) {
-      Sema_error(s, nameRange.start, "no member named '%s' in %T", name->name->str.data, shown);
+      Sema_error(s, nameRange.start, "no member named '%s' in %C", name->name->str.data, shown);
       return tc.near ? undeclaredNode(s, nameRange) : NULL;
     }
     Sema_error(
         s,
         nameRange.start,
-        "no member named '%s' in %T; did you mean '%s'?",
+        "no member named '%s' in %C; did you mean '%s'?",
         name->name->str.data,
         shown,
         tc.name);

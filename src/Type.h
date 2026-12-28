@@ -1323,10 +1323,19 @@ typedef bool (*TagNameTest)(const struct Decl *decl);
 ///   `struct (unnamed)`, or with one that \p isNamed refuses, so that it is no C.
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 
+/// Append the canonical type of \p t to \p out as Clang prints it where a diagnostic shows a
+/// declaration's type: an anonymous record or enumeration is the typedef name that names it, `T`,
+/// or `struct (unnamed at t.c:1:8)`, not `struct (unnamed struct at t.c:1:8)` as for a type written
+/// in the program.
+///
+/// \param t A type.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printCanonical(QualType t, StringBuffer *out);
+
 /// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef
 /// sugar hides a different spelling, the type without it: `'size_t' (aka 'unsigned long')`,
 /// `'size_t *' (aka 'unsigned long *')`. As in Clang, __builtin_va_list is not looked through,
-/// nor a typedef directly of an anonymous record or enumeration.
+/// nor the typedef that names an anonymous record or enumeration.
 ///
 /// \param t A type.
 /// \param out Receives the text (initialized, must not be NULL).

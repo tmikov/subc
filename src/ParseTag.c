@@ -537,9 +537,8 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
     // Clang drops the definition of an enumeration redeclared with another underlying type.
     if (Parser_kind(p) == TOK_LBRACE) {
       ParserBracket br;
-      if (Parser_openBracket(p, &br) &&
-          (!Parser_skipUntil(p, TOK_RBRACE, 0, PARSER_SKIP_STOP_AT_SEMI)))
-        Parser_abandonBracket(p, &br);
+      if (Parser_openBracket(p, &br))
+        Parser_skipUntil(p, TOK_RBRACE, 0, PARSER_SKIP_STOP_AT_SEMI);
     }
     Sema_declSpecType(
         p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){head->kwLoc, p->prevEnd_});

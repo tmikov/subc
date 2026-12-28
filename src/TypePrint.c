@@ -51,12 +51,12 @@ typedef struct Printer {
 static bool looksThrough(const Printer *p, const Type *t) {
   if (!p->desugar || t->u.typedef_.isBuiltinVaList)
     return false;
-  // Clang keeps a typedef that names an anonymous record or enumeration.
+  // Clang keeps the typedef that names an anonymous record or enumeration.
   QualType u = t->u.typedef_.underlying;
-  bool anonymousTag =
-      (u.type->kind == TY_STRUCT || u.type->kind == TY_UNION || u.type->kind == TY_ENUM) &&
-      !u.type->u.tag.tag;
-  return !(anonymousTag && u.quals == 0);
+  bool isTag = u.type->kind == TY_STRUCT || u.type->kind == TY_UNION || u.type->kind == TY_ENUM;
+  return !(
+      isTag && !u.type->u.tag.tag && u.type->u.tag.typedefName == t->u.typedef_.name &&
+      u.quals == 0);
 }
 
 /// \param p The printer.
@@ -155,8 +155,12 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
     } else if (t->u.tag.tag) {
       StringBuffer_append(out, t->u.tag.tag->data);
     } else {
-      StringBuffer_append(out, "(unnamed ");
-      StringBuffer_append(out, keyword);
+      // As written, Clang names the kind twice.
+      StringBuffer_append(out, "(unnamed");
+      if (!p->desugar || !t->u.tag.where) {
+        StringBuffer_pushBack(out, ' ');
+        StringBuffer_append(out, keyword);
+      }
       if (t->u.tag.where) {
         StringBuffer_append(out, " at ");
         StringBuffer_append(out, t->u.tag.where);
@@ -361,6 +365,11 @@ const char *TypeKind_tagKeyword(TypeKind kind) {
 void QualType_print(QualType t, StringBuffer *out) {
   Printer p = {.desugar = false};
   printWith(&p, t, out);
+}
+
+void QualType_printCanonical(QualType t, StringBuffer *out) {
+  Printer p = {.desugar = true};
+  printWith(&p, QualType_canonical(t), out);
 }
 
 void QualType_printDeclaration(QualType t, const char *declarator, StringBuffer *out) {

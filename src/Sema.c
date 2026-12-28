@@ -123,6 +123,11 @@ void Sema_formatText(StringBuffer *out, const char *format, va_list ap) {
       continue;
     }
     switch (*++p) {
+    case 'C':
+      StringBuffer_pushBack(out, '\'');
+      QualType_printCanonical(va_arg(ap, QualType), out);
+      StringBuffer_pushBack(out, '\'');
+      break;
     case 'T': {
       QualType t = va_arg(ap, QualType);
       bool repeated = false;

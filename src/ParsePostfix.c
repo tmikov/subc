@@ -46,12 +46,9 @@ parseTypeName(Parser *p, QualType *type, SMLoc *typeLoc, SMLoc *tagLoc) {
 /// does: skip to its `)`, consumed, not past a `;`.
 ///
 /// \param p The parser.
-/// \param br The `(`.
 /// \return NULL, the expression.
-static Expr *skipToCloseParen(Parser *p, const ParserBracket *br) {
-  // The `)` that is found may be that of another bracket, still to be consumed then.
-  if (!Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI))
-    Parser_abandonBracket(p, br);
+static Expr *skipToCloseParen(Parser *p) {
+  Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
   return NULL;
 }
 
@@ -90,8 +87,8 @@ static bool openParen(Parser *p, ParserBracket *br) {
   return Parser_openBracket(p, br);
 }
 
-/// Consume the `(` after the keyword of a builtin, else Clang's `expected '(' after 'kw'` at the
-/// end of the keyword.
+/// Consume the `(` after the keyword of a builtin, else Clang's `expected '(' after 'kw'` at
+/// what stands there.
 ///
 /// \param p The parser.
 /// \param kw The keyword as written.
@@ -99,14 +96,14 @@ static bool openParen(Parser *p, ParserBracket *br) {
 /// \return false if it is missing or the parse was cut off.
 static bool openAfterKeyword(Parser *p, const char *kw, ParserBracket *br) {
   if (Parser_kind(p) != TOK_LPAREN) {
-    SourceMgr_reportError(p->sm_, p->prevEnd_, "expected '(' after '%s'", kw);
+    SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected '(' after '%s'", kw);
     return false;
   }
   return Parser_openBracket(p, br);
 }
 
 /// Check the `)` that ends a builtin as Clang does without matching it: if it is not the current
-/// token, `expected ')'` there, without a note, and the bracket is given up.
+/// token, `expected ')'` there, without a note, and the bracket stays open.
 ///
 /// \param p The parser.
 /// \param br The `(`.
@@ -117,7 +114,6 @@ static bool expectCloseParen(Parser *p, const ParserBracket *br) {
     return true;
   }
   Parser_errorExpected(p, "')'");
-  Parser_abandonBracket(p, br);
   return false;
 }
 
@@ -142,7 +138,7 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
   SMLoc controlLoc = Parser_tokLoc(p);
   if (Parser_isTypeNameStart(p, Parser_tok(p))) {
     if (parseTypeName(p, &controlType, &controlLoc, NULL) != TYPE_NAME_VALID)
-      return skipToCloseParen(p, &br);
+      return skipToCloseParen(p);
     SourceMgr_reportWarning(
         p->sm_,
         controlLoc,
@@ -155,10 +151,10 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
     Sema_leaveContext(p->sema_, around);
     control = Sema_closeUndeclared(p->sema_, open, control);
     if (!control)
-      return skipToCloseParen(p, &br);
+      return skipToCloseParen(p);
   }
   if (!expectComma(p))
-    return skipToCloseParen(p, &br);
+    return skipToCloseParen(p);
   GrowableBuffer *stack = &p->genericAssocs_;
   size_t base = ParserStack_count(stack, sizeof(GenericAssoc));
   SMLoc defaultLoc = NULL;
@@ -175,9 +171,6 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
       }
       defaultLoc = a.typeRange.start;
       Parser_consume(p);
-    } else if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
-      SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
-      goto fail;
     } else {
       // The `:` after the type name is the association's: `enum E: 1`.
       bool colonTaken = Parser_setColonTaken(p, true);
@@ -203,7 +196,7 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
       p->sema_, kwLoc, control, controlType, controlLoc, assocs, count, p->prevEnd_);
   goto done;
 fail:
-  skipToCloseParen(p, &br);
+  skipToCloseParen(p);
 done:
   ParserStack_truncate(stack, base, sizeof(GenericAssoc));
   return result;
@@ -223,10 +216,6 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
   if (!openAfterKeyword(p, "__builtin_offsetof", &br))
     return NULL;
   QualType type;
-  if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
-    SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
-    return skipToCloseParen(p, &br);
-  }
   SMLoc tagLoc = NULL;
   TypeNameResult name = parseTypeName(p, &type, NULL, &tagLoc);
   if (tagLoc) {
@@ -237,7 +226,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
         "defining a type within '__builtin_offsetof' is a Clang extension");
   }
   if (name != TYPE_NAME_VALID || !expectComma(p))
-    return skipToCloseParen(p, &br);
+    return skipToCloseParen(p);
   GrowableBuffer *stack = &p->offsetofParts_;
   size_t base = ParserStack_count(stack, sizeof(OffsetOfDesignator));
   Expr *result = NULL;
@@ -252,7 +241,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
         Parser_consume(p);
       if (Parser_kind(p) != TOK_IDENT) {
         Parser_errorExpected(p, "identifier");
-        skipToCloseParen(p, &br);
+        skipToCloseParen(p);
         goto done;
       }
       d.isField = true;
@@ -266,8 +255,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
       d.range.start = sq.openLoc;
       d.index = Parser_parseExpression(p);
       if (!d.index) {
-        Parser_abandonBracket(p, &sq);
-        skipToCloseParen(p, &br);
+        skipToCloseParen(p);
         goto done;
       }
       d.endLoc = Parser_tokLoc(p);
@@ -306,12 +294,8 @@ static COMPILER_NEVER_INLINE Expr *parseVaArg(Parser *p) {
     list = NULL;
   }
   QualType type = {NULL, 0};
-  SMLoc typeLoc = Parser_tokLoc(p);
-  TypeNameResult name = TYPE_NAME_MALFORMED;
-  if (!Parser_isTypeNameStart(p, Parser_tok(p)))
-    SourceMgr_reportError(p->sm_, typeLoc, "expected a type");
-  else
-    name = parseTypeName(p, &type, &typeLoc, NULL);
+  SMLoc typeLoc = NULL;
+  TypeNameResult name = parseTypeName(p, &type, &typeLoc, NULL);
   bool nothing = !list || name != TYPE_NAME_VALID;
   // As in Clang, the `)` is what follows the expression then, and closes the bracket when it is
   // consumed.
@@ -337,12 +321,8 @@ static COMPILER_NEVER_INLINE Expr *parseTypesCompatible(Parser *p) {
   unsigned count = 0;
   do {
     QualType t;
-    if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
-      SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
-      return skipToCloseParen(p, &br);
-    }
     if (parseTypeName(p, &t, NULL, NULL) != TYPE_NAME_VALID)
-      return skipToCloseParen(p, &br);
+      return skipToCloseParen(p);
     if (count < 2)
       types[count] = t;
     ++count;
@@ -376,10 +356,10 @@ static COMPILER_NEVER_INLINE Expr *parseChooseExpr(Parser *p) {
   Expr *ops[3] = {NULL, NULL, NULL};
   for (unsigned i = 0; i < 3; ++i) {
     if (i && !expectComma(p))
-      return skipToCloseParen(p, &br);
+      return skipToCloseParen(p);
     ops[i] = Parser_parseAssignmentExpression(p);
     if (!ops[i])
-      return skipToCloseParen(p, &br);
+      return skipToCloseParen(p);
   }
   if (!expectCloseParen(p, &br))
     return NULL;
@@ -395,7 +375,7 @@ Expr *Parser_parseParenExpression(Parser *p) {
     return NULL;
   if (Parser_kind(p) == TOK_LBRACE) {
     Sema_reportStatementExpression(p->sema_, br.openLoc, Parser_tokLoc(p));
-    return skipToCloseParen(p, &br);
+    return skipToCloseParen(p);
   }
   p->parenStart_ = Parser_tokLoc(p);
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
@@ -403,7 +383,7 @@ Expr *Parser_parseParenExpression(Parser *p) {
   Expr *e = Sema_closeUndeclared(p->sema_, open, Parser_parseExpression(p));
   Parser_setColonTaken(p, colonTaken);
   if (!e)
-    return skipToCloseParen(p, &br);
+    return skipToCloseParen(p);
   // As in Clang, without its `)` it is the expression alone.
   if (!Parser_closeBracket(p, &br))
     return e;
@@ -484,7 +464,7 @@ parseCall(Parser *p, Expr *callee, const ParenList *list, UndeclaredMark open) {
   if (!complete || (undeclared && Parser_kind(p) != TOK_RPAREN)) {
     // As in Clang, where nothing is left of one of them, what waits of the others is reported.
     Sema_reportWaitingTypos(p->sema_, open);
-    skipToCloseParen(p, &br);
+    skipToCloseParen(p);
   } else {
     if (Parser_closeBracket(p, &br)) {
       unsigned count = (unsigned)(ParserStack_count(stack, sizeof(Expr *)) - base);
@@ -600,7 +580,7 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
     return NULL;
   if (Parser_kind(p) == TOK_LBRACE) {
     Sema_reportStatementExpression(p->sema_, br.openLoc, Parser_tokLoc(p));
-    return skipToCloseParen(p, &br);
+    return skipToCloseParen(p);
   }
   GrowableBuffer *stack = &p->callArgs_;
   size_t base = ParserStack_count(stack, sizeof(Expr *));
@@ -615,7 +595,7 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
   Parser_setColonTaken(p, colonTaken);
   Expr *e = NULL;
   if (!item) {
-    skipToCloseParen(p, &br);
+    skipToCloseParen(p);
   } else {
     Parser_closeBracket(p, &br);
     // The cast makes nothing of a list with an undeclared identifier, or for a type that is

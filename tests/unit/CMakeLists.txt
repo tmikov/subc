@@ -106,6 +106,7 @@ add_executable(all_tests
     test_body_expr.c
     test_sema_attr.c
     test_sema_knr.c
+    test_parse_body_errors.c
     test_parse_stmt.c
     test_stmt.c
     test_sema_const.c
@@ -193,6 +194,7 @@ add_test(NAME stmt COMMAND all_tests stmt)
 add_test(NAME body_expr COMMAND all_tests body_expr)
 add_test(NAME sema_attr COMMAND all_tests sema_attr)
 add_test(NAME sema_knr COMMAND all_tests sema_knr)
+add_test(NAME parse_body_errors COMMAND all_tests parse_body_errors)
 add_test(NAME parse_stmt COMMAND all_tests parse_stmt)
 add_test(NAME sema_const COMMAND all_tests sema_const)
 add_test(NAME type_arith COMMAND all_tests type_arith)

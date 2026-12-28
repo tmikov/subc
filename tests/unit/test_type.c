@@ -489,12 +489,15 @@ static void testTypedefSizeT(void) {
         QualType_equals(FunctionType_param(spFn, 0), TypeTable_pointer(&f.tt, ulong)),
         "the canonical parameter is unsigned long *");
 
-    // A typedef of a tag gets an aka; one directly of an anonymous record does not.
+    // A typedef of a tag gets an aka; the one that names an anonymous record does not.
     QualType s = TypeTable_newRecord(&f.tt, false, name(&f, "S"));
     expectQuoted(TypeTable_typedef(&f.tt, name(&f, "S"), s, 0), "'S' (aka 'struct S')");
     QualType anon = TypeTable_newRecord(&f.tt, false, NULL);
     QualType t = TypeTable_typedef(&f.tt, name(&f, "T"), anon, 0);
+    expectQuoted(TypeTable_pointer(&f.tt, t), "'T *' (aka 'struct (unnamed struct) *')");
+    TagType_setTypedefName(anon, name(&f, "T"));
     expectQuoted(TypeTable_pointer(&f.tt, t), "'T *'");
+    expectQuoted(TypeTable_typedef(&f.tt, name(&f, "T2"), anon, 0), "'T2' (aka 'T')");
     TypeFixture_done(&f);
   }
 }

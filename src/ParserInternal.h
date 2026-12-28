@@ -192,8 +192,6 @@ typedef struct ParserBracket {
   int close;
   /// Where the opener is.
   SMLoc openLoc;
-  /// The depth of the opener's kind once it was consumed.
-  int depth;
 } ParserBracket;
 
 /// Consume the current token, an opener, after checking the bracket limit: when
@@ -211,7 +209,9 @@ bool Parser_openBracket(Parser *p, ParserBracket *br);
 /// current token: Clang's `expected ')'` (or `']'`, `'}'`) with the note `to match this '('` at the
 /// opener; then, unless the current token is a closer of any kind, skip to the closer, stopping at
 /// a `;`, and consume it if it is found.
-/// A bracket that stays open is given up (see Parser_abandonBracket()).
+/// A bracket that no closer closes stays open to the end of the statement or of the external
+/// declaration, as in Clang: skipping stops at its closer (see Parser_skipUntil()), and it counts
+/// against the limit.
 ///
 /// \param p The parser.
 /// \param br The bracket.
@@ -226,7 +226,7 @@ typedef enum BracketEnd {
   BRACKET_CLOSED_AFTER_SEMI,
   /// The closer, after tokens that were skipped to it.
   BRACKET_CLOSED_LATER,
-  /// No closer: the bracket is given up.
+  /// No closer: the bracket stays open.
   BRACKET_LEFT_OPEN,
 } BracketEnd;
 
@@ -243,15 +243,6 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br);
 /// \param p The parser.
 /// \param loc Where the end of the file is said to be: where the fatal error is.
 void Parser_cutOff(Parser *p, SMLoc loc);
-
-/// Give up \p br after an error, if it is still open: at file scope the depth of its kind goes back
-/// to what it was before the opener, so that brackets never closed do not count against the limit.
-/// In a function body it stays open to the end of the statement, as in Clang: skipping stops at its
-/// closer (see Parser_skipUntil()), and it counts.
-///
-/// \param p The parser.
-/// \param br The bracket.
-void Parser_abandonBracket(Parser *p, const ParserBracket *br);
 
 // ---------------------------------------------------------------------------------------------
 // Skipping (Parser.c)
@@ -303,7 +294,8 @@ typedef struct BracketDepths {
 /// \return how many brackets are open.
 BracketDepths Parser_bracketDepths(Parser *p);
 
-/// Forget the brackets that a statement left open. Nothing happens after a cut-off.
+/// Forget the brackets that a statement or an external declaration left open. Nothing happens after
+/// a cut-off.
 ///
 /// \param p The parser.
 /// \param depths How many were open before it.

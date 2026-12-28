@@ -223,8 +223,6 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
   }
   if (versions)
     --p->skipping_;
-  for (size_t i = ParserStack_count(stack, sizeof(ParserBracket)); i-- > base;)
-    Parser_abandonBracket(p, &((const ParserBracket *)stack->data)[i]);
   ParserStack_truncate(stack, base, sizeof(ParserBracket));
   return ok;
 }
@@ -355,16 +353,10 @@ void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d, bool afterFuncti
 /// `;`) and consume it; then skip to the next `;`, not consuming it.
 ///
 /// \param p The parser.
-/// \param br The `(`, or NULL if it is not open.
-static void giveUpAsmLabel(Parser *p, const ParserBracket *br) {
-  if (br) {
-    if (Parser_skipUntil(
-            p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH)) {
-      Parser_consume(p);
-    } else {
-      Parser_abandonBracket(p, br);
-    }
-  }
+/// \param open Whether its `(` is open.
+static void giveUpAsmLabel(Parser *p, bool open) {
+  if (open)
+    Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
   Parser_skipUntil(p, TOK_SEMI, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
 }
 
@@ -384,7 +376,7 @@ bool Parser_parseAsmLabel(Parser *p, Declarator *d) {
   }
   if (Parser_kind(p) != TOK_LPAREN) {
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected '(' after 'asm'");
-    giveUpAsmLabel(p, NULL);
+    giveUpAsmLabel(p, false);
     return false;
   }
   ParserBracket br;
@@ -393,7 +385,7 @@ bool Parser_parseAsmLabel(Parser *p, Declarator *d) {
   const CToken *tok = Parser_tok(p);
   if (tok->kind != TOK_STRING) {
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected string literal in 'asm'");
-    giveUpAsmLabel(p, &br);
+    giveUpAsmLabel(p, true);
     return false;
   }
   bool malformed = (tok->flags & CTOKEN_FLAG_ERROR) != 0;
@@ -416,7 +408,7 @@ bool Parser_parseAsmLabel(Parser *p, Declarator *d) {
   if (!label) {
     if (problem)
       SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "%s", problem);
-    giveUpAsmLabel(p, &br);
+    giveUpAsmLabel(p, true);
     return false;
   }
   d->asmLabel = StringRef_fromData(label, length);

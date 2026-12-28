@@ -716,19 +716,7 @@ static void appendRecordName(QualType t, StringBuffer *out) {
     StringBuffer_append(out, tag->data);
     return;
   }
-  // The type's spelling, `struct (unnamed struct at t.c:1:8)`, without the second keyword.
-  StringBuffer type;
-  StringBuffer_init(&type);
-  QualType_print(QualType_unqualified(t), &type);
-  const char *unnamed = strstr(type.data, "(unnamed ");
-  const char *at = unnamed ? strstr(unnamed, " at ") : NULL;
-  if (at) {
-    StringBuffer_appendSubstring(out, type.data, 0, (size_t)(unnamed - type.data) + 9);
-    StringBuffer_append(out, at + 1);
-  } else {
-    StringBuffer_append(out, type.data);
-  }
-  StringBuffer_done(&type);
+  QualType_printCanonical(QualType_unqualified(t), out);
 }
 
 Expr *Sema_actOnOffsetOf(

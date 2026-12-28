@@ -283,7 +283,6 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
   br->open = kind;
   br->close = kind == TOK_LPAREN ? TOK_RPAREN : kind == TOK_LBRACKET ? TOK_RBRACKET : TOK_RBRACE;
   br->openLoc = tok->range.start;
-  br->depth = 0;
   if (p->cutOff_)
     return false;
   if (TokenStream_depth(p->ts_, (TokenKind)kind) >= PARSER_MAX_BRACKET_DEPTH) {
@@ -295,7 +294,6 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
     return false;
   }
   Parser_consume(p);
-  br->depth = TokenStream_depth(p->ts_, (TokenKind)kind);
   return true;
 }
 
@@ -323,15 +321,7 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
       Parser_tryConsume(p, br->close)) {
     return BRACKET_CLOSED_LATER;
   }
-  Parser_abandonBracket(p, br);
   return BRACKET_LEFT_OPEN;
-}
-
-void Parser_abandonBracket(Parser *p, const ParserBracket *br) {
-  if (p->sema_->function)
-    return;
-  if (!p->cutOff_ && TokenStream_depth(p->ts_, (TokenKind)br->open) >= br->depth)
-    TokenStream_setDepth(p->ts_, (TokenKind)br->open, br->depth - 1);
 }
 
 // ---------------------------------------------------------------------------------------------

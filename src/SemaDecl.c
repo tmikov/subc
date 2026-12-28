@@ -288,7 +288,8 @@ static void warnAutomaticAsmLabel(Sema *s, const Decl *decl, bool isRegister) {
 
 /// Name the anonymous structure, union or enumeration that a typedef's specifiers define after the
 /// typedef, if it is the first to name it and its type is exactly the tag's (Clang's
-/// setTagNameForLinkagePurposes()): `typedef struct { int a; } J;` spells it `struct J`.
+/// setTagNameForLinkagePurposes()): `typedef struct { int a; } J;` spells it `struct J`. One with
+/// an invalid member stays without a name.
 ///
 /// \param ds The specifiers.
 /// \param d The declarator of the typedef.
@@ -299,6 +300,8 @@ static void nameAnonymousTag(const DeclSpec *ds, const Declarator *d, QualType t
     return;
   QualType tagType = ds->tagDecl->type;
   if (!QualType_equals(type, tagType) || TagType_typedefName(tagType))
+    return;
+  if (ds->type != TST_ENUM && RecordType_isInvalid(tagType))
     return;
   TagType_setTypedefName(tagType, d->ident->name);
 }

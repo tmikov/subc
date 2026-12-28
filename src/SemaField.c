@@ -195,13 +195,14 @@ static bool checkFieldType(Sema *s, SMLoc loc, QualType *type, bool valid) {
 ///
 /// \param s The state.
 /// \param decl The member's declaration.
+/// \param type The type the record has for it.
 /// \param bitWidth Its width, or -1.
 /// \param a What its attributes give.
-static void addMember(Sema *s, Decl *decl, int bitWidth, const DeclAttrs *a) {
+static void addMember(Sema *s, Decl *decl, QualType type, int bitWidth, const DeclAttrs *a) {
   RecordMember m;
   memset(&m, 0, sizeof(m));
   m.name = decl->ident ? decl->ident->name : NULL;
-  m.type = decl->type;
+  m.type = type;
   m.bitWidth = bitWidth;
   m.alignedAttr = a->alignedAttr;
   m.alignAs = a->alignAs;
@@ -262,7 +263,11 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   // As in Clang, an invalid duplicate does not take the name.
   if (d->ident && !(decl->invalid && prev))
     addMemberName(s, d->ident, decl);
-  addMember(s, decl, decl->invalid ? -1 : width, &attrs);
+  // One that an error leaves without a name, which may even be of the type being defined, is not an
+  // anonymous member: the names of its type are not the record's.
+  if (!d->ident && !bitWidth)
+    type = TypeTable_builtin(s->types, TY_INT);
+  addMember(s, decl, type, decl->invalid ? -1 : width, &attrs);
   return decl;
 }
 
@@ -352,7 +357,7 @@ void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
     decl->packed = attrs.packed;
     if (!injectAnonymousMembers(s, type) || attrs.invalid)
       decl->invalid = true;
-    addMember(s, decl, -1, &attrs);
+    addMember(s, decl, type, -1, &attrs);
     return;
   }
   // After a type specifier reported as an error, Clang says nothing more. In a record, only an

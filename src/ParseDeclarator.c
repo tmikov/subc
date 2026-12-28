@@ -17,8 +17,8 @@
 ///
 /// \param p The parser.
 /// \param d The declarator.
-/// \param staticLoc Whether `static` may be among them (in brackets), and receives where it is
-///   (NULL if it is not there); NULL after a `*` or `^`.
+/// \param staticLoc In brackets, where `static` may be among them once: holds NULL, and receives
+///   where it is. NULL after a `*` or `^`.
 /// \param atomic Receives whether `_Atomic` is among them.
 /// \return the other qualifiers (QUAL_*).
 static COMPILER_NEVER_INLINE unsigned
@@ -30,15 +30,19 @@ parseTypeQualifiers(Parser *p, Declarator *d, SMLoc *staticLoc, bool *atomic) {
     if (kw == KW_const || kw == KW_volatile || kw == KW_restrict || kw == KW__Atomic) {
       SMRange range = Parser_consume(p);
       Sema_declSpecKeyword(p->sema_, &qs, kw, range);
-    } else if (kw == KW_static && staticLoc) {
+    } else if (kw == KW_static && staticLoc && !*staticLoc) {
       *staticLoc = Parser_consume(p).start;
+      // After qualifiers it is the last word.
+      if (qs.quals || qs.isAtomic)
+        break;
     } else if (kw == KW___attribute__ && !staticLoc) {
       Parser_parseAttributes(p, &d->chunkAttrs, 0);
     } else {
-      *atomic = qs.isAtomic;
-      return qs.quals;
+      break;
     }
   }
+  *atomic = qs.isAtomic;
+  return qs.quals;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -123,7 +127,6 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
     if (!size && !numberAlone) {
       d->invalid = true;
       Parser_skipUntil(p, TOK_RBRACKET, 0, PARSER_SKIP_STOP_AT_SEMI);
-      Parser_abandonBracket(p, &br);
       return;
     }
   }
@@ -475,7 +478,8 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
       parseDeclaratorLevel(p, d);
       Parser_closeBracket(p, &br);
     } else {
-      d->nameRange.start = d->nameRange.end = tok->range.start;
+      // Where Clang has it: after the `(`.
+      d->nameRange.start = d->nameRange.end = next->range.start;
     }
   } else if (DeclaratorContext_isDeclaration(d->context)) {
     Parser_errorExpected(p, "identifier or '('");

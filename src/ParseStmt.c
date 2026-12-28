@@ -86,10 +86,8 @@ Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, Expr **cond) {
     Sema_closeUndeclared(p->sema_, open, NULL);
     if (Parser_kind(p) != TOK_RPAREN) {
       Parser_skipUntil(p, TOK_SEMI, 0, 0);
-      if (Parser_kind(p) != TOK_RPAREN) {
-        Parser_abandonBracket(p, &br);
+      if (Parser_kind(p) != TOK_RPAREN)
         return false;
-      }
     }
     e = lostCondition(p, kind, start);
   }

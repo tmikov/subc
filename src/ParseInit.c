@@ -43,7 +43,6 @@ static bool parseIndex(Parser *p, bool last, const ParserBracket *br, Expr **e) 
   Parser_skipUntil(
       p, TOK_RBRACKET, TOK_RBRACE, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
   Parser_tryConsume(p, TOK_RBRACKET);
-  Parser_abandonBracket(p, br);
   return false;
 }
 

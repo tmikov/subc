@@ -215,7 +215,6 @@ Decl *Parser_parseStaticAssert(Parser *p) {
   Sema_setArena(p->sema_, saved);
   if (!cond) {
     Parser_skipMalformedDecl(p);
-    Parser_abandonBracket(p, &br);
     return NULL;
   }
   StringBuffer message;
@@ -230,7 +229,6 @@ Decl *Parser_parseStaticAssert(Parser *p) {
   } else if (!Parser_tryConsume(p, TOK_COMMA)) {
     SourceMgr_reportError(p->sm_, p->prevEnd_, "expected ','");
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
-    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
     return NULL;
   } else if (Parser_kind(p) != TOK_STRING) {
@@ -239,12 +237,10 @@ Decl *Parser_parseStaticAssert(Parser *p) {
         Parser_tokLoc(p),
         "expected string literal for diagnostic message in static_assert");
     Parser_skipMalformedDecl(p);
-    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
     return NULL;
   } else if (!Parser_parseUnevaluatedString(p, &message)) {
     Parser_skipMalformedDecl(p);
-    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
     return NULL;
   } else {
@@ -286,7 +282,10 @@ static void parseExternalDeclaration(Parser *p) {
   case TOK_SEMI:
     SourceMgr_reportWarning(
         p->sm_, Parser_tokLoc(p), WARN_EXTRA_SEMI, "extra ';' outside of a function");
-    Parser_consume(p);
+    // As Clang, once for all that stand together on a line.
+    do {
+      Parser_consume(p);
+    } while (Parser_kind(p) == TOK_SEMI && !(Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START));
     break;
   case TOK_RBRACE:
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "extraneous closing brace ('}')");
@@ -351,7 +350,11 @@ void Parser_parseTranslationUnit(Parser *p) {
         "ISO C requires a translation unit to contain at least one declaration");
   BumpAlloc *outer = Sema_setArena(p->sema_, &p->declArena_);
   while (Parser_kind(p) != TOK_EOF) {
+    // As in Clang, brackets that an error leaves open stop the skipping up to the end of the
+    // declaration (see Parser_skipUntil()).
+    BracketDepths depths = Parser_bracketDepths(p);
     parseExternalDeclaration(p);
+    Parser_restoreDepths(p, depths);
     resetDeclArena(p);
   }
   Sema_setArena(p->sema_, outer);
