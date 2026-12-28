@@ -94,6 +94,54 @@ static bool matchesBareType(Sema *s, QualType listed, QualType bare) {
   return !FunctionType_isVariadic(listed);
 }
 
+/// Warn where one of two declarations of a function has a prototype and the other has none, at the
+/// one without (Clang's -Wdeprecated-non-prototype, on by default): it has no meaning, or another
+/// one, in C23.
+///
+/// \param s The state.
+/// \param d The new declaration.
+/// \param old The earlier one.
+static void warnNoPrototypeBeside(Sema *s, const Decl *d, const Decl *old) {
+  bool newProto = d->u.function.hasPrototype;
+  // A declaration sema made where a function was called is not one the user wrote.
+  if (newProto == old->u.function.hasPrototype || old->implicit)
+    return;
+  const Decl *withProto = newProto ? d : old;
+  const Decl *withoutProto = newProto ? old : d;
+  // An earlier declaration of a builtin has its prototype, written or not: it is not warned of,
+  // and is no cause.
+  bool builtin = Sema_declaresBuiltin(s, old);
+  if (FunctionType_paramCount(withProto->type) == 0 || (builtin && newProto))
+    return;
+  // As in Clang, only the new declaration is called a definition.
+  bool withoutIsDef = withoutProto == d && d->definition == DEF_FULL;
+  bool withIsDef = withProto == d && d->definition == DEF_FULL;
+  if (FunctionType_paramCount(withoutProto->type) != 0) {
+    // Its type has parameters, which a declaration without a prototype cannot have in C23.
+    SourceMgr_reportWarning(
+        s->sm,
+        withoutProto->nameRange.start,
+        WARN_DEPRECATED_NON_PROTOTYPE,
+        "a function %s without a prototype is deprecated in all versions of C and is not "
+        "supported in C23",
+        withoutIsDef ? "definition" : "declaration");
+  } else {
+    // C23 gives `()` the meaning `(void)`, which conflicts with the other declaration.
+    SourceMgr_reportWarning(
+        s->sm,
+        withoutProto->nameRange.start,
+        WARN_DEPRECATED_NON_PROTOTYPE,
+        "a function %s without a prototype is deprecated in all versions of C and is "
+        "treated as a zero-parameter prototype in C23, conflicting with a %s %s",
+        withoutIsDef ? "definition" : "declaration",
+        withoutProto == old ? "subsequent" : "previous",
+        withIsDef ? "definition" : "declaration");
+  }
+  // A new definition without a prototype is not changed by the earlier prototype: no note.
+  if (!withoutIsDef && !builtin)
+    SourceMgr_reportNote(s->sm, withProto->nameRange.start, "conflicting prototype is here");
+}
+
 void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
   // Clang gives up after an invalid declaration, silently: the new one is invalid too.
   if (old->invalid) {
@@ -174,43 +222,7 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
     Sema_keepConflicting(s, d);
     return;
   }
-  // A declaration sema made where a function was called is not one the user wrote.
-  if (newProto != oldProto && !old->implicit) {
-    const Decl *withProto = newProto ? d : old;
-    const Decl *withoutProto = newProto ? old : d;
-    // An earlier declaration of a builtin has its prototype, written or not: it is not warned of,
-    // and is no cause.
-    bool builtin = Sema_declaresBuiltin(s, old);
-    if (FunctionType_paramCount(withProto->type) != 0 && !(builtin && newProto)) {
-      // As in Clang, only the new declaration is called a definition.
-      bool withoutIsDef = withoutProto == d && d->definition == DEF_FULL;
-      bool withIsDef = withProto == d && d->definition == DEF_FULL;
-      if (FunctionType_paramCount(withoutProto->type) != 0) {
-        // Its type has parameters, which a declaration without a prototype cannot have in C23.
-        SourceMgr_reportWarning(
-            s->sm,
-            withoutProto->nameRange.start,
-            WARN_DEPRECATED_NON_PROTOTYPE,
-            "a function %s without a prototype is deprecated in all versions of C and is not "
-            "supported in C23",
-            withoutIsDef ? "definition" : "declaration");
-      } else {
-        // C23 gives `()` the meaning `(void)`, which conflicts with the other declaration.
-        SourceMgr_reportWarning(
-            s->sm,
-            withoutProto->nameRange.start,
-            WARN_DEPRECATED_NON_PROTOTYPE,
-            "a function %s without a prototype is deprecated in all versions of C and is "
-            "treated as a zero-parameter prototype in C23, conflicting with a %s %s",
-            withoutIsDef ? "definition" : "declaration",
-            withoutProto == old ? "subsequent" : "previous",
-            withIsDef ? "definition" : "declaration");
-      }
-      // A new definition without a prototype is not changed by the earlier prototype: no note.
-      if (!withoutIsDef && !builtin)
-        SourceMgr_reportNote(s->sm, withProto->nameRange.start, "conflicting prototype is here");
-    }
-  }
+  warnNoPrototypeBeside(s, d, old);
   if (!compatible && !FunctionType_isPrototyped(old->type) && Decl_hasIdentifierList(d)) {
     compatible = matchesBareType(s, d->type, old->type);
   } else if (!compatible && !FunctionType_isPrototyped(d->type) && Decl_isUnprototyped(old)) {
