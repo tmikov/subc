@@ -13,7 +13,8 @@
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
 
-/// Record an entity among those used without a definition that this translation unit must have.
+/// Record an entity, once, among those used without a definition that this translation unit must
+/// have.
 ///
 /// \param s The state.
 /// \param first The first declaration of the entity.
@@ -116,14 +117,12 @@ void Sema_reportUndefined(Sema *s) {
   size_t count = s->undefinedUses_.used / sizeof(Decl *);
   for (size_t i = 0; i < count; ++i) {
     const Decl *first = uses[i];
-    DeclDefs *defs = Decl_defs(first);
+    const DeclDefs *defs = Decl_defs(first);
     bool internal = first->linkage == LINKAGE_INTERNAL;
     if (!defs->needed || first->invalid || defs->last || Sema_isBuiltinFunction(s, first))
       continue;
     if (!internal && !defs->anyInline)
       continue;
-    // Once, if it is among them twice.
-    defs->needed = false;
     SMLoc loc = first->nameRange.start;
     if (internal) {
       SourceMgr_reportWarning(
