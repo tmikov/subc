@@ -228,15 +228,18 @@ void Sema_enterAttrScope(Sema *s, const DeclChunk *fn, const Declarator *d) {
 void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   assert(!s->function && "no function is defined in another");
   assert(fn->kind == DECL_FUNCTION && "a function has a body");
-  f->fn = fn;
-  f->resultType = (QualType){NULL, 0};
+  // Every field: the caller's object is on its stack.
+  *f = (FunctionState){
+      .fn = fn,
+      .resultType = {NULL, 0},
+      .hasError = false,
+      .isInlineDefinition = isInlineDefinition(fn),
+      .isExternalInline = Decl_defs(fn)->anyInline && fn->linkage == LINKAGE_EXTERNAL,
+      .hasStorageClass = false,
+      .number = ++s->bodyCount_,
+      .callCount = 0};
   if (QualType_kind(fn->type) == TY_FUNCTION)
     f->resultType = FunctionType_returnAsWritten(fn->type);
-  f->hasError = false;
-  f->number = ++s->bodyCount_;
-  f->isInlineDefinition = isInlineDefinition(fn);
-  f->isExternalInline = Decl_defs(fn)->anyInline && fn->linkage == LINKAGE_EXTERNAL;
-  f->hasStorageClass = false;
   for (const Decl *d = fn; f->isExternalInline && d && !f->hasStorageClass; d = d->prev)
     f->hasStorageClass = (d->storage & (SC_EXTERN | SC_STATIC)) != 0;
   s->function = f;

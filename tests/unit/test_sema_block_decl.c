@@ -1,16 +1,20 @@
 /// \file test_sema_block_decl.c
 /// Unit tests of the declarations of blocks as sema links them: the entity each belongs to
 /// (Decl::first, Decl::prev, Ident::linked), what a closed block leaves of a type, how long each
-/// object lives, functions one after another, and lists of any size.
+/// object lives, functions one after another, and lists of any size; the state of a body at its
+/// start.
 ///
 /// The expectations are Clang 18's.
 
 #include "ParserFixture.h"
 
 #include "Scope.h"
+#include "SemaFixture.h"
+#include "SemaStmt.h"
 #include "Stmt.h"
 #include "test_common.h"
 
+#include <string.h>
 #include <time.h>
 
 /// The most declarations a Seen keeps.
@@ -339,7 +343,58 @@ static void testTypedefChain(void) {
   TEST_PASS();
 }
 
+/// The state of a function body does not depend on what the memory for it held.
+static void testFunctionState(void) {
+  static const struct {
+    const char *name;
+    unsigned storage;
+    bool isInline;
+    bool isExternalInline;
+    bool isInlineDefinition;
+    bool hasStorageClass;
+  } kCases[] = {
+      {"f", SC_NONE, false, false, false, false},
+      {"g", SC_NONE, true, true, true, false},
+      {"h", SC_EXTERN, true, true, false, true},
+      {"i", SC_STATIC, true, false, false, false},
+  };
+  SemaFixture f;
+  SemaFixture_init(&f, "x86_64-linux-gnu", "f\ng\nh\ni\n");
+  QualType intType = TypeTable_builtin(&f.tt, TY_INT);
+  QualType type = TypeTable_function(&f.tt, intType, NULL, 0, false, true);
+  for (unsigned i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    Decl *fn =
+        SemaFixture_make(&f, DECL_FUNCTION, kCases[i].name, i + 1, 1, type, kCases[i].storage);
+    fn->isInline = kCases[i].isInline;
+    fn->definition = DEF_FULL;
+    Sema_declare(&f.sema, fn);
+    EvalContext around = f.sema.context;
+    FunctionState state;
+    memset(&state, 0xA5, sizeof(state));
+    Sema_startFunctionBody(&f.sema, &state, fn);
+    TEST_ASSERT_PTR_EQ(&state, f.sema.function, "the current function");
+    TEST_ASSERT_PTR_EQ(fn, state.fn, "its declaration");
+    TEST_ASSERT(QualType_isSame(state.resultType, intType), "its result");
+    TEST_ASSERT(!state.hasError, "no error yet");
+    TEST_ASSERT_INT_EQ(kCases[i].isInlineDefinition, state.isInlineDefinition, kCases[i].name);
+    TEST_ASSERT_INT_EQ(kCases[i].isExternalInline, state.isExternalInline, kCases[i].name);
+    TEST_ASSERT_INT_EQ(kCases[i].hasStorageClass, state.hasStorageClass, kCases[i].name);
+    TEST_ASSERT_INT_EQ(i + 1, state.number, "bodies are numbered from 1");
+    TEST_ASSERT_INT_EQ(0u, state.callCount, "no call yet");
+    TEST_ASSERT(
+        state.around_.kind == around.kind && state.around_.again == around.again &&
+            state.around_.waits == around.waits,
+        "the context around the body");
+    Sema_finishFunctionBody(&f.sema, NULL);
+    TEST_ASSERT(state.hasError, "nothing is left of the body");
+    Sema_releaseBody(&f.sema);
+  }
+  SemaFixture_done(&f);
+  TEST_PASS();
+}
+
 int test_sema_block_decl_main(void) {
+  testFunctionState();
   testChains();
   testLinked();
   testCompositeTypes();
