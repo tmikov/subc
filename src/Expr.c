@@ -313,11 +313,7 @@ Decl *Expr_builtinCallee(const Expr *e) {
   return callee->kind == EXPR_DECL_REF ? callee->u.declRef.decl : NULL;
 }
 
-/// \param e An expression.
-/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
-///   nor `__extension__`, a `_Generic` or a `__builtin_choose_expr`, which are what they select
-///   (Clang's IgnoreParens()).
-static const Expr *ignoreParensAndSelections(const Expr *e) {
+const Expr *Expr_ignoreParensAndSelections(const Expr *e) {
   for (;;) {
     if (e->kind == EXPR_PAREN)
       e = e->u.paren.sub;
@@ -343,13 +339,13 @@ static const RecordMember *accessedBitField(const Expr *e) {
 }
 
 bool Expr_refersToBitField(const Expr *e) {
-  e = ignoreParensAndSelections(e);
+  e = Expr_ignoreParensAndSelections(e);
   return e->category == VALUE_LVALUE && accessedBitField(e);
 }
 
 const RecordMember *Expr_sourceBitField(const Expr *e) {
   for (;;) {
-    e = ignoreParensAndSelections(e);
+    e = Expr_ignoreParensAndSelections(e);
     if (e->kind == EXPR_IMPLICIT_CAST &&
         (e->u.cast.castKind == CAST_LVALUE_TO_RVALUE ||
          (e->u.cast.castKind == CAST_NOOP && e->category == VALUE_LVALUE)))

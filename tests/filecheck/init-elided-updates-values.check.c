@@ -307,6 +307,7 @@ struct X known = {.u = (0, (U){.i = 1}), .u = 9};
 // CHECK-NEXT: {{.*}}.c:93:33: error: initializer element is not a compile-time constant{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:94:29: warning: initializer overrides prior initialization of this subobject{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:94:21: note: previous initialization is here{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:94:40: warning: implicit conversion from 'int' to 'char' changes value from -2147483648 to 0{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:94:40: warning: overflow in expression; result is -2147483648 with type 'int'{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:102:43: warning: initializer overrides prior initialization of this subobject{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:102:10: note: previous initialization is here{{( .*)?$}}

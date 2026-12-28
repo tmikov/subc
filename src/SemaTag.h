@@ -2,9 +2,9 @@
 #define SEMATAG_H
 
 /// \file SemaTag.h
-/// Structures, unions and enumerations, as sema takes them (SemaTag.c, SemaEnum.c): their tags
-/// (C11 6.7.2.3), the members of structures and unions and their layout at the closing brace,
-/// the constants of enumerations and their types, with Clang 18's diagnostics and recovery.
+/// Structures, unions and enumerations, as sema takes them (SemaTag.c, SemaField.c, SemaEnum.c):
+/// their tags (C11 6.7.2.3), the members of structures and unions and their layout at the closing
+/// brace, the constants of enumerations and their types, with Clang 18's diagnostics and recovery.
 ///
 /// A tag is declared in the innermost scope that is not a structure or union: C has no scope for
 /// the members, so a structure defined in a member's type, and the constants of an enumeration
@@ -241,7 +241,8 @@ void Sema_addTagChild(Sema *s, Decl *d);
 /// \param s The state (must not be NULL).
 /// \param t An incomplete type.
 /// \return whether Clang reports no error about its being incomplete: it is a structure or union
-///   being defined (or its atomic type, or an array) that an invalid member has made invalid.
+///   being defined that an invalid member has made invalid, or a tag that is invalid itself
+///   (`enum S x;` where `S` is a structure); or the atomic type of one, or an array.
 bool Sema_isIncompleteReported(Sema *s, QualType t);
 
 /// After an error about the incomplete type \p t (or its atomic type, or an array), Clang's note on

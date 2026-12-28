@@ -65,6 +65,11 @@ add_library(c99core STATIC
     Scope.c
     Sema.c
     SemaAttr.c
+    SemaAttrCheck.c
+    SemaAttrEntity.c
+    SemaAttrStmt.c
+    SemaAttrTag.c
+    SemaBlockDecl.c
     SemaBuiltin.c
     SemaBuiltinTable.c
     SemaBuiltinAtomic.c
@@ -73,6 +78,7 @@ add_library(c99core STATIC
     SemaConstRead.c
     SemaConstBuiltin.c
     SemaConstCheck.c
+    SemaConstStatic.c
     SemaConstInit.c
     SemaConstType.c
     SemaConvert.c
@@ -80,33 +86,55 @@ add_library(c99core STATIC
     SemaExprAssign.c
     SemaExprBinary.c
     SemaExprCall.c
+    SemaExprCond.c
     SemaExprConv.c
     SemaExprLvalue.c
     SemaExprRef.c
+    SemaExprTrait.c
     SemaExprWarn.c
+    SemaField.c
+    SemaFunction.c
     SemaDecl.c
+    SemaDeclSpec.c
     SemaInit.c
     SemaInitList.c
     SemaInitDesig.c
     SemaInitUnion.c
+    SemaOverload.c
     SemaEnum.c
     SemaStaticAssert.c
+    SemaStmt.c
+    SemaSwitch.c
+    SemaLabel.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c
     SemaRedecl.c
+    SemaRedeclFunction.c
     SemaTypo.c
+    SemaUse.c
+    SemaWaiting.c
     SemaType.c
     Expr.c
+    Stmt.c
+    StmtDump.c
     ExprPrint.c
     Init.c
+    InitDump.c
     Parser.c
     ParseAttr.c
     ParseDecl.c
+    ParseDeclaration.c
+    ParseDeclarationList.c
+    ParseDeclarator.c
     ParseExternal.c
     ParseExpr.c
     ParseInit.c
     ParsePostfix.c
+    ParseBody.c
+    ParseStmt.c
+    ParseStmtDecl.c
+    ParseLabel.c
     ParseTag.c
 
 )

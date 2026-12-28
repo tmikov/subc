@@ -3,7 +3,8 @@
 
 /// \file SemaTagInternal.h
 /// What the parts of sema that take structures, unions and enumerations share (SemaTag.c,
-/// SemaEnum.c): the frame of a definition being parsed. Not part of sema's interface; named
+/// SemaField.c, SemaEnum.c): the frame of a definition being parsed; and what the files of the
+/// other declarations share (SemaDecl.c, SemaRedecl.c). Not part of sema's interface; named
 /// `Sema_*` as it is (see Sema.h).
 
 #include "SemaTag.h"
@@ -43,6 +44,16 @@ typedef struct TagFrame {
   /// its closing brace (see Sema_recheckTransparentUnion()); NULL for none.
   const Attr *keywordTransparent;
 } TagFrame;
+
+/// A name among the members of the records being defined.
+typedef struct MemberName {
+  /// The name.
+  Ident *id;
+  /// The member that has it: a member of the record, or of one of its anonymous members.
+  Decl *decl;
+  /// The value of SemaTags::index_ for \c id before this entry (0 for none).
+  uintptr_t prev;
+} MemberName;
 
 /// \param s The state, with a definition being parsed.
 /// \return the frame of the innermost definition being parsed.

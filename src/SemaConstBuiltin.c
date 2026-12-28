@@ -663,7 +663,7 @@ static void foldCompare(
   }
   bool stopAtNull = id != BUILTIN_MEMCMP;
   // The last entries of the two paths as they move, written in place.
-  ConstPathEntry *scratch = BumpAlloc_alloc(ev->s->alloc, 2 * sizeof(ConstPathEntry));
+  ConstPathEntry *scratch = BumpAlloc_alloc(ev->s->cur, 2 * sizeof(ConstPathEntry));
   while (max) {
     ++ev->s->compareSteps;
     uint64_t ca, cb, runA, runB;

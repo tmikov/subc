@@ -489,12 +489,15 @@ static void testTypedefSizeT(void) {
         QualType_equals(FunctionType_param(spFn, 0), TypeTable_pointer(&f.tt, ulong)),
         "the canonical parameter is unsigned long *");
 
-    // A typedef of a tag gets an aka; one directly of an anonymous record does not.
+    // A typedef of a tag gets an aka; the one that names an anonymous record does not.
     QualType s = TypeTable_newRecord(&f.tt, false, name(&f, "S"));
     expectQuoted(TypeTable_typedef(&f.tt, name(&f, "S"), s, 0), "'S' (aka 'struct S')");
     QualType anon = TypeTable_newRecord(&f.tt, false, NULL);
     QualType t = TypeTable_typedef(&f.tt, name(&f, "T"), anon, 0);
+    expectQuoted(TypeTable_pointer(&f.tt, t), "'T *' (aka 'struct (unnamed struct) *')");
+    TagType_setTypedefName(anon, name(&f, "T"));
     expectQuoted(TypeTable_pointer(&f.tt, t), "'T *'");
+    expectQuoted(TypeTable_typedef(&f.tt, name(&f, "T2"), anon, 0), "'T2' (aka 'T')");
     TypeFixture_done(&f);
   }
 }
@@ -1103,8 +1106,9 @@ static void testTwoTables(void) {
   TypeFixture_done(&b);
 }
 
-/// Which types are variably modified, through sugar, qualifiers and alignments; and a chain of
-/// pointers so long that a walk of it for each of its types does not end.
+/// Which types are variably modified, and which are arrays of variable length, through sugar,
+/// qualifiers and alignments; and chains of pointers and of arrays so long that a walk of one for
+/// each of its types does not end.
 static void testVariablyModified(void) {
   TypeFixture f;
   TypeFixture_init(&f, "x86_64-linux-gnu");
@@ -1116,35 +1120,72 @@ static void testVariablyModified(void) {
   const QualType leaves[] = {vla, sugar, aligned, QualType_withQuals(vla, QUAL_CONST)};
   for (size_t i = 0; i < sizeof(leaves) / sizeof(leaves[0]); ++i) {
     TEST_ASSERT(QualType_isVariablyModified(leaves[i]), "a VLA is variably modified");
+    TEST_ASSERT(QualType_isVariableArray(leaves[i]), "and an array of variable length");
+    QualType outer = TypeTable_array(&f.tt, leaves[i], ARRAY_BOUND_CONSTANT, 3, NULL);
+    TEST_ASSERT(QualType_isVariableArray(outer), "an array of them is one too");
+    TEST_ASSERT(QualType_isVariableArray(QualType_canonical(outer)), "its canonical form");
     QualType p = TypeTable_pointer(&f.tt, leaves[i]);
     TEST_ASSERT(QualType_isVariablyModified(p), "a pointer to a VLA");
+    TEST_ASSERT(!QualType_isVariableArray(p), "which is no array of variable length");
     TEST_ASSERT(QualType_isVariablyModified(QualType_canonical(p)), "its canonical form");
     TEST_ASSERT(
         QualType_isVariablyModified(QualType_withQuals(p, QUAL_CONST)), "its qualified form");
     QualType a = TypeTable_array(&f.tt, p, ARRAY_BOUND_CONSTANT, 3, NULL);
     TEST_ASSERT(QualType_isVariablyModified(a), "an array of pointers to a VLA");
+    TEST_ASSERT(!QualType_isVariableArray(a), "which is not of variable length");
     TEST_ASSERT(
         QualType_isVariablyModified(QualType_withQuals(a, QUAL_CONST)), "its qualified form");
     TEST_ASSERT(
-        !QualType_isVariablyModified(TypeTable_function(&f.tt, p, NULL, 0, false, false)),
-        "not a function that returns one");
+        QualType_isVariablyModified(TypeTable_function(&f.tt, p, NULL, 0, false, false)),
+        "a function that returns one");
+    QualType open = TypeTable_array(&f.tt, leaves[i], ARRAY_BOUND_UNKNOWN, 0, NULL);
+    TEST_ASSERT(QualType_isVariablyModified(open), "an array of unknown length of VLAs");
+    TEST_ASSERT(!QualType_isVariableArray(open), "which has no variable length itself");
   }
+  QualType param = TypeTable_pointer(&f.tt, vla);
+  TEST_ASSERT(
+      !QualType_isVariablyModified(TypeTable_function(&f.tt, intT, &param, 1, false, true)),
+      "not a function with a parameter of such a type");
   TEST_ASSERT(!QualType_isVariablyModified(intT), "not int");
-  static const ArrayBound others[] = {ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN, ARRAY_BOUND_STAR};
+  // One of constant length of such arrays with its size expression is a type of its own, as in
+  // Clang; its qualified form is not another one.
+  int two = 0;
+  QualType own = TypeTable_array(&f.tt, vla, ARRAY_BOUND_CONSTANT, 2, &two);
+  QualType shared = TypeTable_array(&f.tt, vla, ARRAY_BOUND_CONSTANT, 2, NULL);
+  TEST_ASSERT(ArrayType_sizeExpr(own) == &two && ArrayType_size(own) == 2, "both are there");
+  TEST_ASSERT(!ArrayType_sizeExpr(shared), "none was given");
+  TEST_ASSERT(!QualType_isSame(own, shared) && QualType_compatible(own, shared), "compatible");
+  TEST_ASSERT(
+      !QualType_isSame(own, TypeTable_array(&f.tt, vla, ARRAY_BOUND_CONSTANT, 2, &two)),
+      "another one");
+  QualType constOwn = QualType_withQuals(own, QUAL_CONST);
+  TEST_ASSERT(ArrayType_sizeExpr(constOwn) == &two, "its qualified form has the expression");
+  TEST_ASSERT(QualType_isSame(constOwn, QualType_withQuals(own, QUAL_CONST)), "and is one type");
+  TEST_ASSERT(
+      !ArrayType_sizeExpr(TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 2, &two)),
+      "an array of constant size has no use for it");
+  QualType star = TypeTable_array(&f.tt, intT, ARRAY_BOUND_STAR, 0, NULL);
+  TEST_ASSERT(QualType_isVariablyModified(star), "an array of unspecified size is one too");
+  TEST_ASSERT(QualType_isVariableArray(star), "and of variable length");
+  static const ArrayBound others[] = {ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN};
   for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
     QualType a = TypeTable_array(&f.tt, intT, others[i], i == 0 ? 3 : 0, NULL);
     TEST_ASSERT(!QualType_isVariablyModified(a), "not an array of another bound");
+    TEST_ASSERT(!QualType_isVariableArray(a), "nor of variable length");
     TEST_ASSERT(!QualType_isVariablyModified(TypeTable_pointer(&f.tt, a)), "nor a pointer to it");
   }
 
-  QualType plain = intT, modified = vla;
+  QualType plain = intT, modified = vla, fixed = intT, variable = vla;
   bool ok = true;
   for (unsigned i = 0; i < 200000; ++i) {
     plain = TypeTable_pointer(&f.tt, plain);
     modified = TypeTable_pointer(&f.tt, modified);
     ok = ok && !QualType_isVariablyModified(plain) && QualType_isVariablyModified(modified);
+    fixed = TypeTable_array(&f.tt, fixed, ARRAY_BOUND_CONSTANT, 1, NULL);
+    variable = TypeTable_array(&f.tt, variable, ARRAY_BOUND_CONSTANT, 1, NULL);
+    ok = ok && !QualType_isVariableArray(fixed) && QualType_isVariableArray(variable);
   }
-  TEST_ASSERT(ok, "each type of two long chains");
+  TEST_ASSERT(ok, "each type of the long chains");
   TypeFixture_done(&f);
 }
 
@@ -1266,7 +1307,7 @@ static void testWithError(void) {
         TypeTable_function(&f.tt, p, NULL, 0, false, true),
         TypeTable_atomic(&f.tt, p),
         TypeTable_typeof(&f.tt, p),
-        TypeTable_typeofExpr(&f.tt, p, "(p)"),
+        TypeTable_typeofExpr(&f.tt, p, "(p)", NULL),
         TypeTable_array(&f.tt, p, ARRAY_BOUND_CONSTANT, 2, NULL)};
     for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); ++i) {
       TEST_ASSERT(QualType_error(made[i]) == error, "a type made of it");

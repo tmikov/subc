@@ -1,12 +1,14 @@
 /// \file SemaDecl.c
-/// The declarations that declarators make at file scope and in prototypes (Clang's
+/// The declarations that declarators make at file scope, in blocks and in prototypes (Clang's
 /// HandleDeclarator() and ActOnParamDeclarator()): the constraints C11 puts on the specifiers of
-/// each kind of declaration, checked and repaired as Clang 18 does and in its order; the checks
-/// of a function definition's parameters, an initializer's errors (the initializers themselves
-/// are SemaInit.c's), declarations without a declarator, and the tentative definitions left at
-/// the end of the translation unit.
+/// each kind of declaration, checked and repaired as Clang 18 does and in its order, an
+/// initializer's errors (the initializers themselves are SemaInit.c's), declarations without a
+/// declarator, and the tentative definitions left at the end of the translation unit. The checks of
+/// `main` and of a function definition's parameters are SemaFunction.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
+#include "SemaFunction.h"
 #include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
@@ -99,12 +101,20 @@ static void checkTypedefSpecifiers(Sema *s, DeclSpec *ds) {
 
 /// The checks of Clang's ActOnFunctionDeclarator() on the specifiers: `auto` or `register`
 /// (`illegal storage class on function` at it, dropped, the declaration invalid),
-/// `_Thread_local`, `_Alignas`.
+/// `_Thread_local`, `_Alignas`. In a block, `static` is `function declared in block scope cannot
+/// have 'static' storage class` at it, dropped (C11 6.7.1p7).
 ///
 /// \param s The state.
 /// \param ds The specifiers.
 /// \param d The declarator.
 static void checkFunctionSpecifiers(Sema *s, DeclSpec *ds, Declarator *d) {
+  if (ds->storageClass == SC_STATIC && !Sema_atFileScope(s)) {
+    SourceMgr_reportError(
+        s->sm,
+        ds->storageLoc,
+        "function declared in block scope cannot have 'static' storage class");
+    ds->storageClass = SC_NONE;
+  }
   if (ds->storageClass == SC_AUTO || ds->storageClass == SC_REGISTER) {
     SourceMgr_reportError(s->sm, ds->storageLoc, "illegal storage class on function");
     ds->storageClass = SC_NONE;
@@ -119,71 +129,39 @@ static void checkFunctionSpecifiers(Sema *s, DeclSpec *ds, Declarator *d) {
   alignAsNotAllowed(s, ds, "'_Alignas' attribute only applies to variables and fields");
 }
 
-/// Report how a variably modified type was folded, at a declaration's name: the warning `variable
-/// length array folded to constant array as an extension`, `array size is negative` or `array is
-/// too large (N elements)`.
-///
-/// \param s The state.
-/// \param loc The name.
-/// \param fold What Sema_foldVariablyModified() returned: one of those three.
-/// \param bound The bound of an array that is too large.
-static void reportFold(Sema *s, SMLoc loc, VMFold fold, const ConstValue *bound) {
-  if (fold == VM_FOLD_FOLDED) {
-    SourceMgr_reportWarning(
-        s->sm,
-        loc,
-        WARN_VLA_FOLDED,
-        "variable length array folded to constant array as an extension");
-  } else if (fold == VM_FOLD_NEGATIVE) {
-    SourceMgr_reportError(s->sm, loc, "array size is negative");
-  } else {
-    assert(fold == VM_FOLD_TOO_LARGE && "a bound with a value");
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    ConstValue_format(s->types, bound, &sb);
-    SourceMgr_reportError(s->sm, loc, "array is too large (%s elements)", sb.data);
-    StringBuffer_done(&sb);
-  }
-}
-
-/// Fold the type of an object with an initializer if it is a variable length array, before most
-/// checks and also of an invalid declaration, as Clang's ActOnVariableDeclarator() does (see
-/// reportFold()); one that has no constant size, or that depends on an error, is left alone.
-///
-/// \param s The state.
-/// \param d The declarator.
-/// \param type Its type, replaced by the folded one.
-static void foldInitializedArray(Sema *s, const Declarator *d, QualType *type) {
-  if (!d->hasInitializer || !Sema_isVariableLengthArray(*type))
-    return;
-  QualType fixed;
-  ConstValue bound;
-  VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
-  if (fold == VM_FOLD_NOT_CONSTANT)
-    return;
-  reportFold(s, d->nameRange.start, fold, &bound);
-  if (fold == VM_FOLD_FOLDED)
-    *type = fixed;
-}
-
-/// The checks of Clang's ActOnVariableDeclarator() on the specifiers of an object at file
-/// scope: `_Noreturn`, `auto` or `register` (C11 6.9p2: `illegal storage class on file-scoped
-/// variable` at the name, the declaration invalid), the type of one with an initializer (see
-/// foldInitializedArray()), `inline`, `_Alignas` with `register`.
+/// The checks of Clang's ActOnVariableDeclarator() on the specifiers of an object: `_Noreturn`; at
+/// file scope `auto` or `register` (C11 6.9p2: `illegal storage class on file-scoped variable` at
+/// the name, the declaration invalid); the type of one with an initializer, an array of variable
+/// length, is folded if it can be, also if the declaration is invalid; `inline`; in a block
+/// `_Thread_local` without `static` or `extern` (C11 6.7.1p3: `'_Thread_local' variables must have
+/// global storage` at it, dropped) and an object with static storage duration in an inline function
+/// (see Sema_warnStaticInInline()); `_Alignas` with `register`.
 ///
 /// \param s The state.
 /// \param ds The specifiers.
 /// \param d The declarator.
 /// \param type Its type, replaced if it is folded.
 static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *type) {
+  bool fileScope = Sema_atFileScope(s);
   noreturnNonFunction(s, ds);
-  if (ds->storageClass == SC_AUTO || ds->storageClass == SC_REGISTER) {
+  if (fileScope && (ds->storageClass == SC_AUTO || ds->storageClass == SC_REGISTER)) {
     SourceMgr_reportError(
         s->sm, d->nameRange.start, "illegal storage class on file-scoped variable");
     d->invalid = true;
   }
-  foldInitializedArray(s, d, type);
+  if (d->hasInitializer && QualType_isVariableArray(*type))
+    Sema_foldOrReport(s, d->nameRange.start, type, NULL);
   inlineNonFunction(s, ds);
+  bool global = fileScope || ds->storageClass == SC_STATIC || ds->storageClass == SC_EXTERN;
+  if (ds->gnuThread && global)
+    ds->threadLocal = true;
+  if (ds->threadLocal && !global) {
+    SourceMgr_reportError(
+        s->sm, ds->threadLoc, "'_Thread_local' variables must have global storage");
+    ds->threadLocal = false;
+  }
+  if (!fileScope && ds->storageClass == SC_STATIC && !QualType_hasElementQual(*type, QUAL_CONST))
+    Sema_warnStaticInInline(s, ds->storageLoc);
   if (ds->storageClass == SC_REGISTER) {
     alignAsNotAllowed(
         s,
@@ -192,117 +170,44 @@ static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *t
   }
 }
 
-/// \param t The type of a parameter of `main` after the first.
-/// \return whether it is what Clang's CheckMain() takes there: `char **` with any qualifiers at
-///   the top, or with `const` alone at any of the three levels.
-static bool isMainArrayType(QualType t) {
-  QualType outer = QualType_canonical(t);
-  if (QualType_kind(outer) != TY_POINTER)
-    return false;
-  QualType middle = QualType_canonical(PointerType_pointee(outer));
-  if (QualType_kind(middle) != TY_POINTER)
-    return false;
-  QualType inner = QualType_canonical(PointerType_pointee(middle));
-  if (QualType_kind(inner) != TY_CHAR)
-    return false;
-  unsigned innerQuals = QualType_quals(middle) | QualType_quals(inner);
-  if (!innerQuals)
-    return true;
-  return ((innerQuals | QualType_quals(outer)) & ~(unsigned)QUAL_CONST) == 0;
-}
-
-/// The checks of Clang's CheckMain() in C, in its order: on the specifiers, `static` (a warning),
-/// `inline` (an error), `_Noreturn` (an extension warning on by default, with a note); a return
-/// type other than `int` (`'main' must return 'int'` where the type specifiers start); for a
-/// prototype, `...` (the extension `'main' is not allowed to be declared variadic`), more than 3
-/// parameters (4 on the macOS targets: `too many parameters (N) for 'main': must be 0, 2, or 3`),
-/// each of the first 3 (or 4) of another type than `int`, `char **`, `char **`, `char **` (`first
-/// parameter of 'main' (argument count) must be of type 'int'`, ...), and one parameter alone
-/// (the warning `only one parameter on 'main' declaration`, unless an error came before), all at
-/// the name. Each error makes the declaration invalid.
-///
-/// \param s The state.
-/// \param ds The specifiers.
-/// \param d The declarator.
-/// \param type The type of the function.
-/// \return false after an error.
-static bool checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType type) {
-  if (ds->storageClass == SC_STATIC) {
-    SourceMgr_reportWarning(
-        s->sm, ds->storageLoc, WARN_STATIC_MAIN, "'main' should not be declared static");
-  }
-  if (ds->isInline)
-    SourceMgr_reportError(s->sm, ds->inlineLoc, "'main' is not allowed to be declared inline");
-  if (ds->isNoreturn) {
-    DiagnosticInfo note = {
-        .kind = DIAG_KIND_NOTE, .message = "remove '_Noreturn'", .primaryLoc = ds->noreturnLoc};
-    DiagnosticInfo info = {
-        .kind = DIAG_KIND_WARNING,
-        .warningId = WARN_NORETURN_MAIN,
-        .message = "'main' is not allowed to be declared _Noreturn",
-        .primaryLoc = ds->noreturnLoc};
-    DiagnosticInfo_addNote(&info, &note);
-    SourceMgr_reportDiagnostic(s->sm, &info);
-  }
-  bool valid = true;
-  QualType ret = QualType_canonical(FunctionType_return(type));
-  if (QualType_kind(ret) != TY_INT || QualType_quals(ret)) {
-    SMLoc loc = DeclSpec_typeSpecStart(ds);
-    SourceMgr_reportError(s->sm, loc ? loc : d->nameRange.start, "'main' must return 'int'");
-    valid = false;
-  }
-  // A function without a prototype counts as one without parameters.
-  if (!FunctionType_isPrototyped(type))
-    return valid;
-  SMLoc loc = d->nameRange.start;
-  size_t count = FunctionType_paramCount(type);
-  if (FunctionType_isVariadic(type)) {
-    SourceMgr_reportWarning(
-        s->sm, loc, WARN_VARIADIC_MAIN, "'main' is not allowed to be declared variadic");
-  }
-  // Darwin passes a fourth argument, `char **`.
-  size_t max = TypeTable_target(s->types)->os == TARGET_SYS_MACOS ? 4 : 3;
-  if (count > max) {
-    SourceMgr_reportError(
-        s->sm, loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3", count);
-    valid = false;
-    count = 3;
-  }
-  static const char *const kOrdinal[] = {"first", "second", "third", "fourth"};
-  static const char *const kRole[] = {
-      "argument count", "argument array", "environment", "platform-specific data"};
-  for (size_t i = 0; i < count; ++i) {
-    QualType t = FunctionType_param(type, i);
-    bool ok = i == 0 ? QualType_kind(QualType_canonical(t)) == TY_INT : isMainArrayType(t);
-    if (!ok) {
-      SourceMgr_reportError(
-          s->sm,
-          loc,
-          "%s parameter of 'main' (%s) must be of type '%s'",
-          kOrdinal[i],
-          kRole[i],
-          i == 0 ? "int" : "char **");
-      valid = false;
-    }
-  }
-  if (count == 1 && valid)
-    SourceMgr_reportWarning(
-        s->sm, loc, WARN_MAIN_ONE_ARG, "only one parameter on 'main' declaration");
-  return valid;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Declarators
 
-/// Fold the variably modified type of a declaration at file scope, which cannot have one, as
-/// Clang does (see Sema_actOnDeclarator()), and report it at the declaration's name.
+/// \param s The state.
+/// \param ds The specifiers of an object declared in the current scope, as the checks left them.
+/// \return how long it lives (C11 6.2.4).
+static StorageDuration durationOf(const Sema *s, const DeclSpec *ds) {
+  if (ds->threadLocal)
+    return STORAGE_THREAD;
+  if (Sema_atFileScope(s) || ds->storageClass == SC_STATIC || ds->storageClass == SC_EXTERN)
+    return STORAGE_STATIC;
+  return STORAGE_AUTOMATIC;
+}
+
+/// Decide what a declaration makes of a variably modified type (C11 6.7.6.2p2, 6.7.8p2), as Clang
+/// does:
+/// - a function that returns one is an error;
+/// - an automatic object, a typedef name of a block and a `static` pointer of a block have it as it
+///   is, also if every bound could be folded;
+/// - an object with linkage, an array of variable length that lives as long as the program or a
+///   thread, and a typedef name of the file scope are folded (see Sema_foldVariablyModified()),
+///   which is reported at the name, or are an error there, by whether the type is such an array
+///   itself.
+///
+/// (Clang folds that of an object with an initializer earlier, see checkVarSpecifiers().)
 ///
 /// \param s The state.
 /// \param kind The kind of the declaration.
+/// \param ds Its specifiers, as the checks of its kind left them.
 /// \param d Its declarator, named.
 /// \param type Its type, replaced by the folded one.
 /// \return false if the declaration is invalid.
-static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualType *type) {
+static bool checkVariablyModified(
+    Sema *s,
+    DeclKind kind,
+    const DeclSpec *ds,
+    const Declarator *d,
+    QualType *type) {
   SMLoc loc = d->nameRange.start;
   if (kind == DECL_FUNCTION) {
     if (!QualType_isVariablyModified(FunctionType_return(*type)))
@@ -310,28 +215,30 @@ static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualT
     SourceMgr_reportError(s->sm, loc, "function declaration cannot have variably modified type");
     return false;
   }
+  if (!QualType_isVariablyModified(*type))
+    return true;
+  bool fileScope = Sema_atFileScope(s);
+  bool vla = QualType_isVariableArray(*type);
+  bool linkage = fileScope || (kind == DECL_VAR && ds->storageClass == SC_EXTERN);
+  if (!linkage && (kind == DECL_TYPEDEF || !vla || durationOf(s, ds) == STORAGE_AUTOMATIC))
+    return true;
   QualType fixed;
   ConstValue bound;
   VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
-  if (fold == VM_FOLD_NONE)
-    return true;
   if (fold == VM_FOLD_FOLDED) {
-    reportFold(s, loc, fold, &bound);
+    Sema_reportFold(s, loc, fold, &bound);
     *type = fixed;
     return true;
   }
-  bool vla = Sema_isVariableLengthArray(*type);
-  if (kind == DECL_TYPEDEF && fold == VM_FOLD_NEGATIVE) {
-    reportFold(s, loc, fold, &bound);
-  } else if (vla) {
-    SourceMgr_reportError(
-        s->sm, loc, "variable length array declaration not allowed at file scope");
-  } else if (kind == DECL_TYPEDEF && fold == VM_FOLD_TOO_LARGE) {
-    reportFold(s, loc, fold, &bound);
-  } else {
-    SourceMgr_reportError(
-        s->sm, loc, "variably modified type declaration not allowed at file scope");
+  if (kind == DECL_TYPEDEF && (fold == VM_FOLD_NEGATIVE || (!vla && fold == VM_FOLD_TOO_LARGE))) {
+    Sema_reportFold(s, loc, fold, &bound);
+    return false;
   }
+  const char *what = vla ? "variable length array" : "variably modified type";
+  const char *why = fileScope         ? "not allowed at file scope"
+      : ds->storageClass == SC_EXTERN ? "cannot have 'extern' linkage"
+                                      : "cannot have 'static' storage duration";
+  SourceMgr_reportError(s->sm, loc, "%s declaration %s", what, why);
   return false;
 }
 
@@ -339,61 +246,6 @@ static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualT
 /// \return whether it is `main`.
 static bool isMain(const Ident *id) {
   return StringRef_equals(id->name->str, StringRef_fromCString("main"));
-}
-
-/// \param t A type.
-/// \return whether it is, or has among the types it is derived from through pointers and
-///   arrays, atomic or not, an array of `[*]` bound.
-static bool hasStarArray(QualType t) {
-  for (;;) {
-    switch (QualType_kind(t)) {
-    case TY_ATOMIC:
-      t = AtomicType_value(t);
-      continue;
-    case TY_POINTER:
-      t = PointerType_pointee(t);
-      continue;
-    case TY_ARRAY:
-      if (ArrayType_bound(t) == ARRAY_BOUND_STAR)
-        return true;
-      t = ArrayType_element(t);
-      continue;
-    default:
-      return false;
-    }
-  }
-}
-
-/// Check the parameters of a function definition as Clang's CheckParmsForFunctionDef() does,
-/// each in turn: a valid one of incomplete type is `variable has incomplete type 'T'` with the
-/// note of Sema_noteIncompleteType(), and becomes invalid (C11 6.9.1p7); one without a name is
-/// the C23 extension `omitting the parameter name in a function definition is a C23 extension`
-/// (C11 6.9.1p5); one whose type has a `[*]` bound the error `variable length array must be bound
-/// in function definition`; all where its name is or would be.
-///
-/// \param s The state.
-/// \param fn The function derivation of the definition's declarator.
-static void checkDefinitionParams(Sema *s, const DeclChunk *fn) {
-  size_t count = DeclChunk_paramCount(fn);
-  for (size_t i = 0; i < count; ++i) {
-    Decl *p = fn->u.function.params[i];
-    if (!p->invalid && !QualType_isComplete(p->type)) {
-      Sema_errorIncomplete(
-          s, p->nameRange.start, p->type, "variable has incomplete type %T", p->type);
-      p->invalid = true;
-    }
-    if (!p->ident) {
-      SourceMgr_reportWarning(
-          s->sm,
-          p->nameRange.start,
-          WARN_PARAM_NAME_OMITTED,
-          "omitting the parameter name in a function definition is a C23 extension");
-    }
-    if (hasStarArray(p->u.param.writtenType)) {
-      SourceMgr_reportError(
-          s->sm, p->nameRange.start, "variable length array must be bound in function definition");
-    }
-  }
 }
 
 /// \param fn A function derivation.
@@ -416,9 +268,30 @@ static void reportIncompleteVar(Sema *s, const Declarator *d, QualType type) {
   Sema_error(s, d->nameRange.start, "variable has incomplete type %T", type);
 }
 
+/// The asm label of an object with automatic storage duration: the register of one with `register`,
+/// else Clang's warning `ignored asm label 'x' on automatic variable` at it, after which it stays,
+/// as in Clang.
+///
+/// \param s The state.
+/// \param decl The object, with an asm label.
+/// \param isRegister Whether it has `register`.
+static void warnAutomaticAsmLabel(Sema *s, const Decl *decl, bool isRegister) {
+  const DeclExtra *extra = Decl_extra(decl);
+  if (isRegister)
+    return;
+  SourceMgr_reportWarning(
+      s->sm,
+      extra->asmLabelLoc,
+      WARN_ASM_LABEL_ON_AUTOMATIC,
+      "ignored asm label '%.*s' on automatic variable",
+      (int)extra->asmLabel.length,
+      extra->asmLabel.data);
+}
+
 /// Name the anonymous structure, union or enumeration that a typedef's specifiers define after the
 /// typedef, if it is the first to name it and its type is exactly the tag's (Clang's
-/// setTagNameForLinkagePurposes()): `typedef struct { int a; } J;` spells it `struct J`.
+/// setTagNameForLinkagePurposes()): `typedef struct { int a; } J;` spells it `struct J`. One with
+/// an invalid member stays without a name.
 ///
 /// \param ds The specifiers.
 /// \param d The declarator of the typedef.
@@ -430,20 +303,27 @@ static void nameAnonymousTag(const DeclSpec *ds, const Declarator *d, QualType t
   QualType tagType = ds->tagDecl->type;
   if (!QualType_equals(type, tagType) || TagType_typedefName(tagType))
     return;
+  if (ds->type != TST_ENUM && RecordType_isInvalid(tagType))
+    return;
   TagType_setTypedefName(tagType, d->ident->name);
 }
 
-Decl *
-Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, SMLoc bodyLoc) {
+/// \param duration The storage duration of an object.
+/// \return what it is for its attributes (see Sema_attrOn()).
+static unsigned attrOnDuration(StorageDuration duration) {
+  return duration == STORAGE_AUTOMATIC ? ATTR_ON_AUTOMATIC
+      : duration == STORAGE_THREAD     ? ATTR_ON_THREAD
+                                       : ATTR_ON_STATIC;
+}
+
+Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def) {
   assert(d->ident && "a named declarator");
   // The checks below drop the specifiers C11 does not allow, as Clang does.
   DeclSpec ds = *spec;
   d->isDefinition = def == DEF_FULL;
-  // The parser reports it before the type of the declarator is made.
-  if (ds.storageClass == SC_TYPEDEF && def == DEF_FULL) {
-    SourceMgr_reportError(s->sm, bodyLoc, "function definition declared 'typedef'");
+  // The parser has reported it.
+  if (ds.storageClass == SC_TYPEDEF && def == DEF_FULL)
     ds.storageClass = SC_NONE;
-  }
   d->overloadable =
       AttrList_has(&ds.attrs, ATTR_OVERLOADABLE) || AttrList_has(&d->attrs, ATTR_OVERLOADABLE);
   QualType base = Sema_declSpecToType(s, &ds, d->nameRange.start, &d->invalid);
@@ -464,7 +344,10 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     break;
   }
   DeclAttrs attrs;
-  Sema_processDeclAttrs(s, kind, &ds, d, ds.isInline, &type, &attrs);
+  unsigned on = Sema_attrOn(kind, type) | (ds.isInline ? ATTR_ON_INLINE : 0);
+  if (kind == DECL_VAR)
+    on |= attrOnDuration(durationOf(s, &ds));
+  Sema_processDeclAttrs(s, kind, &ds, d, on, &type, &attrs);
   // An invalid parameter makes the function declared invalid, as in Clang's
   // ActOnFunctionDeclarator(): not what only has such a function in its type, and not the
   // declarator, as the declarators after it are declared.
@@ -475,13 +358,13 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   if (valid && kind == DECL_VAR)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   // Clang checks the type of a typedef even if the declarator is invalid.
-  if ((valid || kind == DECL_TYPEDEF) && !foldFileScopeType(s, kind, d, &type))
+  if ((valid || kind == DECL_TYPEDEF) && !checkVariablyModified(s, kind, &ds, d, &type))
     valid = false;
   if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN && Sema_isVoidObject(type)) {
     reportIncompleteVar(s, d, type);
     valid = false;
   }
-  if (valid && kind == DECL_FUNCTION && isMain(d->ident) && !checkMain(s, &ds, d, type))
+  if (valid && kind == DECL_FUNCTION && isMain(d->ident) && !Sema_checkMain(s, &ds, d, type))
     valid = false;
   if (!valid && !d->invalid)
     d->declInvalid = true;
@@ -491,12 +374,14 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   }
   Decl *decl = Decl_create(s->alloc, kind, d->ident, d->nameRange, declRange(&ds, d), type);
   applySpecifiers(decl, &ds);
+  if (kind == DECL_VAR)
+    decl->duration = durationOf(s, &ds);
   Sema_applyDeclAttrs(s, decl, &attrs, d);
   decl->storage = (decl->storage & ~(unsigned)SC_TYPEDEF) | (kind == DECL_TYPEDEF ? SC_TYPEDEF : 0);
   if (d->invalid || d->declInvalid)
     decl->invalid = true;
   if (kind == DECL_FUNCTION) {
-    if (fn && !fn->u.function.identList) {
+    if (fn) {
       Decl_setParams(
           decl,
           s->alloc,
@@ -507,8 +392,21 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
       Decl_setParams(decl, s->alloc, NULL, 0, FunctionType_isPrototyped(type));
     }
   }
+  if (decl->duration == STORAGE_AUTOMATIC && Decl_extra(decl)->asmLabel.data)
+    warnAutomaticAsmLabel(s, decl, ds.storageClass == SC_REGISTER);
   decl->definition = def;
+  // The name of another entity is a definition too, as for Clang.
+  if (attrs.alias && (kind == DECL_VAR || kind == DECL_FUNCTION) && def != DEF_FULL) {
+    decl->definition = DEF_FULL;
+    decl->isAlias = true;
+  }
+  if (kind == DECL_FUNCTION && !decl->invalid)
+    Sema_checkPureUsage(s, decl);
   Sema_declare(s, decl);
+  if (kind == DECL_FUNCTION) {
+    Sema_checkMergedAttrs(s, decl, def == DEF_FULL);
+    Sema_addBuiltinMarks(s, decl);
+  }
   // Once merged with the earlier declarations, which may give it a prototype.
   if (kind == DECL_FUNCTION && decl->overloadable && !FunctionType_isPrototyped(decl->type)) {
     SourceMgr_reportError(
@@ -521,6 +419,11 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     Sema_updateOverloadSet(decl);
   }
   if (def == DEF_FULL && kind == DECL_FUNCTION) {
+    if (!decl->invalid && Sema_isBuiltinAlone(s, decl)) {
+      SourceMgr_reportError(
+          s->sm, decl->nameRange.start, "definition of builtin function '%s'", Decl_name(decl));
+      Sema_invalidateDefinition(decl);
+    }
     // C11 6.9.1p3: not for a declaration invalid already, as in Clang.
     QualType ret = FunctionType_returnAsWritten(type);
     if (!decl->invalid && !Sema_isVoidObject(ret) && !QualType_isComplete(ret)) {
@@ -529,8 +432,10 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
       // Declared already: its entity's state learns it too.
       Sema_invalidateDefinition(decl);
     }
-    if (fn && fn->u.function.prototyped)
-      checkDefinitionParams(s, fn);
+    if (attrs.aliasOnDefinition && !decl->invalid)
+      Sema_invalidateDefinition(decl);
+    if (fn)
+      Sema_checkDefinitionParams(s, fn);
   }
   if (kind == DECL_VAR && isMain(d->ident) && decl->linkage == LINKAGE_EXTERNAL) {
     SourceMgr_reportWarning(
@@ -574,7 +479,7 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   }
   alignAsNotAllowed(s, &ds, "'_Alignas' attribute cannot be applied to a function parameter");
   DeclAttrs attrs;
-  Sema_processDeclAttrs(s, DECL_PARAM, &ds, d, false, &type, &attrs);
+  Sema_processDeclAttrs(s, DECL_PARAM, &ds, d, Sema_attrOn(DECL_PARAM, type), &type, &attrs);
   if (attrs.invalid)
     d->declInvalid = true;
   applySpecifiers(decl, &ds);
@@ -600,6 +505,56 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   if (error > QualType_error(decl->type))
     decl->type = TypeTable_withError(s->types, decl->type, error);
   return decl;
+}
+
+void Sema_startListedParams(Sema *s, DeclChunk *c) {
+  size_t count = c->u.function.nameCount;
+  c->u.function.params = BumpAlloc_alloc(s->alloc, count * sizeof(Decl *));
+  c->u.function.paramCount = count;
+  for (size_t i = 0; i < count; ++i)
+    c->u.function.params[i] = NULL;
+}
+
+void Sema_actOnListedParam(Sema *s, const DeclSpec *ds, Declarator *d, DeclChunk *c, size_t *next) {
+  Decl *param = Sema_actOnParam(s, ds, d);
+  if (!param->ident)
+    return;
+  size_t count = c->u.function.nameCount;
+  for (size_t n = 0; n < count; ++n) {
+    size_t i = *next + n < count ? *next + n : *next + n - count;
+    if (c->u.function.names[i].ident == param->ident) {
+      c->u.function.params[i] = param;
+      *next = i + 1 < count ? i + 1 : 0;
+      return;
+    }
+  }
+  SourceMgr_reportError(
+      s->sm, param->nameRange.start, "parameter named '%s' is missing", Decl_name(param));
+}
+
+void Sema_finishListedParams(Sema *s, DeclChunk *c) {
+  for (size_t i = c->u.function.nameCount; i-- > 0;) {
+    if (c->u.function.params[i])
+      continue;
+    const IdentListName *name = &c->u.function.names[i];
+    SourceMgr_reportWarning(
+        s->sm,
+        name->range.start,
+        WARN_IMPLICIT_INT,
+        "parameter '%s' was not declared, defaults to 'int'; ISO C99 and later do not support "
+        "implicit int",
+        name->ident->name->str.data);
+    DeclSpec ds;
+    DeclSpec_init(&ds, name->range.start);
+    Sema_declSpecKeyword(s, &ds, KW_int, name->range);
+    Sema_finishDeclSpec(s, &ds);
+    Declarator d;
+    memset(&d, 0, sizeof(d));
+    d.context = DECLARATOR_LISTED_PARAM;
+    d.ident = name->ident;
+    d.nameRange = d.range = name->range;
+    c->u.function.params[i] = Sema_actOnParam(s, &ds, &d);
+  }
 }
 
 /// The storage class, `_Thread_local` and qualifiers of a declaration of a tag alone: Clang's
@@ -700,7 +655,39 @@ void Sema_warnTagDeclSpecifiers(Sema *s, const DeclSpec *ds) {
     warnTagDeclAttrs(s, ds);
 }
 
+/// Check the type of an object defined in a block without an initializer, as Clang's
+/// ActOnUninitializedDecl() does (C11 6.7p7): an array of unknown bound is `definition of variable
+/// with array type needs an explicit size or an initializer`, also of an invalid declaration,
+/// another incomplete type `variable has incomplete type 'T'` with its note; both make it invalid.
+///
+/// \param s The state.
+/// \param decl The object, without `extern`.
+static void checkUninitializedLocal(Sema *s, Decl *decl) {
+  QualType t = decl->type;
+  if (QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_UNKNOWN) {
+    SourceMgr_reportError(
+        s->sm,
+        decl->nameRange.start,
+        "definition of variable with array type needs an explicit size or an initializer");
+    decl->invalid = true;
+    return;
+  }
+  if (decl->invalid)
+    return;
+  while (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  if (QualType_isComplete(t))
+    return;
+  Sema_errorIncomplete(s, decl->nameRange.start, t, "variable has incomplete type %T", t);
+  decl->invalid = true;
+}
+
 void Sema_actOnUninitializedDecl(Sema *s, Decl *decl) {
+  if (decl->kind == DECL_VAR && decl->inBlock) {
+    if (!(decl->storage & SC_EXTERN))
+      checkUninitializedLocal(s, decl);
+    return;
+  }
   if (decl->kind != DECL_VAR || decl->invalid || decl->definition != DEF_TENTATIVE ||
       !(decl->storage & SC_STATIC) || decl->first != decl)
     return;
@@ -747,6 +734,14 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl) {
     decl->definition = DEF_NONE;
 }
 
+void Sema_finishObject(Sema *s, Decl *decl) {
+  if (decl->kind != DECL_VAR)
+    return;
+  if (decl->definition == DEF_FULL)
+    Sema_enterObjectSection(s, decl);
+  Sema_checkMergedAttrs(s, decl, false);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The end of the translation unit
 
@@ -754,6 +749,7 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
   // Clang's delayed typos first.
   Sema_reportLateTypos(s);
   PragmaPack_reportUnterminated(&s->pack, s->sm);
+  Sema_reportUndefined(s);
   // The last tentative definition of each object without a definition acts as one; the objects
   // in the order of their first tentative definitions, as in Clang.
   size_t count = Scope_fileDeclCount(&s->scopes);
@@ -766,6 +762,7 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
     Decl *d = defs->lastTentative;
     if (defs->last || !d || d->invalid)
       continue;
+    Sema_enterObjectSection(s, d);
     QualType t = d->type;
     if (QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_UNKNOWN) {
       SourceMgr_reportWarning(
@@ -780,12 +777,6 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
     if (QualType_isComplete(t))
       continue;
     d->invalid = true;
-    // The type of an invalid tag (a recovery) was reported already.
-    QualType value = QualType_valueType(t);
-    TypeKind k = QualType_kind(value);
-    if ((k == TY_STRUCT || k == TY_UNION || k == TY_ENUM) && TagType_decl(value) &&
-        TagType_decl(value)->invalid)
-      continue;
     Sema_errorIncomplete(
         s, d->nameRange.start, t, "tentative definition has type %T that is never completed", t);
   }

@@ -51,6 +51,7 @@ int composite(int, char *);
 void arrays(int[3], const N[], F);
 int print(const char *, VL);
 void bounds(int n, int a[n][n], int (*)[*]);
+void mixed(int n, int (*a)[2][n], int b[n][2][n], int (*)[*][3]);
 void prototype(struct OnlyHere *);
 void again(struct S *, ST, Inc *, enum E, UE);
 void exit_(int) __attribute__((noreturn));
@@ -168,6 +169,7 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: extern __typeof__(void (int *, const N *, F *)) arrays; /* type arrays */
 // CHECK-NEXT: extern __typeof__(int (const char *, __typeof__((*(__builtin_va_list *)0)[0]) *)) print; /* type print */
 // CHECK-NEXT: extern __typeof__(void (int, int (*)[*], int (*)[*])) bounds; /* type bounds */
+// CHECK-NEXT: extern __typeof__(void (int, int (*)[2][*], int (*)[2][*], int (*)[*][3])) mixed; /* type mixed */
 // CHECK-NEXT: extern __typeof__(prototype) prototype; /* name prototype: void (struct OnlyHere *) */
 // CHECK-NEXT: extern __typeof__(void (struct S *, ST, Inc *, enum E, UE)) again; /* type again */
 // CHECK-NEXT: extern __typeof__(void (int)) exit_; /* type exit_ */

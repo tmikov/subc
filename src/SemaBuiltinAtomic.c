@@ -8,6 +8,7 @@
 /// object an atomic builtin works on is given by its address, which no conversion reads. Any other
 /// such builtin whose type string gives no type (`v.`) is an expression subc does not support yet.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
@@ -483,7 +484,7 @@ static QualType paramType(Sema *s, char param, QualType value, QualType address)
 /// \return false after an error.
 static bool convertArg(Sema *s, Expr **arg, QualType type) {
   AssignSite site = {ASSIGN_PASSING, (*arg)->range.start, NULL, NULL};
-  *arg = Sema_checkAssignment(s, type, *arg, &site);
+  *arg = Sema_checkAssignment(s, TypeTable_passedParam(s->types, type), *arg, &site);
   return *arg != NULL;
 }
 
@@ -495,8 +496,9 @@ static bool convertArg(Sema *s, Expr **arg, QualType type) {
 /// \param arg The argument, not converted to the type of its parameter.
 /// \param loc The callee.
 static void checkNotNull(Sema *s, const Expr *arg, SMLoc loc) {
-  if (Sema_isEvaluatedContext(s) && Sema_foldsToFalse(s, arg))
-    Sema_warning(s, loc, WARN_NONNULL, "null passed to a callee that requires a non-null argument");
+  if (Sema_mayRun(s) && Sema_foldsToFalse(s, arg))
+    Sema_warnWhenRun(
+        s, arg, loc, WARN_NONNULL, "null passed to a callee that requires a non-null argument");
 }
 
 /// The values of the memory orders, those of `__ATOMIC_RELAXED` and the other macros.

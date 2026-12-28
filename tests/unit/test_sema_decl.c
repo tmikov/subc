@@ -447,11 +447,25 @@ static void testLateInvalidDefinition(void) {
   ParserFixture_done(&f);
 }
 
+/// Sema's state does not depend on what was in its memory: no object owns the compound literals of
+/// a declaration before the first initializer.
+static void testNoInitOwner(void) {
+  ParserFixture f;
+  memset(&f, 0xA5, sizeof(f));
+  ParserFixture_init(&f, "x86_64-linux-gnu", "enum { A = sizeof((int[]){1, 2}) };\n");
+  TEST_ASSERT(!f.sema.initOwner, "no object is initialized");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(&f, "");
+  TEST_ASSERT(!f.sema.initOwner, "still none");
+  ParserFixture_done(&f);
+}
+
 int test_sema_decl_main(void) {
   testStates();
   testOther();
   testTagChildren();
   testDefinitions();
   testLateInvalidDefinition();
+  testNoInitOwner();
   return 0;
 }

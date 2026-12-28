@@ -5,8 +5,10 @@
 /// sensitive), and the closest one is suggested if it is close enough and the only one that
 /// close.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
-#include "SemaTag.h"
+#include "SemaStmt.h"
+#include "SemaTagInternal.h"
 
 #include "xmalloc.h"
 
@@ -16,13 +18,34 @@
 /// The keywords Clang adds to the candidates in an expression: those that start one.
 static const char *const s_exprKeywords[] = {"sizeof", "_Alignof"};
 
-/// The keywords Clang adds where a type name may start: the type specifiers and the
+/// The type specifiers Clang adds where a type name may start, and at the start of any statement:
+/// those a cast of C++ may be written with.
+static const char *const s_simpleTypeKeywords[] =
+    {"char", "double", "float", "int", "long", "short", "signed", "unsigned", "void"};
+
+/// The other keywords Clang adds where a type name may start: the type specifiers and the
 /// storage-class specifiers of C, as its AddKeywordsToConsumer() lists them for C11.
 static const char *const s_typeKeywords[] = {
-    "char",   "const",  "double", "enum",     "float",    "int",      "long",     "short",
-    "signed", "struct", "union",  "unsigned", "void",     "volatile", "_Complex", "_Imaginary",
-    "extern", "inline", "static", "typedef",  "restrict", "_Bool",    "typeof",
+    "const",
+    "enum",
+    "struct",
+    "union",
+    "volatile",
+    "_Complex",
+    "_Imaginary",
+    "extern",
+    "inline",
+    "static",
+    "typedef",
+    "restrict",
+    "_Bool",
 };
+
+/// The keywords Clang adds where a statement may start, and in the expressions of a function: those
+/// that start one, but for `break`, `continue`, `case` and `default`, which must be in a statement
+/// of theirs.
+static const char *const s_statementKeywords[] =
+    {"do", "else", "for", "goto", "if", "return", "switch", "while"};
 
 /// The search for the name closest to a typo.
 typedef struct TypoSearch {
@@ -140,11 +163,24 @@ static void consider(TypoSearch *t, const char *name, const Decl *d, const Recor
   }
 }
 
+/// Consider keywords for the typo.
+///
+/// \param t The search.
+/// \param words Them.
+/// \param count Their number.
+static void considerWords(TypoSearch *t, const char *const *words, size_t count) {
+  for (size_t i = 0; i < count; ++i)
+    consider(t, words[i], NULL, NULL);
+}
+
+/// considerWords() with an array of keywords.
+#define CONSIDER_KEYWORDS(t, words) considerWords(t, words, sizeof(words) / sizeof((words)[0]))
+
 /// End a search.
 ///
 /// \param t The search.
 /// \param strict Whether the typo must also be at least three times as long as the distance of the
-///   nearest candidate (Clang's rule for members and functions).
+///   nearest candidate (Clang's rule but in expressions).
 /// \param out Receives the correction.
 /// \return whether there is one.
 static bool endSearch(TypoSearch *t, bool strict, TypoCorrection *out) {
@@ -172,7 +208,43 @@ static bool mayCorrect(Sema *s) {
   return true;
 }
 
-bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out) {
+/// \param s The state.
+/// \return whether what is parsed is in a function body, and not in a structure or union there
+///   (Clang's getCurFunctionOrMethodDecl()).
+static bool inFunction(const Sema *s) {
+  if (!s->function)
+    return false;
+  const TagFrame *frames = (const TagFrame *)s->tags_.frames_.data;
+  for (size_t i = s->tags_.frames_.used / sizeof(TagFrame); i > 0; --i) {
+    if (QualType_kind(frames[i - 1].type) != TY_ENUM)
+      return false;
+  }
+  return true;
+}
+
+/// Consider the keywords that start a statement.
+///
+/// \param t The search.
+/// \param canBreak Whether `break` is one.
+/// \param canContinue Whether `continue` is one.
+/// \param canCase Whether `case` and `default` are.
+static void considerStatementWords(TypoSearch *t, bool canBreak, bool canContinue, bool canCase) {
+  CONSIDER_KEYWORDS(t, s_statementKeywords);
+  if (canCase) {
+    consider(t, "case", NULL, NULL);
+    consider(t, "default", NULL, NULL);
+  }
+  if (canBreak)
+    consider(t, "break", NULL, NULL);
+  if (canContinue)
+    consider(t, "continue", NULL, NULL);
+}
+
+bool Sema_correctIdentifier(
+    Sema *s,
+    const Ident *id,
+    const IdentifierContext *ctx,
+    TypoCorrection *out) {
   out->near = false;
   if (!mayCorrect(s))
     return false;
@@ -185,19 +257,128 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
         (d->kind != DECL_VAR && d->kind != DECL_FUNCTION && d->kind != DECL_PARAM &&
          d->kind != DECL_ENUM_CONST))
       continue;
-    // The declaration lookup finds: not one hidden since, nor sema's own. An invalid one is not
-    // suggested, as in Clang.
-    if (d->implicit || d->invalid || Scope_lookup(d->ident, NS_ORDINARY) != d)
+    // The declaration lookup finds, not one hidden since; an implicit one too. An invalid one is
+    // not suggested, as in Clang, nor a builtin that must be called: Clang takes that back wherever
+    // an operator is around it.
+    if (d->invalid || Sema_builtinMustBeCalled(d) || Scope_lookup(d->ident, NS_ORDINARY) != d)
       continue;
     consider(&t, d->ident->name->str.data, d, NULL);
   }
-  for (size_t i = 0; i < sizeof s_exprKeywords / sizeof s_exprKeywords[0]; ++i)
-    consider(&t, s_exprKeywords[i], NULL, NULL);
-  if (typeKeywords) {
-    for (size_t i = 0; i < sizeof s_typeKeywords / sizeof s_typeKeywords[0]; ++i)
-      consider(&t, s_typeKeywords[i], NULL, NULL);
+  CONSIDER_KEYWORDS(&t, s_exprKeywords);
+  if (ctx->typeCast) {
+    CONSIDER_KEYWORDS(&t, s_simpleTypeKeywords);
+    CONSIDER_KEYWORDS(&t, s_typeKeywords);
+  }
+  if (inFunction(s) && !ctx->beforeRParen) {
+    // They yield to a name as close.
+    TypoSearch names = t;
+    considerStatementWords(&t, ctx->canBreak, ctx->canContinue, ctx->canCase);
+    if (t.best == names.best)
+      t = names;
   }
   return endSearch(&t, false, out);
+}
+
+const char *Sema_reportMissingTag(Sema *s, const Ident *id, SMLoc loc) {
+  const Decl *tag = Scope_lookup(id, NS_TAG);
+  if (!tag)
+    return NULL;
+  TypeKind k = QualType_kind(tag->type);
+  const char *keyword = k == TY_STRUCT ? "struct" : k == TY_UNION ? "union" : "enum";
+  const char *name = id->name->str.data;
+  SourceMgr_reportError(s->sm, loc, "must use '%s' tag to refer to type '%s'", keyword, name);
+  // What hides it: each function of an overload set, else the declaration.
+  Decl *d = Scope_lookup(id, NS_ORDINARY);
+  Decl **set = NULL;
+  size_t count = !d ? 0 : d->kind == DECL_FUNCTION ? Sema_overloadCandidates(d, &set) : 1;
+  for (size_t i = 0; i < count; ++i) {
+    SourceMgr_reportNote(
+        s->sm,
+        (set ? set[i] : d)->nameRange.start,
+        "%s '%s' is hidden by a non-type declaration of '%s' here",
+        keyword,
+        name,
+        name);
+  }
+  free(set);
+  return keyword;
+}
+
+StatementNameFix Sema_correctStatementName(
+    Sema *s,
+    const Ident *id,
+    SMRange range,
+    const StatementNameContext *ctx,
+    const char **replacement) {
+  const Decl *d = Scope_lookup(id, NS_ORDINARY);
+  if (d) {
+    // Clang takes it for the tag it hides only where a type is likely.
+    bool function = d->kind == DECL_FUNCTION;
+    if (d->kind == DECL_TYPEDEF ||
+        !(ctx->next == TOK_IDENT || (function && (ctx->next == TOK_STAR || ctx->next == TOK_AMP))))
+      return STATEMENT_NAME_KEPT;
+  } else if (!Sema_isUndeclared(id)) {
+    return STATEMENT_NAME_KEPT;
+  }
+  const char *keyword = Sema_reportMissingTag(s, id, range.start);
+  if (keyword) {
+    *replacement = keyword;
+    if (ctx->next != TOK_SEMI || !ctx->blockItem)
+      return STATEMENT_NAME_TAG;
+    SourceMgr_reportWarningWithRange(
+        s->sm, range, WARN_NO_DECLARATORS, "declaration does not declare anything");
+    return STATEMENT_NAME_DROPPED;
+  }
+  if (d)
+    return STATEMENT_NAME_KEPT;
+  if (!mayCorrect(s))
+    return STATEMENT_NAME_KEPT;
+  // Clang's StatementFilterCCC: what may start a statement with such a token after it.
+  int next = ctx->next;
+  bool types = next == TOK_LBRACKET || next == TOK_IDENT || next == TOK_STAR || next == TOK_AMP ||
+      next == TOK_LT;
+  bool operators = next == TOK_IDENT || next == TOK_ARROW || next == TOK_DOT;
+  bool statements = next == TOK_SEMI || next == TOK_IDENT || next == TOK_LBRACE;
+  TypoSearch t;
+  beginSearch(&t, id->name->str.data);
+  size_t count = Scope_visibleCount(&s->scopes);
+  for (size_t i = 0; i < count; ++i) {
+    const Decl *d = Scope_visible(&s->scopes, i);
+    if (!d->ident || d->ns_ != NS_ORDINARY || d->invalid ||
+        Scope_lookup(d->ident, NS_ORDINARY) != d)
+      continue;
+    bool fits = next == TOK_EQ ? d->kind == DECL_VAR || d->kind == DECL_PARAM
+                               : d->kind != DECL_TYPEDEF || types;
+    if (fits)
+      consider(&t, d->ident->name->str.data, d, NULL);
+  }
+  // As in Clang, wherever any other keyword may be.
+  if (types || operators || statements)
+    CONSIDER_KEYWORDS(&t, s_simpleTypeKeywords);
+  if (types)
+    CONSIDER_KEYWORDS(&t, s_typeKeywords);
+  if (operators)
+    CONSIDER_KEYWORDS(&t, s_exprKeywords);
+  if (statements)
+    considerStatementWords(&t, ctx->canBreak, ctx->canContinue, ctx->canCase);
+  TypoCorrection tc;
+  if (!endSearch(&t, true, &tc)) {
+    // As in Clang, no other place looks for a correction of it again.
+    s->failedTypo_ = range.start;
+    return STATEMENT_NAME_KEPT;
+  }
+  bool isType = tc.decl && tc.decl->kind == DECL_TYPEDEF;
+  SourceMgr_reportError(
+      s->sm,
+      range.start,
+      isType ? "unknown type name '%s'; did you mean '%s'?"
+             : "use of undeclared identifier '%s'; did you mean '%s'?",
+      id->name->str.data,
+      tc.name);
+  if (tc.decl)
+    SourceMgr_reportNote(s->sm, tc.decl->nameRange.start, "'%s' declared here", tc.name);
+  *replacement = tc.name;
+  return STATEMENT_NAME_REPLACED;
 }
 
 bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
@@ -209,12 +390,12 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
   size_t count = Scope_visibleCount(&s->scopes);
   for (size_t i = 0; i < count; ++i) {
     const Decl *d = Scope_visible(&s->scopes, i);
-    if (!d->ident || d->kind != DECL_FUNCTION || d->implicit ||
-        Scope_lookup(d->ident, NS_ORDINARY) != d)
+    if (!d->ident || d->kind != DECL_FUNCTION || Scope_lookup(d->ident, NS_ORDINARY) != d)
       continue;
     consider(&t, d->ident->name->str.data, d, NULL);
   }
-  return endSearch(&t, true, out);
+  // An implicit declaration is as near as any other, but Clang does not suggest it.
+  return endSearch(&t, true, out) && !out->decl->implicit;
 }
 
 /// Add the named members of \p record, and those of its anonymous members at any depth, to the

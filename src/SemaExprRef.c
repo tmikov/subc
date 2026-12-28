@@ -6,8 +6,10 @@
 /// `&`, `*`, `++` and `--`, with their value categories and Clang 18's diagnostics. Calls are
 /// SemaExprCall.c's, assignments SemaExprAssign.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
+#include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
 
@@ -41,9 +43,8 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e) {
 // ---------------------------------------------------------------------------------------------
 // Identifiers
 
-/// Declare implicitly a function called without a declaration, as Clang does: `int ()`,
-/// external, made visible at file scope (from inside a prototype scope it is not made
-/// visible).
+/// Declare implicitly a function called without a declaration, as Clang does: `int ()`, external,
+/// in the innermost block, or at file scope outside of a body.
 ///
 /// \param s The state.
 /// \param id Its name.
@@ -55,19 +56,29 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
   d->storage = SC_EXTERN;
   d->linkage = LINKAGE_EXTERNAL;
   d->implicit = true;
-  if (Scope_currentKind(&s->scopes) == SCOPE_FILE) {
-    Scope_declare(&s->scopes, d, NS_ORDINARY);
+  d->inBlock = s->function != NULL;
+  Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_BLOCK);
+  if (s->function)
+    id->linked = d;
+  else
     Decl_defs(d)->latest = d;
-  }
   return d;
 }
 
 Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
   bool fn = d->kind == DECL_FUNCTION;
   ExprKind kind = fn && Sema_isOverloadSet(d) ? EXPR_OVERLOAD_REF : EXPR_DECL_REF;
-  Expr *e = Expr_create(s->alloc, kind, d->type, range, range.start);
+  QualType type = d->type;
+  // What a definition with an identifier list says of its parameters is no part of the type of
+  // the function, but as in Clang calls look at it: see checkedCall().
+  if (Decl_isUnprototyped(d))
+    type = TypeTable_function(s->types, FunctionType_returnAsWritten(type), NULL, 0, false, false);
+  Expr *e = Expr_create(s->cur, kind, type, range, range.start);
   e->category = fn ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.declRef.decl = d;
+  // One of an overload set is used once it is chosen.
+  if (kind == EXPR_DECL_REF)
+    Sema_useDecl(s, d, range.start);
   return Sema_finishExpr(e);
 }
 
@@ -79,7 +90,7 @@ Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
 static Expr *referTo(Sema *s, Decl *d, SMRange range) {
   if (d->kind == DECL_ENUM_CONST) {
     QualType type = d->u.enumConst.hasError ? TypeTable_unknown(s->types) : d->type;
-    Expr *e = Expr_create(s->alloc, EXPR_ENUM_CONST, type, range, range.start);
+    Expr *e = Expr_create(s->cur, EXPR_ENUM_CONST, type, range, range.start);
     e->u.enumConst.decl = d;
     e->u.enumConst.value = d->u.enumConst.value;
     return Sema_finishExpr(e);
@@ -199,9 +210,10 @@ static Expr *undeclared(
     const char **replacement) {
   const char *name = id->name->str.data;
   TypoCorrection tc;
-  if (s->deferTypos_) {
-    // Clang's delayed typo: its diagnostics wait. A correction that is no integer is not made, so
-    // that nothing is said of it before.
+  bool corrected = range.start != s->failedTypo_ && Sema_correctIdentifier(s, id, ctx, &tc);
+  if (s->deferTypos_ && !(corrected && !tc.decl)) {
+    // Clang's delayed typo: its diagnostics wait, but for a keyword. A correction that is no
+    // integer is not made, so that nothing is said of it before.
     Expr *e = NULL;
     StringBuffer msg, note;
     StringBuffer_init(&msg);
@@ -209,15 +221,13 @@ static Expr *undeclared(
     DeferredTypo t = {range.start, NULL, NULL, NULL, 0};
     StringBuffer_appendSprintf(&msg, "use of undeclared identifier '%s'", name);
     t.plainLength = (int)strlen(msg.data);
-    if (Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
+    if (corrected) {
       StringBuffer_appendSprintf(&msg, "; did you mean '%s'?", tc.name);
-      if (tc.decl) {
-        StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
-        t.noteLoc = tc.decl->nameRange.start;
-        t.note = arenaCopy(s, note.data);
-        if (QualType_isIntegerType(tc.decl->type))
-          e = referTo(s, (Decl *)tc.decl, range);
-      }
+      StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
+      t.noteLoc = tc.decl->nameRange.start;
+      t.note = arenaCopy(s, note.data);
+      if (QualType_isIntegerType(tc.decl->type))
+        e = referTo(s, (Decl *)tc.decl, range);
     }
     t.message = arenaCopy(s, msg.data);
     GrowableBuffer_append(&s->deferredTypos_, &t, sizeof(t));
@@ -225,7 +235,7 @@ static Expr *undeclared(
     StringBuffer_done(&msg);
     return e ? e : undeclaredNode(s, range);
   }
-  if (!Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
+  if (!corrected) {
     SourceMgr_reportError(s->sm, range.start, "use of undeclared identifier '%s'", name);
     return undeclaredNode(s, range);
   }
@@ -240,7 +250,7 @@ static Expr *undeclared(
     return NULL;
   }
   Expr *e =
-      Expr_create(s->alloc, EXPR_OVERLOAD_REF, Sema_builtinType(s, TY_VOID), range, range.start);
+      Expr_create(s->cur, EXPR_OVERLOAD_REF, Sema_builtinType(s, TY_VOID), range, range.start);
   e->category = VALUE_FUNCTION;
   e->u.declRef.decl = NULL;
   return Sema_finishExpr(e);
@@ -265,6 +275,28 @@ Expr *Sema_actOnIdentifier(
     return Sema_makeDeclRef(s, d, range);
   if (!ctx->called)
     return undeclared(s, id, range, ctx, replacement);
+  // As Clang's ImplicitlyDefineFunction(): one that a closed block declared is visible again.
+  Decl *linked = id->linked;
+  if (linked) {
+    linked->replaced = false;
+    Scope_declareAround(&s->scopes, linked, NS_ORDINARY, SCOPE_BLOCK);
+    if (linked->kind == DECL_FUNCTION)
+      Sema_updateOverloadSet(linked);
+    QualType implicit =
+        TypeTable_function(s->types, Sema_builtinType(s, TY_INT), NULL, 0, false, false);
+    if (linked->kind != DECL_FUNCTION || !QualType_compatible(linked->type, implicit)) {
+      SourceMgr_reportWarning(
+          s->sm,
+          range.start,
+          WARN_OUT_OF_SCOPE_DECLARATION,
+          "use of out-of-scope declaration of '%s'",
+          name);
+      SourceMgr_reportNote(s->sm, linked->nameRange.start, "previous declaration is here");
+      if (linked->invalid)
+        return Sema_recoveryExpr(s, range, range.start, NULL, 0);
+      return referTo(s, linked, range);
+    }
+  }
   if (strncmp(name, "__builtin_", 10) == 0) {
     SourceMgr_reportWarning(
         s->sm, range.start, WARN_UNKNOWN_BUILTIN, "use of unknown builtin '%s'", name);
@@ -272,8 +304,8 @@ Expr *Sema_actOnIdentifier(
     // Clang looks for a function the call may have meant only where the warning is not
     // dropped (an error by default).
     TypoCorrection tc;
-    bool corrected =
-        !SourceMgr_isInSystemHeader(s->sm, range.start) && Sema_correctFunction(s, id, &tc);
+    bool corrected = !linked && !SourceMgr_isInSystemHeader(s->sm, range.start) &&
+        Sema_correctFunction(s, id, &tc);
     StringBuffer msg, n1, n2;
     StringBuffer_init(&msg);
     StringBuffer_init(&n1);
@@ -308,7 +340,7 @@ Expr *Sema_actOnIdentifier(
           header);
     }
   }
-  return Sema_makeDeclRef(s, declareImplicitFunction(s, id, range), range);
+  return Sema_makeDeclRef(s, linked ? linked : declareImplicitFunction(s, id, range), range);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,12 +372,12 @@ Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok) {
   SMRange range = tok->range;
   if (tok->u.string.pieceCount > 1)
     range.end = tok->u.string.pieces[tok->u.string.pieceCount - 1].end;
-  Expr *e = Expr_create(s->alloc, EXPR_STRING_LITERAL, t, range, range.start);
+  Expr *e = Expr_create(s->cur, EXPR_STRING_LITERAL, t, range, range.start);
   e->category = VALUE_LVALUE;
   size_t bytes = enc == LITERAL_ENCODING_ORDINARY || enc == LITERAL_ENCODING_UTF8
       ? length
       : length * sizeof(uint32_t);
-  char *data = BumpAlloc_alloc(s->alloc, bytes ? bytes : 1);
+  char *data = BumpAlloc_alloc(s->cur, bytes ? bytes : 1);
   if (bytes)
     memcpy(data, tok->u.string.data, bytes);
   e->u.string.data = data;
@@ -354,26 +386,63 @@ Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok) {
   return Sema_finishExpr(e);
 }
 
+/// Append the declaration of a function as `__PRETTY_FUNCTION__` has it, `int *f(char *, ...)`: the
+/// types as written, the parameters adjusted; without a parameter type list `int f()`.
+///
+/// \param fn The declaration of the function.
+/// \param out Receives the text.
+static void appendSignature(const Decl *fn, StringBuffer *out) {
+  StringBuffer declarator;
+  StringBuffer_initFromCString(&declarator, Decl_name(fn));
+  StringBuffer_pushBack(&declarator, '(');
+  if (fn->u.function.hasPrototype) {
+    unsigned count = fn->u.function.paramCount;
+    for (unsigned i = 0; i < count; ++i) {
+      if (i)
+        StringBuffer_append(&declarator, ", ");
+      QualType_print(fn->u.function.params[i]->type, &declarator);
+    }
+    if (FunctionType_isVariadic(fn->type))
+      StringBuffer_append(&declarator, count ? ", ..." : "...");
+    else if (!count)
+      StringBuffer_append(&declarator, "void");
+  }
+  StringBuffer_pushBack(&declarator, ')');
+  QualType_printDeclaration(FunctionType_returnAsWritten(fn->type), declarator.data, out);
+  StringBuffer_done(&declarator);
+}
+
 Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
-  // Outside a function, Clang's strings.
-  const char *text = kind == PREDEFINED_PRETTY_FUNCTION ? "top level" : "";
-  size_t length = strlen(text);
-  SourceMgr_reportWarning(
-      s->sm,
-      range.start,
-      WARN_PREDEFINED_IDENTIFIER_OUTSIDE_FUNCTION,
-      "predefined identifier is only valid inside function");
+  StringBuffer text;
+  StringBuffer_init(&text);
+  if (!s->function) {
+    // Clang's strings.
+    if (kind == PREDEFINED_PRETTY_FUNCTION)
+      StringBuffer_append(&text, "top level");
+    SourceMgr_reportWarning(
+        s->sm,
+        range.start,
+        WARN_PREDEFINED_IDENTIFIER_OUTSIDE_FUNCTION,
+        "predefined identifier is only valid inside function");
+  } else if (
+      kind == PREDEFINED_PRETTY_FUNCTION && QualType_kind(s->function->fn->type) == TY_FUNCTION) {
+    appendSignature(s->function->fn, &text);
+  } else {
+    StringBuffer_append(&text, Decl_name(s->function->fn));
+  }
+  size_t length = text.length;
   QualType elem = QualType_withQuals(Sema_builtinType(s, TY_CHAR), QUAL_CONST);
   QualType t = TypeTable_array(s->types, elem, ARRAY_BOUND_CONSTANT, length + 1, NULL);
-  Expr *str = Expr_create(s->alloc, EXPR_STRING_LITERAL, t, range, range.start);
+  Expr *str = Expr_create(s->cur, EXPR_STRING_LITERAL, t, range, range.start);
   str->category = VALUE_LVALUE;
-  char *data = BumpAlloc_alloc(s->alloc, length + 1);
-  memcpy(data, text, length + 1);
+  char *data = BumpAlloc_alloc(s->cur, length + 1);
+  memcpy(data, text.data, length + 1);
+  StringBuffer_done(&text);
   str->u.string.data = data;
   str->u.string.length = length;
   str->u.string.encoding = LITERAL_ENCODING_ORDINARY;
   Sema_finishExpr(str);
-  Expr *e = Expr_create(s->alloc, EXPR_PREDEFINED, t, range, range.start);
+  Expr *e = Expr_create(s->cur, EXPR_PREDEFINED, t, range, range.start);
   e->category = VALUE_LVALUE;
   e->u.predefined.kind = kind;
   e->u.predefined.string = str;
@@ -439,7 +508,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
         "subscript of a pointer to void is a GNU extension");
   }
   SMRange range = {lhs->range.start, rbracket.end};
-  Expr *e = Expr_create(s->alloc, EXPR_SUBSCRIPT, elem, range, lhs->range.start);
+  Expr *e = Expr_create(s->cur, EXPR_SUBSCRIPT, elem, range, lhs->range.start);
   // C forbids an lvalue of unqualified `void`: Clang makes the element a value (but classifies
   // the subscript as an lvalue for `&` and the assignments).
   e->category =
@@ -468,7 +537,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
 /// \return the type that \p type holds, without the qualifiers of \p type, which the member then
 ///   does not have either, as in Clang.
 static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
-  if (Sema_isEvaluatedContext(s)) {
+  if (s->context.kind == EVAL_EVALUATED) {
     SourceMgr_reportWarning(
         s->sm,
         opLoc,
@@ -635,23 +704,27 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     return NULL;
   if (!QualType_isComplete(recordType)) {
     Sema_errorIncomplete(
-        s, opLoc, recordType, "incomplete definition of type %T", QualType_unqualified(recordType));
+        s,
+        opLoc,
+        recordType,
+        "incomplete definition of type %T",
+        QualType_unqualified(QualType_canonical(recordType)));
     return NULL;
   }
   size_t path[MEMBER_PATH_MAX];
   size_t depth = 0;
   uint64_t bitOffset = 0;
   if (!RecordType_findMember(recordType, name->name, path, MEMBER_PATH_MAX, &depth, &bitOffset)) {
-    QualType shown = QualType_unqualified(QualType_canonical(recordType));
+    QualType shown = QualType_unqualified(recordType);
     TypoCorrection tc;
     if (!Sema_correctMember(s, recordType, name->name, &tc)) {
-      Sema_error(s, nameRange.start, "no member named '%s' in %T", name->name->str.data, shown);
+      Sema_error(s, nameRange.start, "no member named '%s' in %C", name->name->str.data, shown);
       return tc.near ? undeclaredNode(s, nameRange) : NULL;
     }
     Sema_error(
         s,
         nameRange.start,
-        "no member named '%s' in %T; did you mean '%s'?",
+        "no member named '%s' in %C; did you mean '%s'?",
         name->name->str.data,
         shown,
         tc.name);
@@ -682,7 +755,7 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     if (quals & ~memberQuals)
       t = QualType_withQuals(t, quals | memberQuals);
     SMRange range = {base->range.start, nameRange.end};
-    Expr *access = Expr_create(s->alloc, EXPR_MEMBER, t, range, nameRange.start);
+    Expr *access = Expr_create(s->cur, EXPR_MEMBER, t, range, nameRange.start);
     access->category = lvalue ? VALUE_LVALUE : VALUE_RVALUE;
     access->u.member.base = e;
     access->u.member.record = record;
@@ -761,7 +834,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
   SMRange range = {opLoc, operand->range.end};
   if (Sema_overloadPlaceholder(operand)) {
     // Its target type may select a member of the set: it stays unresolved until then.
-    Expr *e = Expr_create(s->alloc, EXPR_UNARY, operand->type, range, opLoc);
+    Expr *e = Expr_create(s->cur, EXPR_UNARY, operand->type, range, opLoc);
     e->u.unary.op = EXPR_OP_ADDR;
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
@@ -769,7 +842,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
   const Expr *inner = Expr_ignoreParens(operand);
   if (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF) {
     // C11 6.5.3.2p3: `&*E` is E, whatever E's operand is.
-    Expr *e = Expr_create(s->alloc, EXPR_UNARY, inner->u.unary.operand->type, range, opLoc);
+    Expr *e = Expr_create(s->cur, EXPR_UNARY, inner->u.unary.operand->type, range, opLoc);
     e->u.unary.op = EXPR_OP_ADDR;
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
@@ -798,7 +871,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
           "ISO C forbids taking the address of an expression of type 'void'");
     }
   }
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, Sema_pointerTo(s, operand->type), range, opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, Sema_pointerTo(s, operand->type), range, opLoc);
   e->u.unary.op = EXPR_OP_ADDR;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);
@@ -817,7 +890,7 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
     return NULL;
   }
   QualType t = Sema_pointee(s, operand->type);
-  if (Sema_isVoidObject(t) && !addressOfOperand && !s->unevaluated) {
+  if (Sema_isVoidObject(t) && !addressOfOperand && s->context.kind != EVAL_UNEVALUATED) {
     Sema_warning(
         s,
         opLoc,
@@ -826,7 +899,7 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
         operand->type);
   }
   SMRange range = {opLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, t, range, opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, t, range, opLoc);
   e->category = QualType_kind(t) == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.unary.op = EXPR_OP_DEREF;
   e->u.unary.operand = operand;
@@ -875,11 +948,11 @@ static Expr *checkedIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
         "ISO C does not support '++'/'--' on complex integer type %T",
         t);
   }
-  Sema_checkArrayAccess(s, operand);
   if (!Sema_checkModifiableLvalue(s, operand, opLoc))
     return NULL;
+  Sema_checkArrayAccess(s, operand);
   Expr *e = Expr_create(
-      s->alloc, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
+      s->cur, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
   e->u.unary.op = op;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);

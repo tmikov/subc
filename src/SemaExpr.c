@@ -1,8 +1,8 @@
 /// \file SemaExpr.c
 /// The typed expression trees: the flags of nodes, literals and their types, the unary operators
-/// with C's conversions as nodes of their own, `sizeof` and `_Alignof` (an expression's alignment
-/// its declaration's), with Clang 18's diagnostics. The binary and conditional operators are
-/// SemaExprBinary.c's, references and postfix operators SemaExprRef.c's, calls SemaExprCall.c's,
+/// with C's conversions as nodes of their own, with Clang 18's diagnostics. `sizeof` and `_Alignof`
+/// are SemaExprTrait.c's, the binary operators SemaExprBinary.c's, the conditional operator
+/// SemaExprCond.c's, references and postfix operators SemaExprRef.c's, calls SemaExprCall.c's,
 /// assignments SemaExprAssign.c's, casts and conversions SemaConvert.c's, builtins
 /// SemaBuiltin.c's; their evaluation is SemaConst.c's.
 
@@ -13,7 +13,6 @@
 #include "StringBuffer.h"
 
 #include <assert.h>
-#include <string.h>
 
 /// \param s The state.
 /// \param kind A kind from TY_VOID to TY_LDOUBLE.
@@ -51,26 +50,8 @@ static TypeKind targetIntKind(TargetIntType t) {
   return TY_INT;
 }
 
-/// \param s The state.
-/// \return the type of `sizeof`: the target's size_t, without its typedef, as in Clang.
-static QualType sizeType(Sema *s) {
-  return builtin(s, targetIntKind(TypeTable_target(s->types)->sizeType));
-}
-
 // ---------------------------------------------------------------------------------------------
 // Evaluation contexts
-
-unsigned Sema_setUnevaluated(Sema *s, unsigned depth) {
-  unsigned before = s->unevaluated;
-  s->unevaluated = depth;
-  return before;
-}
-
-bool Sema_setEvaluated(Sema *s, bool evaluated) {
-  bool before = s->evaluated;
-  s->evaluated = evaluated;
-  return before;
-}
 
 // ---------------------------------------------------------------------------------------------
 // Flags of nodes
@@ -397,7 +378,7 @@ static unsigned declMarks(const Decl *d) {
   return def && def->initHasError ? EXPR_FLAG_HAS_ERROR : 0;
 }
 
-/// \param e The operand of `_Alignof`, parentheses ignored.
+/// \param e The operand of `_Alignof`, looked at with Expr_ignoreParensAndSelections().
 /// \return the marks the alignment written on what it names gives the operator, if it names a
 ///   declaration or a member.
 static unsigned alignMarks(const Expr *e) {
@@ -491,7 +472,8 @@ static unsigned errorMarks(const Expr *e) {
     if (Expr_isUnchecked(arg))
       return CHECKED_ERROR_MARKS;
     unsigned flags = arg->flags & EXPR_FLAG_HAS_ERROR;
-    return e->kind == EXPR_ALIGNOF ? flags | alignMarks(Expr_ignoreParens(arg)) : flags;
+    return e->kind == EXPR_ALIGNOF ? flags | alignMarks(Expr_ignoreParensAndSelections(arg))
+                                   : flags;
   }
   case EXPR_GENERIC: {
     // The node over a control that is not checked shows no type.
@@ -626,7 +608,7 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
   switch (tok->kind) {
   case CTOK_INT_CONST: {
     QualType t = intLiteralType(s, tok);
-    e = Expr_create(s->alloc, EXPR_INT_LITERAL, t, tok->range, tok->range.start);
+    e = Expr_create(s->cur, EXPR_INT_LITERAL, t, tok->range, tok->range.start);
     ConstValue v;
     ConstValue_initInt(&v, tt, t, Int128_fromU64(hostmax_to_uintmax_t(tok->u.intConst.value)));
     e->u.intLiteral.value = ConstValue_int(&v);
@@ -640,8 +622,8 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
             : suffix == 'L' ? TY_LDOUBLE
             : suffix == 'h' ? TY_FLOAT16
                             : TY_DOUBLE);
-    e = Expr_create(s->alloc, EXPR_FLOAT_LITERAL, t, tok->range, tok->range.start);
-    ConstValue *v = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
+    e = Expr_create(s->cur, EXPR_FLOAT_LITERAL, t, tok->range, tok->range.start);
+    ConstValue *v = BumpAlloc_alloc(s->cur, sizeof(ConstValue));
     ConstValue_fromFloatLiteral(tt, tok->range, t, v);
     e->u.floatLiteral.value = v;
     return finish(e);
@@ -653,7 +635,7 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
     // An ordinary constant holds the 32 bits of an int; a prefixed one its code unit.
     Int128 value =
         encoding == LITERAL_ENCODING_ORDINARY ? Int128_fromS64((int32_t)v) : Int128_fromU64(v);
-    e = Expr_create(s->alloc, EXPR_CHAR_LITERAL, t, tok->range, tok->range.start);
+    e = Expr_create(s->cur, EXPR_CHAR_LITERAL, t, tok->range, tok->range.start);
     e->u.intLiteral.encoding = (unsigned char)encoding;
     ConstValue cv;
     ConstValue_initInt(&cv, tt, t, value);
@@ -684,7 +666,7 @@ void Sema_reportUnsupportedExpr(Sema *s, SMLoc loc) {
 Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
   if (!sub)
     return NULL;
-  Expr *e = Expr_create(s->alloc, EXPR_PAREN, sub->type, range, range.start);
+  Expr *e = Expr_create(s->cur, EXPR_PAREN, sub->type, range, range.start);
   e->category = sub->category;
   e->u.paren.sub = sub;
   return finish(e);
@@ -774,7 +756,7 @@ static Expr *checkedUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool a
   Sema_checkArrayAccess(s, operand);
   QualType type = op == EXPR_OP_LNOT && !isUnknown(operand) ? builtin(s, TY_INT) : operand->type;
   SMRange range = {opLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, type, range, opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, type, range, opLoc);
   e->category = category;
   e->u.unary.op = op;
   e->u.unary.operand = operand;
@@ -790,197 +772,4 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
   if (e)
     return e;
   return Sema_recoveryExpr(s, (SMRange){opLoc, operand->range.end}, opLoc, &operand, 1);
-}
-
-// ---------------------------------------------------------------------------------------------
-// sizeof and _Alignof
-
-/// \param spelling The keyword of the operator.
-/// \return its name in Clang's diagnostics: `sizeof`, `alignof` for `_Alignof`, `_Alignas` for the
-///   type name of that specifier, `__alignof` for the GNU spellings.
-static const char *traitName(Keyword spelling) {
-  switch (spelling) {
-  case KW_sizeof:
-    return "sizeof";
-  case KW__Alignof:
-    return "alignof";
-  case KW__Alignas:
-    return "_Alignas";
-  default:
-    return "__alignof";
-  }
-}
-
-/// Check the operand type of `sizeof` or `_Alignof`, as Clang's
-/// CheckUnaryExprOrTypeTraitOperand() does in C.
-///
-/// \param s The state.
-/// \param spelling The keyword of the operator.
-/// \param loc Where the diagnostics go.
-/// \param t The type.
-/// \return false after an error.
-static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) {
-  // An atomic void is a void here, as in GCC.
-  TypeKind k = QualType_kind(QualType_valueType(t));
-  if (k == TY_FUNCTION || k == TY_VOID) {
-    SourceMgr_reportWarning(
-        s->sm,
-        loc,
-        WARN_POINTER_ARITH,
-        "invalid application of '%s' to a %s type",
-        traitName(spelling),
-        k == TY_VOID ? "void" : "function");
-    return true;
-  }
-  // The alignment of an array is that of its elements (C11 6.5.3.4p3), which are complete: it needs
-  // no bound.
-  if (spelling != KW_sizeof && k == TY_ARRAY)
-    return true;
-  if (!QualType_isComplete(t)) {
-    Sema_errorIncomplete(
-        s, loc, t, "invalid application of '%s' to an incomplete type %T", traitName(spelling), t);
-    return false;
-  }
-  return true;
-}
-
-/// Clang's warnOnSizeofOnArrayDecay(): the operand of `sizeof` is a binary operator one of whose
-/// operands is an array decayed to the pointer that is the operator's type: `sizeof on pointer
-/// operation will return size of 'int *' instead of 'int[3]'`, at the operator.
-///
-/// \param s The state.
-/// \param operand The operand of `sizeof`.
-static void warnSizeofArrayDecay(Sema *s, const Expr *operand) {
-  const Expr *e = Expr_ignoreParens(operand);
-  if (e->kind != EXPR_BINARY)
-    return;
-  const Expr *sides[2] = {e->u.binary.lhs, e->u.binary.rhs};
-  for (unsigned i = 0; i < 2; ++i) {
-    const Expr *side = sides[i];
-    if (side->kind == EXPR_IMPLICIT_CAST && side->u.cast.castKind == CAST_ARRAY_TO_POINTER_DECAY &&
-        QualType_isSame(side->type, e->type)) {
-      Sema_warning(
-          s,
-          e->loc,
-          WARN_SIZEOF_ARRAY_DECAY,
-          "sizeof on pointer operation will return size of %T instead of %T",
-          e->type,
-          side->u.cast.operand->type);
-    }
-  }
-}
-
-/// \param t A type.
-/// \return its alignment, or 1 if it has none (a function, `void`, or a type whose innermost
-///   element is incomplete).
-static unsigned alignOrOne(QualType t) {
-  QualType base = t;
-  while (QualType_kind(base) == TY_ARRAY)
-    base = ArrayType_element(base);
-  TypeKind k = QualType_kind(QualType_valueType(base));
-  if (k == TY_VOID || k == TY_FUNCTION || !QualType_isComplete(base))
-    return 1;
-  return QualType_alignOf(t);
-}
-
-/// The alignment of the operand of `_Alignof` as Clang's GetAlignOfExpr() gives it when it names
-/// a declaration (its getDeclAlign()): of an object, its `aligned` or `_Alignas` if it has one,
-/// raising or lowering, else its type's; of a member, in a packed record or itself
-/// packed, its `aligned` or 1, else the largest of its attribute and its type's, at most the
-/// record's alignment and the largest power of 2 that divides its offset.
-///
-/// \param operand The operand.
-/// \return the alignment, or 0 for an operand whose type's alignment is taken.
-static unsigned declAlignment(const Expr *operand) {
-  const Expr *e = Expr_ignoreParens(operand);
-  if (e->kind == EXPR_DECL_REF) {
-    const Decl *d = e->u.declRef.decl;
-    unsigned attr = d->alignedAttr > d->alignAs ? d->alignedAttr : d->alignAs;
-    if (attr)
-      return attr;
-    return alignOrOne(d->type);
-  }
-  if (e->kind != EXPR_MEMBER)
-    return 0;
-  QualType record = e->u.member.record;
-  size_t index = e->u.member.memberIndex;
-  const RecordMember *m = RecordType_member(record, index);
-  unsigned attr = m->alignedAttr > m->alignAs ? m->alignedAttr : m->alignAs;
-  if (m->packed || RecordType_isPacked(record))
-    return attr ? attr : 1;
-  unsigned align = alignOrOne(m->type);
-  if (attr > align)
-    align = attr;
-  uint64_t fieldAlign = 8 * (uint64_t)QualType_alignOf(record);
-  uint64_t offset = RecordType_memberBitOffset(record, index);
-  if (offset) {
-    uint64_t low = offset & (~offset + 1);
-    if (low < fieldAlign)
-      fieldAlign = low;
-  }
-  return fieldAlign / 8 < align ? (unsigned)(fieldAlign / 8 ? fieldAlign / 8 : 1) : align;
-}
-
-/// \param spelling The keyword of the operator.
-/// \return its node kind.
-static ExprKind traitKind(Keyword spelling) {
-  return spelling == KW_sizeof ? EXPR_SIZEOF : EXPR_ALIGNOF;
-}
-
-Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type, SMLoc end) {
-  if (!checkTraitOperand(s, spelling, kwLoc, type))
-    return NULL;
-  SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
-  e->u.trait.spelling = spelling;
-  e->u.trait.isType = true;
-  e->u.trait.argType = type;
-  return finish(e);
-}
-
-/// Make the node of `sizeof` or `_Alignof` of an expression.
-///
-/// \param s The state.
-/// \param spelling The keyword of the operator.
-/// \param kwLoc Where it is.
-/// \param operand The operand, checked, or unchecked (see Expr_isUnchecked()).
-/// \return the node.
-static Expr *traitOfExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
-  SMRange range = {kwLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
-  e->u.trait.spelling = spelling;
-  e->u.trait.isType = false;
-  e->u.trait.argType = operand->type;
-  e->u.trait.argExpr = operand;
-  if (spelling != KW_sizeof && !Expr_isUnchecked(operand))
-    e->u.trait.declAlign = declAlignment(operand);
-  return finish(e);
-}
-
-Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
-  if (spelling == KW__Alignof) {
-    SourceMgr_reportWarning(
-        s->sm, kwLoc, WARN_ALIGNOF_EXPR, "'_Alignof' applied to an expression is a GNU extension");
-  }
-  if (!operand)
-    return NULL;
-  if (Expr_isUnchecked(operand))
-    return traitOfExpr(s, spelling, kwLoc, operand);
-  if (!Sema_checkUnevaluatedOperand(s, operand))
-    return NULL;
-  if (Expr_refersToBitField(operand)) {
-    SourceMgr_reportError(
-        s->sm,
-        Sema_exprLoc(operand),
-        "invalid application of '%s' to bit-field",
-        traitName(spelling));
-    return NULL;
-  }
-  if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN))
-    Sema_warnUnevaluatedSideEffects(s, operand);
-  if (!checkTraitOperand(s, spelling, operand->range.start, operand->type))
-    return NULL;
-  if (spelling == KW_sizeof)
-    warnSizeofArrayDecay(s, operand);
-  return traitOfExpr(s, spelling, kwLoc, operand);
 }

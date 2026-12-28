@@ -7,7 +7,7 @@
 // An array whose bound is folded has the layout that it has with the bound written as a constant:
 // on Linux, as in GCC, it leaves out the alignment an `aligned` typedef gave its elements if the
 // name of the elements includes a qualifier. GCC 13 on Linux, and Clang 18 on every target, accept
-// what is outside `ERRORS` with `-w`; Clang refuses to fold a bound under an unknown one.
+// what is outside `ERRORS` with `-w`; Clang does not fold a bound under an unknown one.
 
 #define ALIGNED(n) __attribute__((aligned(n)))
 #define SAME(e, v) _Static_assert((e) == (v), #e)
@@ -113,17 +113,6 @@ typedef int R3[3] ALIGNED(8);
 typedef const R3 CR3;
 SAME(_Alignof(CR3[TWO]), V(4, 8));
 
-// Under an unknown bound.
-#ifndef __clang__
-CA u1[][TWO] = {{1, 2}};
-struct U {
-  char c;
-  CA y[][TWO];
-};
-SAME(__alignof__(u1), V(4, 2));
-SAME(__builtin_offsetof(struct U, y), V(4, 2));
-#endif
-
 // The same type as with the bound written.
 extern CA x1[2];
 extern CA (*p1)[2];
@@ -144,5 +133,14 @@ char *e3 = s.m;
 // CHECK: {{.*}}.c:[[@LINE-1]]:7: warning: incompatible pointer types initializing 'char *' with an expression of type 'CA[2][2]' (aka 'const int[2][2]')
 int e4[p];
 // CHECK: {{.*}}.c:[[@LINE-1]]:8: error: size of array has non-integer type 'CA (*)[2]' (aka 'const int (*)[2]')
+
+// Under an unknown bound, as in Clang.
+CA u1[][TWO] = {{1, 2}};
+// CHECK: {{.*}}.c:[[@LINE-1]]:4: error: variably modified type declaration not allowed at file scope
+struct U {
+  char c;
+  CA y[][TWO];
+  // CHECK: {{.*}}.c:[[@LINE-1]]:6: error: fields must have a constant size: 'variable length array in structure' extension will never be supported
+};
 
 #endif

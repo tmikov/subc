@@ -122,6 +122,22 @@
 #define COMPILER_MALLOC
 #endif
 
+// Sanitizers
+
+/// 1 in a build with AddressSanitizer, which finds the uses of freed memory; 0 in any other.
+///
+/// Usage: if (COMPILER_ADDRESS_SANITIZER) { ... }
+#if defined(__SANITIZE_ADDRESS__)
+#define COMPILER_ADDRESS_SANITIZER 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define COMPILER_ADDRESS_SANITIZER 1
+#endif
+#endif
+#ifndef COMPILER_ADDRESS_SANITIZER
+#define COMPILER_ADDRESS_SANITIZER 0
+#endif
+
 // Language helpers
 
 /// The number of elements of array \p x. \p x must be an array, not a pointer.

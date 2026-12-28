@@ -5,7 +5,9 @@
 /// first time a name is used (a library function, Clang's default error with its header), and
 /// the redeclarations of library functions with another type.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
+#include "SemaRedeclInternal.h"
 
 #include "StringBuffer.h"
 #include "xmalloc.h"
@@ -281,7 +283,23 @@ static QualType entryType(Sema *s, int index) {
 // ---------------------------------------------------------------------------------------------
 // Declarations
 
-Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
+bool Sema_isBuiltinName(const Ident *id) {
+  return Sema_findBuiltin(id->name->str.data) >= 0;
+}
+
+/// Declare a builtin, if it is not yet, as Clang does: in the scope of the translation unit,
+/// wherever its name is first met. But where the file scope has the name, that of an enumeration
+/// constant or a typedef, it stays out of sight: Clang makes it visible beside the other one, and
+/// each use of the name after the block is then an error, `reference to 'x' is ambiguous`, in a
+/// program that is valid C.
+///
+/// \param s The state.
+/// \param id Its name.
+/// \param range Where it is met.
+/// \param isNew Receives whether it was not declared before.
+/// \return the declaration, or NULL if there is no builtin of that name.
+static Decl *declareBuiltin(Sema *s, Ident *id, SMRange range, bool *isNew) {
+  *isNew = false;
   int index = Sema_findBuiltin(id->name->str.data);
   if (index < 0)
     return NULL;
@@ -289,27 +307,88 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
     s->builtinDecls_ = xcalloc(BUILTIN_TABLE_COUNT, sizeof(Decl *));
   if (s->builtinDecls_[index])
     return s->builtinDecls_[index];
-  QualType t = entryType(s, index);
-  Decl *d = Decl_create(s->alloc, DECL_FUNCTION, id, range, range, t);
+  *isNew = true;
+  Decl *d = Decl_create(s->alloc, DECL_FUNCTION, id, range, range, entryType(s, index));
   d->storage = SC_EXTERN;
   d->linkage = LINKAGE_EXTERNAL;
   d->implicit = true;
   DeclExtra *extra = Decl_extraForWrite(d, s->alloc);
   extra->builtinIndex = (unsigned)index + 1;
   extra->builtinId = Sema_specialBuiltin(kTable[index].name);
+  Sema_addBuiltinMarks(s, d);
   s->builtinDecls_[index] = d;
-  // As Clang declares it, in the scope of the translation unit.
-  if (Scope_currentKind(&s->scopes) == SCOPE_FILE) {
-    Scope_declare(&s->scopes, d, NS_ORDINARY);
-    Decl_defs(d)->latest = d;
+  if (!Scope_lookupFile(id, NS_ORDINARY))
+    Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_FILE);
+  Decl_defs(d)->latest = d;
+  return d;
+}
+
+bool Sema_isBuiltinFunction(Sema *s, const Decl *d) {
+  return entryOf(d) >= 0 || Sema_declaresBuiltin(s, d);
+}
+
+bool Sema_isBuiltinAlone(Sema *s, const Decl *d) {
+  return Sema_isBuiltinFunction(s, d) &&
+      !strchr(kTable[Sema_findBuiltin(d->ident->name->str.data)].attrs, 'f');
+}
+
+void Sema_addBuiltinMarks(Sema *s, Decl *d) {
+  int index = entryOf(d);
+  if (index < 0) {
+    if (!Sema_declaresBuiltin(s, d))
+      return;
+    index = Sema_findBuiltin(Decl_name(d));
   }
+  const char *attrs = kTable[index].attrs;
+  if (strchr(attrs, 'r'))
+    d->noreturn = true;
+  const char *name = kTable[index].name;
+  bool isLinux = TypeTable_target(s->types)->os == TARGET_SYS_LINUX;
+  if (strncmp(name, "__builtin_", 10) == 0)
+    name += 10;
+  // The GNU C library's do not set `errno`.
+  bool isFma = !strcmp(name, "fma") || !strcmp(name, "fmaf") || !strcmp(name, "fmal");
+  if (strchr(attrs, 'c') || strchr(attrs, 'g') || (!isLinux && strchr(attrs, 'e')) ||
+      (isLinux && isFma))
+    d->isConst = true;
+  d->isPure = !d->isConst && (d->isPure || strchr(attrs, 'U'));
+}
+
+Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {
+  bool isNew;
+  return declareBuiltin(s, id, range, &isNew);
+}
+
+/// Append the type of a builtin as Clang spells it, in quotes: that of one that does not return has
+/// the attribute.
+///
+/// \param out Receives the text.
+/// \param name The builtin's name.
+/// \param type Its type.
+static void appendBuiltinType(StringBuffer *out, const char *name, QualType type) {
+  int index = Sema_findBuiltin(name);
+  if (index < 0 || !strchr(kTable[index].attrs, 'r')) {
+    QualType_printQuoted(type, out);
+    return;
+  }
+  StringBuffer_append(out, "'");
+  QualType_print(type, out);
+  StringBuffer_append(out, " __attribute__((noreturn))'");
+}
+
+Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
+  bool isNew;
+  Decl *d = declareBuiltin(s, id, range, &isNew);
+  if (!isNew)
+    return d;
+  const BuiltinEntry *entry = &kTable[Decl_extra(d)->builtinIndex - 1];
   if (Sema_isLibraryBuiltin(d)) {
     StringBuffer text, noteText;
     StringBuffer_init(&text);
     StringBuffer_init(&noteText);
     StringBuffer_appendSprintf(
-        &text, "call to undeclared library function '%s' with type ", kTable[index].name);
-    QualType_printQuoted(t, &text);
+        &text, "call to undeclared library function '%s' with type ", entry->name);
+    appendBuiltinType(&text, entry->name, d->type);
     StringBuffer_append(&text, "; ISO C99 and later do not support implicit function declarations");
     DiagnosticInfo info = {
         .kind = DIAG_KIND_WARNING,
@@ -317,12 +396,12 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
         .message = text.data,
         .primaryLoc = range.start};
     DiagnosticInfo note = {.kind = DIAG_KIND_NOTE, .primaryLoc = range.start};
-    if (kTable[index].header) {
+    if (entry->header) {
       StringBuffer_appendSprintf(
           &noteText,
           "include the header <%s> or explicitly provide a declaration for '%s'",
-          kTable[index].header,
-          kTable[index].name);
+          entry->header,
+          entry->name);
       note.message = noteText.data;
       // Attached, so that it goes with the warning when the warning is dropped.
       DiagnosticInfo_addNote(&info, &note);
@@ -339,7 +418,11 @@ bool Sema_isUndeclared(const Ident *id) {
 }
 
 void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type) {
-  Sema_note(s, loc, "'%s' is a builtin with type %T", name, type);
+  StringBuffer text;
+  StringBuffer_init(&text);
+  appendBuiltinType(&text, name, type);
+  Sema_note(s, loc, "'%s' is a builtin with type %s", name, text.data);
+  StringBuffer_done(&text);
 }
 
 void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
@@ -347,19 +430,33 @@ void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
   Sema_noteBuiltinType(s, Decl_name(d), builtin->nameRange.start, builtin->type);
 }
 
-bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
+bool Sema_declaresBuiltin(Sema *s, const Decl *d) {
+  if (((d->storage | d->first->storage) & SC_STATIC) || d->overloadable)
+    return false;
   int index = Sema_findBuiltin(d->ident->name->str.data);
+  return index >= 0 && QualType_compatible(d->type, entryType(s, index));
+}
+
+bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
+  // Clang does not look for the builtin where the declaration is `static`.
+  int index = d->storage & SC_STATIC ? -1 : Sema_findBuiltin(d->ident->name->str.data);
   if (index < 0)
     return true;
   if (strchr(kTable[index].attrs, 't')) {
-    // Clang does not look for the builtin where the declaration is `static`.
-    if (d->storage & SC_STATIC)
-      return true;
     Sema_errorBuiltinRedeclared(s, d, Sema_lookupBuiltin(s, d->ident, d->nameRange));
     return false;
   }
   QualType t = entryType(s, index);
-  if (QualType_compatible(d->type, t))
+  // One with the attribute `overloadable` and other parameters is another function.
+  if (d->overloadable && !Sema_isSameOverload(d->type, t))
+    return true;
+  if (QualType_compatible(d->type, t)) {
+    // It has the prototype of the builtin, which its calls are checked against.
+    if (!FunctionType_isPrototyped(d->type))
+      d->type = TypeTable_composite(s->types, d->type, t);
+    return true;
+  }
+  if (Sema_mergeListedParams(s, d, NULL, t, &d->type))
     return true;
   if (strchr(kTable[index].attrs, 'f')) {
     Sema_warning(

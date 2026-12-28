@@ -8,10 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// One entry of a record: a diagnostic, or a replay of another record.
+/// One entry of a record: a diagnostic, an item, or a replay of another record.
 typedef struct DiagRecordEntry {
-  /// The diagnostic, a deep copy in the arena; NULL for a replay.
+  /// The diagnostic, a deep copy in the arena; NULL for the others.
   const DiagnosticInfo *info;
+  /// The item (see DiagRecorder_addItem()); NULL for the others.
+  const void *item;
   /// For a replay, the record replayed.
   const DiagRecord *sub;
   /// For a replay, how many times.
@@ -21,6 +23,10 @@ typedef struct DiagRecordEntry {
 struct DiagRecord {
   /// The number of entries.
   size_t count;
+  /// Whether there is a diagnostic in it, or in a record replayed in it.
+  bool hasInfos;
+  /// Whether there is an item in it, or in a record replayed in it.
+  bool hasItems;
   /// The entries, in order.
   DiagRecordEntry entries[];
 };
@@ -65,14 +71,14 @@ static void append(DiagRecorder *r, DiagRecordEntry entry) {
 static void observe(const DiagnosticInfo *info, void *context) {
   DiagRecorder *r = context;
   if (!r->replaying_)
-    append(r, (DiagRecordEntry){copyInfo(r, info), NULL, 0});
+    append(r, (DiagRecordEntry){copyInfo(r, info), NULL, NULL, 0});
   if (r->prevObserver_)
     r->prevObserver_(info, r->prevContext_);
 }
 
-void DiagRecorder_init(DiagRecorder *r, SourceMgr *sm, BumpAlloc *alloc) {
+void DiagRecorder_init(DiagRecorder *r, SourceMgr *sm) {
   r->sm_ = sm;
-  r->alloc_ = alloc;
+  r->alloc_ = NULL;
   GrowableBuffer_init(&r->entries_, 16 * sizeof(DiagRecordEntry));
   GrowableBuffer_init(&r->starts_, 16 * sizeof(size_t));
   r->replaying_ = false;
@@ -86,13 +92,21 @@ void DiagRecorder_done(DiagRecorder *r) {
   GrowableBuffer_done(&r->starts_);
 }
 
-void DiagRecorder_begin(DiagRecorder *r) {
+void DiagRecorder_begin(DiagRecorder *r, BumpAlloc *alloc) {
+  assert((!r->starts_.used || alloc == r->alloc_) && "nested records are in one arena");
   if (!r->starts_.used) {
+    r->alloc_ = alloc;
     r->prevObserver_ = SourceMgr_getDiagnosticObserver(r->sm_, &r->prevContext_);
     SourceMgr_setDiagnosticObserver(r->sm_, observe, r);
   }
   size_t start = r->entries_.used;
   GrowableBuffer_append(&r->starts_, &start, sizeof(start));
+}
+
+void DiagRecorder_addItem(DiagRecorder *r, const void *item) {
+  assert(item && "an item");
+  if (r->starts_.used)
+    append(r, (DiagRecordEntry){NULL, item, NULL, 0});
 }
 
 const DiagRecord *DiagRecorder_end(DiagRecorder *r) {
@@ -106,22 +120,44 @@ const DiagRecord *DiagRecorder_end(DiagRecorder *r) {
     record = BumpAlloc_alloc(r->alloc_, sizeof(DiagRecord) + count * sizeof(DiagRecordEntry));
     record->count = count;
     memcpy(record->entries, r->entries_.data + start, count * sizeof(DiagRecordEntry));
+    record->hasInfos = record->hasItems = false;
+    for (size_t i = 0; i < count; ++i) {
+      const DiagRecordEntry *e = &record->entries[i];
+      record->hasInfos = record->hasInfos || e->info || (e->sub && e->sub->hasInfos);
+      record->hasItems = record->hasItems || e->item || (e->sub && e->sub->hasItems);
+    }
   }
   r->entries_.used = start;
-  if (!r->starts_.used)
+  if (!r->starts_.used) {
     SourceMgr_setDiagnosticObserver(r->sm_, r->prevObserver_, r->prevContext_);
-  else if (record)
-    append(r, (DiagRecordEntry){NULL, record, 1});
+    r->alloc_ = NULL;
+  } else if (record) {
+    append(r, (DiagRecordEntry){NULL, NULL, record, 1});
+  }
   return record;
 }
 
-void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t times) {
-  if (!record || !times)
+bool DiagRecord_hasItems(const DiagRecord *record) {
+  return record->hasItems;
+}
+
+/// Go through a record \p times times over, in order, for its diagnostics, which are reported, or
+/// for its items; the records replayed in it that have none are passed over. It stops early when
+/// the SourceMgr is silenced.
+///
+/// \param r The recorder.
+/// \param record The record.
+/// \param times How many times.
+/// \param handler Called with each item; NULL to report the diagnostics.
+/// \param context Its context.
+static void walk(
+    DiagRecorder *r,
+    const DiagRecord *record,
+    uint64_t times,
+    DiagItemHandler handler,
+    void *context) {
+  if (!times || !(handler ? record->hasItems : record->hasInfos))
     return;
-  if (r->starts_.used)
-    append(r, (DiagRecordEntry){NULL, record, times});
-  bool replaying = r->replaying_;
-  r->replaying_ = true;
   // Off the machine stack: each frame a record, the next of its entries, the passes left.
   typedef struct Frame {
     const DiagRecord *record;
@@ -142,12 +178,35 @@ void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t tim
     }
     const DiagRecordEntry *e = &f->record->entries[f->next++];
     if (e->info) {
-      SourceMgr_reportDiagnostic(r->sm_, e->info);
-    } else {
+      if (!handler)
+        SourceMgr_reportDiagnostic(r->sm_, e->info);
+    } else if (e->item) {
+      if (handler)
+        handler(e->item, context);
+    } else if (handler ? e->sub->hasItems : e->sub->hasInfos) {
       Frame sub = {e->sub, 0, e->times};
       GrowableBuffer_append(&frames, &sub, sizeof(sub));
     }
   }
   GrowableBuffer_done(&frames);
+}
+
+void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t times) {
+  if (!record || !times)
+    return;
+  if (r->starts_.used)
+    append(r, (DiagRecordEntry){NULL, NULL, record, times});
+  bool replaying = r->replaying_;
+  r->replaying_ = true;
+  walk(r, record, times, NULL, NULL);
   r->replaying_ = replaying;
+}
+
+void DiagRecorder_replayItems(
+    DiagRecorder *r,
+    const DiagRecord *record,
+    uint64_t times,
+    DiagItemHandler handler,
+    void *context) {
+  walk(r, record, times, handler, context);
 }

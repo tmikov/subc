@@ -8,7 +8,7 @@
 // 7.16 (`int a = 1 int b = 2;`), 7.20, 7.21, 7.33, 7.34 and 7.43. Those about structures, unions
 // and enumerations are elsewhere or wait for them: 7.01, 7.02, 7.04 (`struct S { int a; int b
 // };`), 7.11, 7.12, 7.14, 7.23, 7.26, 7.28, 7.30, 7.31, 7.32 (a structure after the comma) and
-// 7.41; 7.36 needs function bodies.
+// 7.41.
 //
 // Once a declarator is invalid, Clang declares none of the declarators after it in the same
 // declaration (its Declarator keeps the flag): an invalid parameter, a variably modified type
@@ -220,6 +220,8 @@ int f53(int (*p)[*]) , h53; double h53;
 void f54(register int r, static int s), h54; double h54;
 void f55(_Alignas(8) int p), h55; double h55;
 int f56(a, b), h56; double h56;
+// 7.36: an error in a function body does not leave it.
+int f57(void) { int x = ; return 0; } int g57(void) { +; } int h57; double h57;
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== {{$}}
@@ -559,6 +561,10 @@ int f56(a, b), h56; double h56;
 // CHECK-NEXT: {{.*}}.c:221:10: error: '_Alignas' attribute cannot be applied to a function parameter
 // CHECK-NEXT: {{.*}}.c:221:30: error: variable has incomplete type 'void'
 // CHECK-NEXT: {{.*}}.c:222:9: error: a parameter list without types is only allowed in a function definition
+// CHECK-NEXT: {{.*}}.c:224:25: error: expected expression
+// CHECK-NEXT: {{.*}}.c:224:56: error: expected expression
+// CHECK-NEXT: {{.*}}.c:224:76: error: redefinition of 'h57' with a different type: 'double' vs 'int'
+// CHECK-NEXT: {{.*}}.c:224:64: note: previous definition is here
 // CHECK-NEXT: {{^}}== -pedantic{{$}}
 // CHECK-NEXT: {{.*}}.c:18:7: error: expected ';' after top level declarator
 // CHECK-NEXT: {{.*}}.c:20:11: error: expected ';' after top level declarator
@@ -899,4 +905,8 @@ int f56(a, b), h56; double h56;
 // CHECK-NEXT: {{.*}}.c:221:10: error: '_Alignas' attribute cannot be applied to a function parameter
 // CHECK-NEXT: {{.*}}.c:221:30: error: variable has incomplete type 'void'
 // CHECK-NEXT: {{.*}}.c:222:9: error: a parameter list without types is only allowed in a function definition
+// CHECK-NEXT: {{.*}}.c:224:25: error: expected expression
+// CHECK-NEXT: {{.*}}.c:224:56: error: expected expression
+// CHECK-NEXT: {{.*}}.c:224:76: error: redefinition of 'h57' with a different type: 'double' vs 'int'
+// CHECK-NEXT: {{.*}}.c:224:64: note: previous definition is here
 // CHECK-NEXT: {{^}}END{{$}}

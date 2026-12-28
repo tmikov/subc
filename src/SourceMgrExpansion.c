@@ -1,9 +1,9 @@
 /// \file SourceMgrExpansion.c
 /// Resolution of locations in macro expansion buffers: the spelling, file and expansion locations
-/// of a location, the end of its outermost invocation, and the spelling of a range. Each function
-/// is a loop over the records of the buffers (SourceBuffer_getExpansionInfo()); none recurses. Also
-/// the delivery of a diagnostic with its locations resolved and its "expanded from macro" and
-/// "expanded from here" notes.
+/// of a location, the end of its outermost invocation, the spelling of a range and the order of
+/// locations. Each function is a loop over the records of the buffers
+/// (SourceBuffer_getExpansionInfo()); none recurses. Also the delivery of a diagnostic with its
+/// locations resolved and its "expanded from macro" and "expanded from here" notes.
 
 #include "SourceMgr.h"
 #include "SourceMgrInternal.h"
@@ -134,6 +134,38 @@ SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range) {
   if (findBuffer(sm, start) != findBuffer(sm, end) || (uintptr_t)end < (uintptr_t)start)
     return (SMRange){NULL, NULL};
   return (SMRange){start, end};
+}
+
+SourceOrder SourceMgr_getOrder(const SourceMgr *sm, SMLoc loc) {
+  assert(sm != NULL && "sm cannot be NULL");
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
+  assert(id != INVALID_BUFFER_ID && "a location in a buffer");
+  const SourceBuffer *sb = SourceMgr_getBuffer(sm, id);
+  SourceBufferLineInfo line;
+  SourceBuffer_getLineInfo(sb, loc, &line);
+  SourceExpansionInfo info;
+  bool inExpansion = SourceBuffer_getExpansionInfo(sb, loc, &info);
+  for (; SourceBuffer_getBaseBuffer(sb); sb = SourceMgr_getBuffer(sm, id))
+    id = SourceMgr_findBufferContainingLoc(sm, SourceBuffer_getBaseLocation(sb));
+  return (SourceOrder){
+      .inExpansion = inExpansion,
+      .buffer = id,
+      .line = line.physicalLineNo,
+      .isArgument = inExpansion && info.isArgument,
+      .column = (size_t)(loc - line.lineContents.data),
+  };
+}
+
+int SourceOrder_compare(const SourceOrder *a, const SourceOrder *b) {
+  if (a->inExpansion != b->inExpansion)
+    return a->inExpansion ? 1 : -1;
+  if (a->buffer != b->buffer)
+    return a->buffer < b->buffer ? -1 : 1;
+  if (a->line != b->line)
+    return a->line < b->line ? -1 : 1;
+  if (a->isArgument != b->isArgument)
+    return a->isArgument ? 1 : -1;
+  return a->column < b->column ? -1 : a->column > b->column;
 }
 
 /// An "expanded from macro" or "expanded from here" note found by collectNotes().

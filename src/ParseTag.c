@@ -183,8 +183,8 @@ static void parseStructDeclaration(Parser *p) {
         if (!width)
           Parser_skipUntil(p, TOK_SEMI, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
       }
-      Parser_parseDeclaratorAttributes(p, d);
       Parser_finishDeclarator(p, d, base);
+      Parser_parseDeclaratorAttributes(p, d, false);
       Sema_actOnField(p->sema_, ds, d, width);
       Parser_popChunks(p, base);
       if (!Parser_tryConsume(p, TOK_COMMA))
@@ -197,18 +197,6 @@ static void parseStructDeclaration(Parser *p) {
     Parser_tok(p);
   while (silenced--)
     SourceMgr_popExtensionsSilenced(p->sm_);
-}
-
-/// Consume a stray `;` in a body, and those right after it on its line: Clang's extension
-/// `extra ';' inside a struct` (union) at the first.
-///
-/// \param p The parser.
-/// \param kind `struct` or `union`.
-static void extraSemi(Parser *p, const char *kind) {
-  SMLoc loc = Parser_consume(p).start;
-  while (Parser_kind(p) == TOK_SEMI && !(Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START))
-    Parser_consume(p);
-  SourceMgr_reportWarning(p->sm_, loc, WARN_EXTRA_SEMI, "extra ';' inside a %s", kind);
 }
 
 /// Parse the body of a structure or union, the current token being its `{`, as Clang's
@@ -227,12 +215,12 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startRecord(p->sema_, tag, head);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_RECORD);
   bool inRecord = p->inRecord_;
   p->inRecord_ = true;
-  const char *kind = Keyword_spelling(head->keyword);
   while (Parser_kind(p) != TOK_RBRACE && Parser_kind(p) != TOK_EOF) {
     if (Parser_kind(p) == TOK_SEMI) {
-      extraSemi(p, kind);
+      Parser_parseExtraSemi(p, head->keyword == KW_union ? "inside a union" : "inside a struct");
       continue;
     }
     if (Parser_keyword(p) == KW__Static_assert) {
@@ -264,6 +252,7 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   AttrList attrs;
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
+  Sema_leaveContext(p->sema_, around);
   Sema_finishRecord(p->sema_, tag, &attrs);
   return end;
 }
@@ -289,6 +278,7 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startEnum(p->sema_, tag, head);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_ONCE);
   bool inRecord = p->inRecord_;
   p->inRecord_ = false;
   if (Parser_kind(p) == TOK_RBRACE)
@@ -348,6 +338,7 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
   AttrList attrs;
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
+  Sema_leaveContext(p->sema_, around);
   Sema_finishEnum(p->sema_, tag, &attrs);
   return end;
 }
@@ -533,9 +524,8 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
     // Clang drops the definition of an enumeration redeclared with another underlying type.
     if (Parser_kind(p) == TOK_LBRACE) {
       ParserBracket br;
-      if (Parser_openBracket(p, &br) &&
-          (!Parser_skipUntil(p, TOK_RBRACE, 0, PARSER_SKIP_STOP_AT_SEMI)))
-        Parser_abandonBracket(p, &br);
+      if (Parser_openBracket(p, &br))
+        Parser_skipUntil(p, TOK_RBRACE, 0, PARSER_SKIP_STOP_AT_SEMI);
     }
     Sema_declSpecType(
         p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){head->kwLoc, p->prevEnd_});

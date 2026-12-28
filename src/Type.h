@@ -125,6 +125,7 @@ enum {
 
 struct Type;
 struct Decl;
+struct Expr;
 
 /// A type with its qualifiers, passed by value. Accessed only through the functions below.
 typedef struct QualType {
@@ -268,15 +269,18 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 /// An array type. A constant, unknown or star bound array is unique like every other type. A
 /// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
 /// \p sizeExpr, and two such types are never the same type. Nor is an array whose bound has an
-/// error, ARRAY_BOUND_ERROR, for the same reason. The qualifiers of \p elem stay on the element.
+/// error, ARRAY_BOUND_ERROR, for the same reason; nor, as in Clang, is one with a constant bound
+/// whose elements are arrays of variable length, if its size expression is given: diagnostics spell
+/// it (`int[1 + 1][n]`). The qualifiers of \p elem stay on the element.
 ///
 /// \param tt The table (must not be NULL).
 /// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
-/// \param sizeExpr An opaque pointer the caller owns (its expression for the bound) for
-///   ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an ARRAY_BOUND_ERROR array whose bound
-///   is not written; ignored for the others.
+/// \param sizeExpr An opaque pointer the caller owns (its expression for the bound), valid as
+///   long as the type, for ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an
+///   ARRAY_BOUND_ERROR array whose bound is not written; for ARRAY_BOUND_CONSTANT it may be NULL,
+///   and is ignored unless QualType_isVariableArray(\p elem); ignored for the others.
 /// \return the array type, unqualified.
 QualType TypeTable_array(
     TypeTable *tt,
@@ -480,8 +484,11 @@ QualType TypeTable_typeof(TypeTable *tt, QualType underlying);
 /// \param underlying The type of the expression; its sugar and qualifiers are kept.
 /// \param text The expression as Clang prints it (see Expr_print()), in its parentheses (`(x)`),
 ///   NUL-terminated; it must outlive the table.
+/// \param operand The expression, if \p underlying is variably modified (see
+///   Type_typeofOperand()), which must live as long as the type; else NULL.
 /// \return the typeof type, unqualified.
-QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text);
+QualType
+TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text, struct Expr *operand);
 
 /// Combine the `aligned` attributes of one structure or union definition, or of one typedef,
 /// as the target's reference compiler does: call it for each attribute in the order given
@@ -599,7 +606,8 @@ bool QualType_isSameUnqualified(QualType a, QualType b);
 /// - pointers: compatible pointees; block pointers likewise, compatible function types (Clang's
 ///   typesAreBlockPointerCompatible()), and never with a pointer;
 /// - arrays: compatible elements, and the same number of elements when both bounds are
-///   constant; an unknown, `[*]` or variable bound is compatible with any bound;
+///   constant, also over elements of variable length, where Clang does not compare the bounds of
+///   `int[2][n]` and `int[3][n]`; an unknown, `[*]` or variable bound is compatible with any bound;
 /// - functions: compatible return types, and when both have prototypes, the same number of
 ///   parameters, both variadic or neither, each parameter compatible after adjustment (its
 ///   top-level qualifiers ignored), or (GNU) a transparent union and a type compatible with one
@@ -629,6 +637,14 @@ bool QualType_compatible(QualType a, QualType b);
 ///   QualType_isSameUnqualified() drops them.
 bool QualType_compatibleUnqualified(QualType a, QualType b);
 
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are compatible but for their qualifiers at every level, as
+///   `const char *` and `char *`; those of the elements of an array must still be the same (the
+///   `Unqualified` of Clang's mergeTypes()). For what Clang lets pass with a warning only: C11 has
+///   no such rule.
+bool QualType_compatibleButQualifiers(QualType a, QualType b);
+
 /// Two hashes of what QualType_compatible() looks at, so that a set of types can be compared in
 /// groups that share a hash rather than in pairs (types that are not compatible may share one):
 /// - the full hash: the qualifiers at every level, the pointers, block pointers, atomic types,
@@ -649,15 +665,31 @@ bool QualType_compatibleUnqualified(QualType a, QualType b);
 /// \return whether \p t is a wildcard.
 bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced);
 
+/// The type to which an argument is converted, for a parameter of variably modified type (Clang's
+/// getVariableArrayDecayedType()): the bounds that are not constant are in terms of the parameters
+/// of the function, which mean nothing where it is called, and are `[*]` (`int (*)[*]` for
+/// `int (*a)[n]`). No typedef name is kept above such an array. Made once for each type.
+///
+/// A constant bound over an array of variable length stays: `int (*)[2][*]` for `int (*a)[2][n]`.
+/// Clang has `int (*)[*][*]` there and says nothing of an argument `int (*)[5][3]`, which is not
+/// compatible (C11 6.5.2.2p2, 6.7.6.2p6).
+///
+/// \param tt The table (must not be NULL).
+/// \param t The type of the parameter.
+/// \return the type; \p t if it is not variably modified.
+QualType TypeTable_passedParam(TypeTable *tt, QualType t);
+
 /// The composite type of two compatible types (C11 6.2.7p3), with \p b preferred where C11 leaves a
 /// choice, as Clang 18 merges types, and with the typedef names of the side kept; a type made anew
 /// has none of its own, but its parts keep theirs. An array has the constant bound of either, else
 /// the variable or `[*]` bound of either (\p b's of two: `[*]` and `[n]` give `[*]` if \p b has
-/// it), else an unknown bound; a block pointer is to the composite function type; an atomic type
-/// wraps the composite of the wrapped types; a function has the prototype of either, with the
-/// composite parameter types (of a transparent union and a type compatible with one of its members,
-/// the composite of that type and the member's, as in Clang); the parts are composite types; of an
-/// enumeration and its compatible integer type, the integer type.
+/// it), else an unknown bound: `int[3][n]` and `int[n][2]` give `int[3][2]`, where Clang, for which
+/// `int[3][n]` is of variable length, keeps one of the two as it is; a block pointer is to the
+/// composite function type; an atomic type wraps the composite of the wrapped types; a function has
+/// the prototype of either, with the composite parameter types (of a transparent union and a type
+/// compatible with one of its members, the composite of that type and the member's, as in Clang);
+/// the parts are composite types; of an enumeration and its compatible integer type, the integer
+/// type.
 ///
 /// The order decides alignment, which Clang keeps as sugar and so takes from the side it keeps:
 /// when \p a and \p b are the same type apart from the alignment `aligned` typedefs gave them,
@@ -821,6 +853,16 @@ bool QualType_isArithmeticType(QualType t);
 /// \return the promoted type.
 QualType TypeTable_promote(TypeTable *tt, QualType t);
 
+/// The type a parameter of a function defined with an identifier list has in the function's type
+/// (C11 6.7.6.3p15): its own after the default argument promotions (C11 6.5.2.2p6), the integer
+/// promotions (see TypeTable_promote()) and `float` to `double`. An atomic type and an incomplete
+/// enumeration do not change, as in Clang.
+///
+/// \param tt The table that made \p t (must not be NULL).
+/// \param t The type of a parameter, adjusted.
+/// \return the promoted type.
+QualType TypeTable_promoteParam(TypeTable *tt, QualType t);
+
 /// The integer promotion of a bit-field operand, as Clang 18 does it on the four targets
 /// (measured with `_Generic` on `+s.f`): a bit-field narrower than `int` becomes `int`, whatever
 /// its declared type, `_Bool`, `long`, `long long`, `__int128`, their unsigned forms and any
@@ -900,10 +942,28 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 bool QualType_isTooLarge(QualType t);
 
 /// \param t A type.
-/// \return whether it is variably modified: a variable length array, or a pointer to, an array of
-///   or the atomic type of a variably modified type. Known when the type is made: however long
-///   the chain of pointers and arrays, the question costs the same.
+/// \return whether it is variably modified (C11 6.7.6p3): a variable length array (also `[*]`), or
+///   a pointer to, an array of, a function that returns or the atomic type of a variably modified
+///   type. Known when the type is made: however long the chain of pointers and arrays, the question
+///   costs the same.
 bool QualType_isVariablyModified(QualType t);
+
+/// Remember that no bound in a variably modified type has an expression with an error, for whoever
+/// makes a type of it and asks again: a bound does not change once the type is made.
+///
+/// \param t The type.
+void QualType_setBoundsChecked(QualType t);
+
+/// \param t A type.
+/// \return whether QualType_setBoundsChecked() was called for it, under any name and with any
+///   qualifiers.
+bool QualType_boundsChecked(QualType t);
+
+/// \param t A type.
+/// \return whether it is an array of variable length, or an array of constant length of such arrays
+///   (C11 6.7.6.2p4); not one whose bound is unknown (`int[][n]`) or has an error. Known when the
+///   type is made, as QualType_isVariablyModified() is.
+bool QualType_isVariableArray(QualType t);
 
 /// \param t A type.
 /// \return whether an error leaves something of it unknown: it is an array whose bound has an error
@@ -998,7 +1058,13 @@ uint64_t ArrayType_size(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, NULL if the
-///   latter's bound is not written; NULL for the other bounds.
+///   latter's bound is not written; that of an ARRAY_BOUND_CONSTANT array of arrays of variable
+///   length, if it was made with it; NULL for the other bounds. That of an ARRAY_BOUND_VARIABLE
+///   array is evaluated each time the declaration or the type name in which it is written is
+///   reached (C11 6.7.6.2p5), but for a parameter's (see Decl::u.param.bound) and in an operand
+///   of `sizeof` or `_Alignof` that is not evaluated (see Expr::u.trait): once for a typedef,
+///   where it is declared, not where its name is used, nor where the type of an object declared
+///   with it is taken (`sizeof x`, `__typeof__(x)`).
 const void *ArrayType_sizeExpr(QualType t);
 
 /// \param t A type whose canonical type is a function type.
@@ -1079,6 +1145,20 @@ void TagType_setDecl(QualType t, struct Decl *decl);
 /// \return the type the typedef stands for, as given to TypeTable_typedef(), its sugar and
 ///   qualifiers kept, without the qualifiers of \p t itself.
 QualType TypedefType_underlying(QualType t);
+
+/// \param t A type whose type object is a `__typeof__` (QualType_typeKind() is TY_TYPEOF).
+/// \return the type it stands for, its sugar and qualifiers kept, without the qualifiers of \p t
+///   itself.
+QualType TypeofType_underlying(QualType t);
+
+/// The operand of a `__typeof__` of an expression whose type is variably modified: as that of
+/// `sizeof`, it is evaluated, each time the declaration or type name that has the `__typeof__` is
+/// reached (`__typeof__(*(i++, q)) x;` with `int (*q)[n]` increments `i`). The operand of any other
+/// is not evaluated, and no type has it.
+///
+/// \param t A type, not what sugar stands for (QualType::type).
+/// \return the expression, in its parentheses, in the compilation's arena; NULL for any other type.
+struct Expr *Type_typeofOperand(const struct Type *t);
 
 /// \param t A type.
 /// \return whether it is written as a typedef name or a `__typeof__`, and not as what it stands
@@ -1222,6 +1302,14 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_print(QualType t, StringBuffer *out);
 
+/// Append a declaration of type \p t to \p out, spelled as QualType_print() does: for a pointer to
+/// `int[3]` and the declarator `f(int)`, that of a function that returns it, `int (*f(int))[3]`.
+///
+/// \param t A type.
+/// \param declarator The declarator that \p t is the type of, a name first (must not be NULL).
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printDeclaration(QualType t, const char *declarator, StringBuffer *out);
+
 /// \param decl The first declaration of a tag (see TagType_decl(); never NULL).
 /// \return whether the tag still names its type where a type name is to be used.
 typedef bool (*TagNameTest)(const struct Decl *decl);
@@ -1240,13 +1328,32 @@ typedef bool (*TagNameTest)(const struct Decl *decl);
 ///   `struct (unnamed)`, or with one that \p isNamed refuses, so that it is no C.
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 
+/// Append the canonical type of \p t to \p out as Clang prints it where a diagnostic shows a
+/// declaration's type: an anonymous record or enumeration is the typedef name that names it, `T`,
+/// or `struct (unnamed at t.c:1:8)`, not `struct (unnamed struct at t.c:1:8)` as for a type written
+/// in the program.
+///
+/// \param t A type.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printCanonical(QualType t, StringBuffer *out);
+
 /// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef
 /// sugar hides a different spelling, the type without it: `'size_t' (aka 'unsigned long')`,
 /// `'size_t *' (aka 'unsigned long *')`. As in Clang, __builtin_va_list is not looked through,
-/// nor a typedef directly of an anonymous record or enumeration.
+/// nor the typedef that names an anonymous record or enumeration.
 ///
 /// \param t A type.
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_printQuoted(QualType t, StringBuffer *out);
+
+/// Append the type of a parameter written as an array, quoted as QualType_printQuoted() does, with
+/// what is written in its brackets: `'int[const static 3]'` for `int a[static const 3]`. Of an
+/// array of unknown bound Clang leaves that out: `'int[]'` for `int a[const]`.
+///
+/// \param t A type whose canonical type is an array type.
+/// \param quals The qualifiers (QUAL_*) in the brackets.
+/// \param isStatic Whether `static` is in the brackets.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printQuotedParam(QualType t, unsigned quals, bool isStatic, StringBuffer *out);
 
 #endif // TYPE_H

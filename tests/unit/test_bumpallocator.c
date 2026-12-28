@@ -4,6 +4,7 @@
 #include "test_common.h"
 
 #include "BumpAlloc.h"
+#include "CompilerSupport.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -302,6 +303,98 @@ static void testMemoryIntegrity(void) {
   TEST_PASS();
 }
 
+/// Allocate \p size bytes, check their alignment and write to all of them.
+///
+/// \param alloc The allocator.
+/// \param size The size.
+/// \return the memory.
+static char *allocFilled(BumpAlloc *alloc, size_t size) {
+  char *p = BumpAlloc_alloc(alloc, size);
+  TEST_ASSERT((uintptr_t)p % _Alignof(max_align_t) == 0, "an allocation should be aligned");
+  memset(p, 0xAA, size);
+  return p;
+}
+
+/// Test BumpAlloc_reset() after allocations that take the first segment, a second one and one of
+/// their own, twice: what is allocated next is in the first segment, as after BumpAlloc_init().
+static void testReset(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 1024, 8192, 4096);
+  char *first = alloc.current_;
+  // What an allocation of 100 bytes takes.
+  size_t taken = (100 + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t);
+
+  for (int pass = 0; pass < 2; ++pass) {
+    char *p = allocFilled(&alloc, 100);
+    TEST_ASSERT(p == *VoidVector_at(&alloc.segments_, 0), "the first segment should come first");
+    TEST_ASSERT(COMPILER_ADDRESS_SANITIZER || p == first, "the first segment should be kept");
+    allocFilled(&alloc, 5000);
+    TEST_ASSERT(alloc.segments_.size == 2, "a large allocation should have its own segment");
+    TEST_ASSERT(allocFilled(&alloc, 1) == p + taken, "the first segment should stay in use");
+    allocFilled(&alloc, 1000);
+    allocFilled(&alloc, 2000);
+    TEST_ASSERT(alloc.segments_.size == 4, "the regular segments should grow");
+    TEST_ASSERT(alloc.curSegmentSize_ == 4096, "the size of the segments should double");
+
+    BumpAlloc_reset(&alloc);
+    TEST_ASSERT(alloc.segments_.size == 1, "only the first segment should be kept");
+    TEST_ASSERT(
+        alloc.curSegmentSize_ == 1024, "the segments should grow from the first size again");
+    TEST_ASSERT(alloc.end_ - alloc.current_ == 1024, "the whole first segment should be free");
+  }
+
+  // The whole segment is there to be used.
+  allocFilled(&alloc, 1024);
+  TEST_ASSERT(alloc.segments_.size == 1, "the first segment should have its whole size");
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
+/// Test BumpAlloc_reset() with nothing allocated, and after a separate allocation alone.
+static void testResetUnused(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 1024, 8192, 4096);
+  char *first = alloc.current_;
+  BumpAlloc_reset(&alloc);
+  TEST_ASSERT(alloc.current_ == first, "a reset without allocations should change nothing");
+  TEST_ASSERT(alloc.segments_.size == 1, "the first segment should be there");
+
+  allocFilled(&alloc, 5000);
+  TEST_ASSERT(alloc.current_ == first, "the first segment should be unused");
+  BumpAlloc_reset(&alloc);
+  TEST_ASSERT(alloc.segments_.size == 1, "the separate segment should be freed");
+  allocFilled(&alloc, 1024);
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
+/// Test that the memory BumpAlloc_reset() keeps is overwritten in a build with assertions, where
+/// no sanitizer sees a use of it: what was allocated in the first segment, whether it is still the
+/// current one or not.
+static void testResetOverwrites(void) {
+#ifndef NDEBUG
+  if (COMPILER_ADDRESS_SANITIZER)
+    return;
+  static const size_t kLater[] = {16, 2000};
+  for (size_t k = 0; k < COUNT_OF(kLater); ++k) {
+    BumpAlloc alloc;
+    BumpAlloc_init(&alloc, 1024, 8192, 4096);
+    char *p = allocFilled(&alloc, 512);
+    char *q = allocFilled(&alloc, 496);
+    allocFilled(&alloc, kLater[k]);
+    BumpAlloc_reset(&alloc);
+    size_t left = 0;
+    for (size_t i = 0; i < 512; ++i)
+      left += p[i] == (char)0xAA;
+    for (size_t i = 0; i < 496; ++i)
+      left += q[i] == (char)0xAA;
+    TEST_ASSERT(left == 0, "nothing that was allocated should be left");
+    BumpAlloc_done(&alloc);
+  }
+  TEST_PASS();
+#endif
+}
+
 int test_bumpallocator_main(void) {
   testInit();
   testBasicAllocation();
@@ -317,5 +410,8 @@ int test_bumpallocator_main(void) {
   testDoneTwice();
   testThresholdAboveMaxRejected();
   testMemoryIntegrity();
+  testReset();
+  testResetUnused();
+  testResetOverwrites();
   return 0;
 }

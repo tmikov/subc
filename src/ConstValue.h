@@ -390,6 +390,16 @@ typedef struct ConstEvalState {
   bool undefined;
 } ConstEvalState;
 
+/// What the evaluation of the initializer of a compound literal reported (see
+/// ConstCompoundLiteral::problem).
+typedef struct ConstInitProblem {
+  /// The problem of its expressions, or that one is not a constant.
+  ConstEvalState state;
+  /// Where the problem comes from, or the operand that is not a constant; NULL if Clang says
+  /// nothing of that operand.
+  SMLoc loc;
+} ConstInitProblem;
+
 /// Initialize \p v as an integer of type \p type.
 ///
 /// \param v The value to initialize (must not be NULL).
@@ -740,7 +750,7 @@ void ConstValue_initAddress(ConstValue *v, QualType type, const ConstAddress *a)
 /// CONST_PROBLEM_PAST_END_SUBOBJECT; both make the path unknown. A path already unknown, or
 /// that ends in an element of an array of unknown bound, is left as it is.
 ///
-/// \param alloc The compilation's arena, where new entries of the path go (must not be NULL).
+/// \param alloc The arena new entries of the path go to (must not be NULL).
 /// \param a The address, changed (must not be NULL).
 /// \param record The complete structure or union type.
 /// \param index The index of the member (see RecordType_member()); not a bit-field.
@@ -758,7 +768,7 @@ ConstProblem ConstAddress_member(
 /// of unknown bound is not checked (CONST_PROBLEM_UNSIZED_ARRAY_DECAY, the path made unknown, if
 /// it is not the base itself); past the end of an object, CONST_PROBLEM_PAST_END_SUBOBJECT.
 ///
-/// \param alloc The compilation's arena (must not be NULL).
+/// \param alloc The arena of new entries of the path (must not be NULL).
 /// \param a The address, changed (must not be NULL).
 /// \param array The array type, of a constant or unknown bound.
 /// \param d Receives what the operation reports (must not be NULL).
@@ -772,7 +782,7 @@ ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType arra
 /// unknown bound, CONST_PROBLEM_UNSIZED_ARRAY_INDEX; on a null pointer,
 /// CONST_PROBLEM_NULL_SUBOBJECT. A count of 0 changes nothing.
 ///
-/// \param alloc The compilation's arena (must not be NULL).
+/// \param alloc The arena of new entries of the path (must not be NULL).
 /// \param a The address, changed (must not be NULL).
 /// \param count The number of elements, negative to move back.
 /// \param size The size of an element in bytes (1 for `void` and functions, as GNU C).
@@ -887,11 +897,6 @@ bool ConstAddress_isOnePastTheEnd(const ConstAddress *a);
 /// \param a An address whose path is known (must not be NULL).
 /// \return the type of the subobject it designates (Clang's designator getType()).
 QualType ConstAddress_subobjectType(const ConstAddress *a);
-
-/// \param decl A declaration of an object or a function (must not be NULL).
-/// \return whether it is weak (Clang's isWeak()): its latest declaration has, or inherits, the
-///   `weak`, `weakref` or `weak_import` attribute.
-bool ConstAddress_isWeakDecl(const struct Decl *decl);
 
 /// Append \p a to \p out as Clang's notes print a pointer of type \p type (its APValue
 /// printPretty()): `0` for a null pointer, `(int *)4` for an integer converted to a pointer,

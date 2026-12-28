@@ -86,9 +86,9 @@ void Init_reserve(Init *init, BumpAlloc *alloc, uint64_t count) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The runs of a sparse list: a skip list, iterative, in the compilation's arena.
+// The runs of a sparse list: a skip list, iterative, in the arena of the list.
 
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param height The number of levels.
 /// \param first The first element.
 /// \param last The last element.
@@ -125,7 +125,7 @@ static unsigned randomHeight(Init *init) {
 /// Make a list sparse and empty, its dense fields cleared.
 ///
 /// \param init A list.
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 static void startSparse(Init *init, BumpAlloc *alloc) {
   init->sparse = true;
   init->u.list.slots = NULL;
@@ -172,7 +172,7 @@ static InitRun *runAt(const Init *init, uint64_t i, InitRun **after) {
 /// Link a new run after the runs \p before gives at each level (its node's holders not counted).
 ///
 /// \param init A sparse list.
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param before At each level, the run to link it after; updated to it where it is linked.
 /// \param first The first element.
 /// \param last The last element.
@@ -199,7 +199,7 @@ static void linkRun(
 /// Split the run that holds \p k and starts before it, if any, so that a run starts at \p k.
 ///
 /// \param init A sparse list.
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param k An element above 0.
 static void splitAt(Init *init, BumpAlloc *alloc, uint64_t k) {
   InitRun *before[INIT_RUN_LEVELS];
@@ -277,7 +277,7 @@ Init *Init_stretch(const Init *init, uint64_t i, uint64_t *last) {
 /// Turn a dense list into a sparse one, each slot set a run of one element.
 ///
 /// \param init A dense list.
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 static void makeSparse(Init *init, BumpAlloc *alloc) {
   Init **slots = init->u.list.slots;
   uint64_t count = init->u.list.count;
@@ -294,7 +294,7 @@ static void makeSparse(Init *init, BumpAlloc *alloc) {
 /// Turn a sparse list back into a dense one, each run its slots.
 ///
 /// \param init A sparse list without a long run.
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 static void makeDense(Init *init, BumpAlloc *alloc) {
   InitRun *x = init->u.list.head->next[0];
   init->sparse = false;

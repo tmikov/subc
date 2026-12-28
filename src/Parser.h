@@ -12,24 +12,33 @@
 /// Every token passes through one consumption function. A `#pragma pack` token
 /// (CTOK_PRAGMA_PACK) is applied to sema's PragmaPack where Clang applies it: between external
 /// declarations, among declaration specifiers (so at the start of a parameter declaration and
-/// of a type name too), between the members of a structure or union, and while a function body
-/// is skipped. Anywhere else it is a token the
-/// grammar does not expect, with Clang's error (`expected expression`, `expected identifier or
-/// '('` ...), and skipping a malformed construct consumes it without applying it, as Clang does.
+/// of a type name too), between the members of a structure or union, and where a statement may
+/// start (a statement is still wanted after it). Anywhere else it is a token the grammar does not
+/// expect, with Clang's error (`expected expression`, `expected identifier or '('` ...), and
+/// skipping a malformed construct consumes it without applying it, as Clang does.
 ///
 /// Recursion is bounded. The parser recurses only into brackets: a parenthesized declarator or
 /// expression, the parameters of a function declarator, the bound of an array, a type name in
-/// parentheses, the body of a structure or union. Each kind of bracket may be nested
-/// PARSER_MAX_BRACKET_DEPTH deep, as in Clang (the depths are the token stream's, see
+/// parentheses, the body of a structure or union, a compound statement. Each kind of bracket may be
+/// nested PARSER_MAX_BRACKET_DEPTH deep, as in Clang (the depths are the token stream's, see
 /// TokenStream_depth()); the next opener is the fatal error `bracket nesting level exceeded maximum
 /// of 256`, after which the parser reads nothing more and every token is the end of the file.
 /// Parameter lists have Clang's own limit too (PARSER_MAX_PROTOTYPE_DEPTH). Chains without brackets
-/// (`!!!...x`, `a ? b : c ?
-/// ...`, `1 + 1 + ...`, `****p`) are parsed iteratively, on stacks of the parser's own.
+/// (`!!!...x`, `a ? b : c ? ...`, `1 + 1 + ...`, `****p`, `if (a) while (b) ...`, `else if` after
+/// `else if`) are parsed iteratively, on stacks of the parser's own.
+///
+/// The body of a function is there while an observer is told of it (Parser_setBodyObserver()); then
+/// it is given back.
+///
+/// The memory of an expression or a statement ends with the external declaration it is in, but for
+/// what a type, a declaration or an attribute keeps: the parser has sema make expressions in an
+/// arena of its own, which it resets after each external declaration, and in the compilation's
+/// arena those that are kept (see Sema_setArena()).
 ///
 /// The error limit (SourceMgr_setErrorLimit()) only silences the diagnostics, as in Clang: the
 /// parser goes on to the end.
 
+#include "BumpAlloc.h"
 #include "FixedSizePool.h"
 #include "GrowableBuffer.h"
 #include "Sema.h"
@@ -53,6 +62,23 @@
 /// \param tok The token, valid only during the call.
 typedef void (*ParserTokenObserver)(void *context, const CToken *tok);
 
+/// A function the parser calls with each function whose body it parsed, valid or not.
+///
+/// \param context The context given to Parser_setBodyObserver().
+/// \param fn The declaration of the definition; its body (Decl::u.function.body) is valid only
+///   during the call.
+typedef void (*ParserBodyObserver)(void *context, const Decl *fn);
+
+/// What `break`, `continue` and `case` mean where the parser is, in a function body.
+typedef struct ParserStmtContext {
+  /// The innermost loop or `switch`: what `break` leaves; NULL for none.
+  struct Stmt *breakTarget;
+  /// The innermost loop: what `continue` continues; NULL for none.
+  struct Stmt *continueTarget;
+  /// The innermost `switch`: what `case` and `default` select in; NULL for none.
+  struct Stmt *switchTarget;
+} ParserStmtContext;
+
 /// The state of the parser of one translation unit. All fields are private.
 typedef struct Parser {
   /// The tokens.
@@ -61,7 +87,8 @@ typedef struct Parser {
   Sema *sema_;
   /// Sema's source manager.
   SourceMgr *sm_;
-  /// The end of the last token consumed: where Clang puts the caret of a missing `;`.
+  /// The end of the last token consumed, for joined string literals that of the last one: where
+  /// Clang puts the caret of a missing `;`.
   SMLoc prevEnd_;
   /// Whether a fatal error cut the parse off: every token is then \c eof_.
   bool cutOff_;
@@ -72,11 +99,15 @@ typedef struct Parser {
   unsigned skipping_;
   /// The end of the file, given after a cut-off.
   CToken eof_;
-  /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
-  bool synthesized_;
-  /// The token synthesized before the current token of the stream: a `;`, or a keyword typo
-  /// correction put in place of an identifier.
-  CToken synthSemi_;
+  /// The number of tokens synthesized before the current token of the stream, at most 2: with any,
+  /// \c synth_ is the current token (see Parser_synthesizeSemi(), Parser_synthesizeWord()).
+  unsigned synthCount_;
+  /// The first synthesized token: a `;`, a word that a correction put in place of an identifier or
+  /// before it, or an operator put back.
+  CToken synth_;
+  /// The second one: the corrected identifier after the keyword of its tag, or the corrected word
+  /// after an operator put back.
+  CToken synthNext_;
   /// The first token inside the parentheses of the parenthesized expression being parsed: an
   /// identifier there may have been meant as the start of a type name, for typo correction.
   SMLoc parenStart_;
@@ -91,6 +122,12 @@ typedef struct Parser {
   ParserTokenObserver observer_;
   /// The context of \c observer_.
   void *observerContext_;
+  /// Called with each function defined, after its body, or NULL.
+  ParserBodyObserver bodyObserver_;
+  /// The context of \c bodyObserver_.
+  void *bodyObserverContext_;
+  /// Where the statement being parsed is.
+  ParserStmtContext stmtContext_;
   /// The preprocessor's observer of included files before Parser_init(), told of each event
   /// after the parser and set again by Parser_done(); its functions are NULL for none.
   PPIncludeObserver outerIncludeObserver_;
@@ -100,9 +137,10 @@ typedef struct Parser {
   /// DeclChunk[]: the pointer derivations of the levels of declarators being parsed, each level's
   /// waiting for the end of its direct declarator.
   GrowableBuffer pointers_;
-  /// Decl *[]: the parameters of the function declarators being parsed; Ident *[] for the
-  /// identifiers of an identifier list being parsed.
+  /// Decl *[]: the parameters of the function declarators being parsed.
   GrowableBuffer params_;
+  /// IdentListName[]: the names of the identifier list being parsed; one has no other in it.
+  GrowableBuffer identNames_;
   /// The operands of the binary operators being parsed (ParseExpr.c).
   GrowableBuffer operands_;
   /// The operators being parsed, waiting for their right operands (ParseExpr.c).
@@ -114,6 +152,9 @@ typedef struct Parser {
   /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
   /// innermost last (ParseExpr.c).
   GrowableBuffer skipBrackets_;
+  /// An identifier after attributes in a block that is declared, and no type: as in Clang, it is
+  /// neither an unknown type nor a declarator's name. NULL if there is none.
+  SMLoc notName_;
   /// Expr *[]: the arguments of the calls and the expressions in the parentheses after a cast
   /// being parsed, the innermost last (ParsePostfix.c).
   GrowableBuffer callArgs_;
@@ -128,10 +169,20 @@ typedef struct Parser {
   GrowableBuffer initItems_;
   /// InitDesig[]: the designators of the item being parsed (ParseInit.c).
   GrowableBuffer initDesigs_;
+  /// PendingStmt[]: the statements that wait for a statement in them, innermost last
+  /// (ParseStmt.c).
+  GrowableBuffer pendingStmts_;
+  /// Stmt *[]: the statements of the blocks being parsed, the innermost block's last
+  /// (ParseStmt.c).
+  GrowableBuffer stmtItems_;
+  /// Decl *[]: what the declaration of a block being parsed declares so far (ParseDeclaration.c).
+  GrowableBuffer groupDecls_;
   /// The state of constructs being parsed that recurse through brackets, kept off the stack:
   /// parenthesized type names (ParseExpr.c), structure, union and enumeration specifiers and
   /// member declarations (ParseTag.c); each element of Parser_frameSize() bytes.
   FixedSizePool frames_;
+  /// The arena of the external declaration being parsed (Sema::cur), reset after each one.
+  BumpAlloc declArena_;
 } Parser;
 
 /// Start a parser on \p ts, reporting to \p sema. The stream converts a numeric constant only
@@ -151,8 +202,8 @@ typedef struct Parser {
 void Parser_init(Parser *p, TokenStream *ts, Sema *sema);
 
 /// Free the parser's memory and set again the preprocessor's observer of included files that
-/// Parser_init() found. The declarations and expressions it made stay valid as long as sema's
-/// arena.
+/// Parser_init() found. The declarations it made, and the expressions they keep, stay valid as long
+/// as the compilation's arena (Sema::alloc).
 ///
 /// \param p The parser (must not be NULL).
 void Parser_done(Parser *p);
@@ -164,13 +215,23 @@ void Parser_done(Parser *p);
 /// \param context Passed to \p observer.
 void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context);
 
+/// Call \p observer with each function defined, after its body; the body (Decl::u.function.body) is
+/// valid until it returns.
+///
+/// \param p The parser (must not be NULL).
+/// \param observer The function, or NULL for none.
+/// \param context Passed to \p observer.
+void Parser_setBodyObserver(Parser *p, ParserBodyObserver observer, void *context);
+
 /// Parse the translation unit to its end (C11 6.9): each external declaration is declared
-/// through sema; the body of a function definition is skipped.
+/// through sema, and the bodies of function definitions are parsed. The statements of each one, and
+/// the expressions that no type, declaration or attribute keeps, are given back after it.
 ///
 /// \param p The parser (must not be NULL).
 void Parser_parseTranslationUnit(Parser *p);
 
-/// Parse an expression (C11 6.5.17), as the parser does where the grammar has one.
+/// Parse an expression (C11 6.5.17), as the parser does where the grammar has one. It is in the
+/// arena sema makes expressions in (Sema::cur).
 ///
 /// \param p The parser (must not be NULL).
 /// \return the expression, or NULL after an error, or if it uses an invalid declaration (which is

@@ -4,11 +4,13 @@
 /// \file Expr.h
 /// Expr - the typed expression trees of the compiler proper.
 ///
-/// Sema builds every expression the parser meets as a tree of Expr nodes, allocated in the
-/// compilation's arena. Every node has its kind, its type, its value category, its range in the
-/// source and the location of its operator, and its children. C's implicit conversions are
-/// nodes of their own (EXPR_IMPLICIT_CAST, with the CastKind of the conversion), so nothing that
-/// reads a tree has to redo the conversion rules: the type of a node is the type of its value.
+/// Sema builds every expression the parser meets as a tree of Expr nodes, allocated in one arena:
+/// the compilation's if a type, a declaration or an attribute keeps the expression, else one that
+/// is given back after the external declaration (see Sema_setArena()). Every node has its kind, its
+/// type, its value category, its range in the source and the location of its operator, and its
+/// children. C's implicit conversions are nodes of their own (EXPR_IMPLICIT_CAST, with the CastKind
+/// of the conversion), so nothing that reads a tree has to redo the conversion rules: the type of a
+/// node is the type of its value.
 ///
 /// A node is allocated with the room its kind needs and no more (see Expr_create()), so only the
 /// member of Expr::u that belongs to its kind may be touched.
@@ -402,7 +404,7 @@ typedef struct Expr {
     } intLiteral;
     /// EXPR_FLOAT_LITERAL.
     struct {
-      /// The value, of the literal's type, in the compilation's arena.
+      /// The value, of the literal's type, in the node's arena.
       const ConstValue *value;
     } floatLiteral;
     /// EXPR_ENUM_CONST.
@@ -459,7 +461,13 @@ typedef struct Expr {
       /// of an atomic type the type it holds.
       QualType writtenType;
     } cast;
-    /// EXPR_SIZEOF and EXPR_ALIGNOF.
+    /// EXPR_SIZEOF and EXPR_ALIGNOF. No field says whether the operand is evaluated where the
+    /// operator is; its type does (C11 6.5.3.4p2, 6.7.6.2p5). EXPR_ALIGNOF evaluates none.
+    /// EXPR_SIZEOF evaluates one for which QualType_isVariableArray(\c argType) holds: \c argExpr
+    /// whole, or what the type name evaluates (see ArrayType_sizeExpr() and Type_typeofOperand()).
+    /// It does not evaluate any other expression, not even one of another variably modified type;
+    /// of any other type name it is unspecified whether a bound is evaluated (`int (*)[i++]`: not
+    /// by Clang).
     struct {
       /// The keyword as written: KW_sizeof, KW__Alignof, KW___alignof or KW___alignof__.
       Keyword spelling;
@@ -481,7 +489,7 @@ typedef struct Expr {
     } declRef;
     /// EXPR_STRING_LITERAL.
     struct {
-      /// The contents, in the compilation's arena, without the terminating NUL: for
+      /// The contents, in the node's arena, without the terminating NUL: for
       /// LITERAL_ENCODING_ORDINARY and LITERAL_ENCODING_UTF8 \c length bytes, for the others
       /// \c length code units, each a uint32_t (see CToken::u.string).
       const char *data;
@@ -512,7 +520,7 @@ typedef struct Expr {
     struct {
       /// The called expression, converted to a pointer to a function.
       struct Expr *callee;
-      /// The arguments, each converted as the call requires, in the compilation's arena; NULL
+      /// The arguments, each converted as the call requires, in the node's arena; NULL
       /// if there are none.
       struct Expr **args;
       /// The number of arguments.
@@ -562,7 +570,7 @@ typedef struct Expr {
       /// The type matched against the associations: the controlling expression's, after its
       /// lvalue conversion, or the type name.
       QualType controlType;
-      /// The associations, in order, in the compilation's arena.
+      /// The associations, in order, in the node's arena.
       GenericAssoc *assocs;
       /// The number of associations.
       unsigned assocCount;
@@ -584,7 +592,7 @@ typedef struct Expr {
     struct {
       /// The structure or union type, as written.
       QualType type;
-      /// The components of the member designator, in order, in the compilation's arena.
+      /// The components of the member designator, in order, in the node's arena.
       OffsetOfComponent *comps;
       /// The number of components.
       unsigned count;
@@ -631,7 +639,7 @@ typedef struct Expr {
     } predefined;
     /// EXPR_RECOVERY.
     struct {
-      /// The operands as parsed, in the compilation's arena; NULL if there are none.
+      /// The operands as parsed, in the node's arena; NULL if there are none.
       struct Expr **subs;
       /// The number of operands.
       size_t count;
@@ -728,7 +736,7 @@ void Expr_printArrayBound(const void *sizeExpr, void *tt, StringBuffer *out);
 /// kind, type, category (VALUE_RVALUE), range and location set. The member of Expr::u is left
 /// for the caller to set.
 ///
-/// \param alloc The compilation's arena (must not be NULL).
+/// \param alloc The arena, that of its operands or one given back before it (must not be NULL).
 /// \param kind The kind.
 /// \param type The type.
 /// \param range The range.
@@ -750,6 +758,12 @@ const char *CastKind_name(CastKind kind);
 /// \param e An expression (must not be NULL).
 /// \return the first node under \p e, \p e included, that is not EXPR_PAREN.
 const Expr *Expr_ignoreParens(const Expr *e);
+
+/// \param e An expression (must not be NULL).
+/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
+///   nor `__extension__`, a `_Generic` or a `__builtin_choose_expr`, which are what they select
+///   (Clang's IgnoreParens()).
+const Expr *Expr_ignoreParensAndSelections(const Expr *e);
 
 /// Look through the parentheses and the implicit conversions around \p e.
 ///

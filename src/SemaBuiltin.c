@@ -6,6 +6,7 @@
 /// `__builtin_va_arg`, the GNU statement expression at file scope, and the type of `__typeof__`
 /// of an expression, with Clang 18's diagnostics.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 #include "StringBuffer.h"
@@ -503,8 +504,11 @@ Expr *Sema_actOnGeneric(
       return NULL;
     matched = converted->type;
     unchecked = Expr_isUnchecked(converted);
+    // At the start of what an implicit conversion converts (Clang's getExprLoc() of one).
+    bool isCast = converted->kind == EXPR_IMPLICIT_CAST;
     if (!unchecked)
-      Sema_warnUnevaluatedSideEffects(s, control);
+      Sema_warnUnevaluatedSideEffects(
+          s, control, isCast ? control->range.start : Sema_exprLoc(control));
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;
@@ -513,12 +517,30 @@ Expr *Sema_actOnGeneric(
     unchecked = unchecked || (assocs[i].type.type && QualType_hasError(assocs[i].type));
   // What a type that is not known selects is not known: no association is looked for.
   unsigned selected = unchecked ? 0 : count;
-  unsigned dflt = count;
-  for (unsigned i = 0; i < count && selected == count; ++i) {
-    if (!assocs[i].type.type)
+  unsigned dflt = count, matching = 0;
+  for (unsigned i = 0; i < count && !unchecked; ++i) {
+    if (!assocs[i].type.type) {
       dflt = i;
-    else if (QualType_compatible(assocs[i].type, matched))
-      selected = i;
+    } else if (QualType_compatible(assocs[i].type, matched)) {
+      if (!matching++)
+        selected = i;
+    }
+  }
+  // Types that are not compatible with each other may both be with the array types of unknown or
+  // variable length and the functions without a prototype.
+  if (matching > 1) {
+    Sema_error(
+        s,
+        controlLoc,
+        "controlling expression type %T compatible with %u generic association types",
+        matched,
+        matching);
+    for (unsigned i = selected; i < count; ++i) {
+      if (assocs[i].type.type && QualType_compatible(assocs[i].type, matched))
+        Sema_note(
+            s, assocs[i].typeRange.start, "compatible type %T specified here", assocs[i].type);
+    }
+    return NULL;
   }
   if (selected == count)
     selected = dflt;
@@ -533,11 +555,11 @@ Expr *Sema_actOnGeneric(
   const Expr *result = assocs[selected].expr;
   SMRange range = {kwLoc, end};
   QualType type = unchecked ? TypeTable_unknown(s->types) : result->type;
-  Expr *e = Expr_create(s->alloc, EXPR_GENERIC, type, range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_GENERIC, type, range, kwLoc);
   e->category = unchecked ? VALUE_RVALUE : result->category;
   e->u.generic.control = control;
   e->u.generic.controlType = matched;
-  e->u.generic.assocs = BumpAlloc_alloc(s->alloc, count * sizeof(GenericAssoc));
+  e->u.generic.assocs = BumpAlloc_alloc(s->cur, count * sizeof(GenericAssoc));
   memcpy(e->u.generic.assocs, assocs, count * sizeof(GenericAssoc));
   e->u.generic.assocCount = count;
   e->u.generic.selected = selected;
@@ -565,7 +587,7 @@ Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rh
     category = chosen->category;
   }
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, type, range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CHOOSE, type, range, kwLoc);
   e->category = category;
   e->u.choose.cond = cond;
   e->u.choose.lhs = lhs;
@@ -576,7 +598,7 @@ Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rh
 
 Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SMLoc end) {
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_TYPES_COMPATIBLE, Sema_builtinType(s, TY_INT), range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_TYPES_COMPATIBLE, Sema_builtinType(s, TY_INT), range, kwLoc);
   e->u.typesCompatible.a = a;
   e->u.typesCompatible.b = b;
   e->u.typesCompatible.value = QualType_compatibleUnqualified(a, b);
@@ -586,10 +608,11 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// Check the type of a `va_arg` as Clang's BuildVAArgExpr() does (see Sema_actOnVaArg()).
 ///
 /// \param s The state.
+/// \param list The list, converted.
 /// \param type The type name.
 /// \param loc Where its type specifier is.
 /// \return false if the type is incomplete, after the error.
-static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
+static bool checkVaArgType(Sema *s, const Expr *list, QualType type, SMLoc loc) {
   if (QualType_kind(type) != TY_FUNCTION && !QualType_isComplete(type)) {
     Sema_errorIncomplete(
         s, loc, type, "second argument to 'va_arg' is of incomplete type %T", type);
@@ -608,7 +631,7 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
         s, loc, WARN_NON_POD_VARARGS, "second argument to 'va_arg' is of non-POD type %T", type);
     return true;
   }
-  if (!Sema_isEvaluatedContext(s))
+  if (!Sema_mayRun(s))
     return true;
   QualType promoted = type;
   if (QualType_kind(type) == TY_FLOAT) {
@@ -621,8 +644,9 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
       promoted = type;
   }
   if (!QualType_isSame(promoted, type)) {
-    Sema_warning(
+    Sema_warnWhenRun(
         s,
+        list,
         loc,
         WARN_VARARGS,
         "second argument to 'va_arg' is of promotable type %T; this va_arg has undefined behavior "
@@ -669,11 +693,11 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typ
   list = checkVaList(s, kwLoc, list);
   if (!list)
     return NULL;
-  if (!checkVaArgType(s, type, typeLoc))
+  if (!checkVaArgType(s, list, type, typeLoc))
     return NULL;
   SMRange range = {kwLoc, end};
   // A value, which has no atomic type.
-  Expr *e = Expr_create(s->alloc, EXPR_VA_ARG, QualType_valueType(type), range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_VA_ARG, QualType_valueType(type), range, kwLoc);
   if (QualType_kind(type) == TY_FUNCTION)
     e->category = VALUE_FUNCTION;
   e->u.vaArg.list = list;
@@ -692,19 +716,7 @@ static void appendRecordName(QualType t, StringBuffer *out) {
     StringBuffer_append(out, tag->data);
     return;
   }
-  // The type's spelling, `struct (unnamed struct at t.c:1:8)`, without the second keyword.
-  StringBuffer type;
-  StringBuffer_init(&type);
-  QualType_print(QualType_unqualified(t), &type);
-  const char *unnamed = strstr(type.data, "(unnamed ");
-  const char *at = unnamed ? strstr(unnamed, " at ") : NULL;
-  if (at) {
-    StringBuffer_appendSubstring(out, type.data, 0, (size_t)(unnamed - type.data) + 9);
-    StringBuffer_append(out, at + 1);
-  } else {
-    StringBuffer_append(out, type.data);
-  }
-  StringBuffer_done(&type);
+  QualType_printCanonical(QualType_unqualified(t), out);
 }
 
 Expr *Sema_actOnOffsetOf(
@@ -805,10 +817,10 @@ Expr *Sema_actOnOffsetOf(
   {
     SMRange range = {kwLoc, end};
     QualType size = Sema_targetIntType(s, TypeTable_target(s->types)->sizeType);
-    result = Expr_create(s->alloc, EXPR_OFFSETOF, size, range, kwLoc);
+    result = Expr_create(s->cur, EXPR_OFFSETOF, size, range, kwLoc);
     result->u.offsetOf.type = type;
     result->u.offsetOf.count = (unsigned)(comps.used / sizeof(OffsetOfComponent));
-    result->u.offsetOf.comps = BumpAlloc_alloc(s->alloc, comps.used ? comps.used : 1);
+    result->u.offsetOf.comps = BumpAlloc_alloc(s->cur, comps.used ? comps.used : 1);
     memcpy(result->u.offsetOf.comps, comps.data, comps.used);
     Sema_finishExpr(result);
   }
@@ -820,7 +832,11 @@ done:
 void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc) {
   SourceMgr_reportWarning(
       s->sm, lbraceLoc, WARN_GNU_STATEMENT_EXPRESSION, "use of GNU statement expression extension");
-  SourceMgr_reportError(s->sm, lparenLoc, "statement expression not allowed at file scope");
+  SourceMgr_reportError(
+      s->sm,
+      lparenLoc,
+      s->function ? "statement expressions are not supported yet"
+                  : "statement expression not allowed at file scope");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -852,5 +868,6 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   char *copy = BumpAlloc_alloc(s->alloc, text.length + 1);
   memcpy(copy, text.data, text.length + 1);
   StringBuffer_done(&text);
-  return TypeTable_typeofExpr(s->types, e->type, copy);
+  return TypeTable_typeofExpr(
+      s->types, e->type, copy, QualType_isVariablyModified(e->type) ? e : NULL);
 }

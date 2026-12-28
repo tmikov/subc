@@ -1,9 +1,10 @@
 /// \file TypeCompat.c
-/// Compatible types and composite types (C11 6.2.7), and what the assignment conversion makes of
-/// a block pointer.
+/// Compatible types and composite types (C11 6.2.7), what an argument is converted to, and what the
+/// assignment conversion makes of a block pointer.
 
 #include "Type.h"
 
+#include "GrowableBuffer.h"
 #include "TypeInternal.h"
 #include "xmalloc.h"
 
@@ -23,6 +24,14 @@ static QualType canonicalBase(QualType t) {
     c.type = c.type->u.aligned.underlying;
   return c;
 }
+
+/// QualType_compatible(), or QualType_compatibleButQualifiers().
+///
+/// \param a A type.
+/// \param b A type.
+/// \param loose Whether qualifiers are ignored, but those of the elements of arrays.
+/// \return whether they are compatible.
+static bool compatible(QualType a, QualType b, bool loose);
 
 /// \param t A canonical type, unqualified.
 /// \return the compatible integer type of \p t if it is a complete enumeration, else NULL.
@@ -84,17 +93,19 @@ static bool transparentMember(QualType u, QualType t, QualType *member) {
 
 /// \param a The type of a parameter.
 /// \param b The type of the parameter of another function type at the same place.
+/// \param loose See compatible().
 /// \return whether they are compatible as parameters: compatible types, or a transparent union
 ///   and the type of one of its members (see transparentMember()).
-static bool compatibleParams(QualType a, QualType b) {
-  return QualType_compatible(a, b) || transparentMember(a, b, NULL) ||
-      transparentMember(b, a, NULL);
+static bool compatibleParams(QualType a, QualType b, bool loose) {
+  return compatible(a, b, loose) || transparentMember(a, b, NULL) || transparentMember(b, a, NULL);
 }
 
 /// \param a A canonical array type.
 /// \param b A canonical array type.
 /// \return whether the bounds let them be compatible (C11 6.7.6.2p6): not two constant bounds that
-///   differ. Of bounds with an error only two let them, as in Clang, whatever their expressions.
+///   differ. Also not where the elements are of variable length, as in `int[2][n]` and
+///   `int[3][n]`, of which Clang says nothing: they break the same rule. Of bounds with an error
+///   only two let them, as in Clang, whatever their expressions.
 static bool compatibleBounds(const Type *a, const Type *b) {
   if ((a->u.array.bound == ARRAY_BOUND_ERROR) != (b->u.array.bound == ARRAY_BOUND_ERROR))
     return false;
@@ -104,9 +115,13 @@ static bool compatibleBounds(const Type *a, const Type *b) {
 
 /// \param a A canonical array type.
 /// \param b A canonical array type.
+/// \param loose See compatible().
 /// \return whether they are compatible.
-static bool compatibleArrays(const Type *a, const Type *b) {
-  return QualType_compatible(a->u.array.elem, b->u.array.elem) && compatibleBounds(a, b);
+static bool compatibleArrays(const Type *a, const Type *b, bool loose) {
+  QualType x = a->u.array.elem;
+  QualType y = b->u.array.elem;
+  return (!loose || canonicalBase(x).quals == canonicalBase(y).quals) && compatible(x, y, loose) &&
+      compatibleBounds(a, b);
 }
 
 /// \param proto A canonical function type with a prototype.
@@ -124,9 +139,10 @@ static bool prototypeMatchesNone(const Type *proto) {
 
 /// \param a A canonical function type.
 /// \param b A canonical function type.
+/// \param loose See compatible().
 /// \return whether they are compatible.
-static bool compatibleFunctions(const Type *a, const Type *b) {
-  if (!QualType_compatible(a->u.function.ret, b->u.function.ret))
+static bool compatibleFunctions(const Type *a, const Type *b, bool loose) {
+  if (!compatible(a->u.function.ret, b->u.function.ret, loose))
     return false;
   if (!a->u.function.prototyped || !b->u.function.prototyped) {
     if (a->u.function.prototyped)
@@ -139,16 +155,16 @@ static bool compatibleFunctions(const Type *a, const Type *b) {
       a->u.function.variadic != b->u.function.variadic)
     return false;
   for (size_t i = 0; i < a->u.function.count; ++i) {
-    if (!compatibleParams(a->u.function.params[i], b->u.function.params[i]))
+    if (!compatibleParams(a->u.function.params[i], b->u.function.params[i], loose))
       return false;
   }
   return true;
 }
 
-bool QualType_compatible(QualType a, QualType b) {
+static bool compatible(QualType a, QualType b, bool loose) {
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);
-  if (ca.quals != cb.quals)
+  if (!loose && ca.quals != cb.quals)
     return false;
   if (ca.type == cb.type)
     return true;
@@ -159,17 +175,25 @@ bool QualType_compatible(QualType a, QualType b) {
   switch (ca.type->kind) {
   case TY_POINTER:
   case TY_BLOCK_POINTER:
-    return QualType_compatible(ca.type->u.pointer.pointee, cb.type->u.pointer.pointee);
+    return compatible(ca.type->u.pointer.pointee, cb.type->u.pointer.pointee, loose);
   case TY_ARRAY:
-    return compatibleArrays(ca.type, cb.type);
+    return compatibleArrays(ca.type, cb.type, loose);
   case TY_FUNCTION:
-    return compatibleFunctions(ca.type, cb.type);
+    return compatibleFunctions(ca.type, cb.type, loose);
   case TY_ATOMIC:
-    return QualType_compatible(ca.type->u.atomic.value, cb.type->u.atomic.value);
+    return compatible(ca.type->u.atomic.value, cb.type->u.atomic.value, loose);
   default:
     // The built-in and complex types are unique, records and enumerations unique by identity.
     return false;
   }
+}
+
+bool QualType_compatible(QualType a, QualType b) {
+  return compatible(a, b, false);
+}
+
+bool QualType_compatibleButQualifiers(QualType a, QualType b) {
+  return compatible(a, b, true);
 }
 
 bool QualType_compatibleUnqualified(QualType a, QualType b) {
@@ -459,9 +483,10 @@ static Composite composite(TypeTable *tt, QualType a, QualType b);
 
 /// \param bound The bound of an array.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
-///   a constant bound most, then a variable one or `[*]` alike (Clang 18 makes both a variable
-///   array type and keeps the preferred side of two), then an unknown one. A bound with an error
-///   only ever meets another one: the preferred side.
+///   a constant bound most, also over an array of variable length, where Clang does not follow C11
+///   (see TypeTable_composite()); then a variable one or `[*]` alike (Clang 18 makes both a
+///   variable array type and keeps the preferred side of two), then an unknown one. A bound with
+///   an error only ever meets another one: the preferred side.
 static unsigned boundRank(ArrayBound bound) {
   switch (bound) {
   case ARRAY_BOUND_CONSTANT:
@@ -631,6 +656,56 @@ static Composite composite(TypeTable *tt, QualType a, QualType b) {
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_compatible(a, b) && "the types are not compatible");
   return composite(tt, a, b).type;
+}
+
+/// TypeTable_passedParam() of a type that is variably modified and was not asked for before.
+///
+/// \param tt The table.
+/// \param t The type.
+/// \return the type to which an argument is converted.
+static QualType makePassedParam(TypeTable *tt, QualType t) {
+  // The types with an array of variable length in them, outermost first, then what is under them,
+  // which stays.
+  GrowableBuffer layers;
+  GrowableBuffer_init(&layers, 8 * sizeof(QualType));
+  while (QualType_isVariablyModified(t)) {
+    QualType under;
+    TypeKind k = QualType_kind(t);
+    if (k == TY_POINTER)
+      under = PointerType_pointeeAsWritten(t);
+    else if (k == TY_ARRAY)
+      under = ArrayType_elementAsWritten(t);
+    else if (k == TY_ATOMIC)
+      under = AtomicType_valueAsWritten(t);
+    else
+      break;
+    GrowableBuffer_append(&layers, &t, sizeof(t));
+    t = under;
+  }
+  const QualType *l = (const QualType *)layers.data;
+  for (size_t i = layers.used / sizeof(QualType); i-- > 0;) {
+    TypeKind k = QualType_kind(l[i]);
+    if (k == TY_ARRAY) {
+      ArrayBound bound = ArrayType_bound(l[i]);
+      if (bound == ARRAY_BOUND_VARIABLE)
+        bound = ARRAY_BOUND_STAR;
+      t = TypeTable_array(tt, t, bound, ArrayType_size(l[i]), NULL);
+    } else {
+      t = k == TY_POINTER ? TypeTable_pointer(tt, t) : TypeTable_atomic(tt, t);
+      t = QualType_withQuals(t, QualType_quals(l[i]));
+    }
+  }
+  GrowableBuffer_done(&layers);
+  return t;
+}
+
+QualType TypeTable_passedParam(TypeTable *tt, QualType t) {
+  if (!QualType_isVariablyModified(t))
+    return t;
+  // Asked for each argument of each call.
+  if (!t.type->passed.type)
+    ((Type *)t.type)->passed = makePassedParam(tt, (QualType){t.type, 0});
+  return QualType_withQuals(t.type->passed, t.quals);
 }
 
 /// \param t A type.

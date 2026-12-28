@@ -96,7 +96,7 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
   if (depth > 1) {
     // Clang's ExpandAnonymousFieldDesignator(): the anonymous members on the path.
     unsigned count = item->desigCount + (unsigned)depth - 1;
-    InitDesig *desigs = BumpAlloc_alloc(c->s->alloc, count * sizeof(InitDesig));
+    InitDesig *desigs = BumpAlloc_alloc(c->s->cur, count * sizeof(InitDesig));
     memcpy(desigs, item->desigs, desigIdx * sizeof(InitDesig));
     for (size_t i = 0; i + 1 < depth; ++i) {
       InitDesig *a = &desigs[desigIdx + i];
@@ -354,7 +354,7 @@ static COMPILER_NEVER_INLINE bool checkRange(
     uint64_t first,
     uint64_t last,
     bool finishSubobject) {
-  BumpAlloc *alloc = c->s->alloc;
+  BumpAlloc *alloc = c->s->cur;
   DiagRecorder *recorder = &c->s->recorder;
   size_t oldIndex = *index;
   size_t count = il->count;
@@ -389,7 +389,7 @@ static COMPILER_NEVER_INLINE bool checkRange(
       size_t converted = UintptrVoidTable_size(&c->range->leaves);
       unsigned char errorMarks = c->errorMarks;
       c->errorMarks = 0;
-      DiagRecorder_begin(recorder);
+      DiagRecorder_begin(recorder, alloc);
       il->count = hide ? oldIndex + 1 : count;
       error = checkRangeElement(
           c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i, false);
@@ -500,7 +500,7 @@ static bool checkArrayDesignator(
     ++*index;
     return true;
   }
-  QualType elemType = ArrayType_element(*curType);
+  QualType elemType = ArrayType_elementAsWritten(*curType);
   InitEntity elemEnt = {INIT_ENTITY_ELEMENT, ent, NULL};
   bool error;
   if (first == last) {

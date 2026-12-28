@@ -3,7 +3,6 @@
 /// SubobjectDesignator, their pointer arithmetic, differences, comparisons and truth, the checks
 /// that an address may be a constant, and the texts of their problems in Clang's notes.
 
-#include "Attr.h"
 #include "ConstValueInternal.h"
 #include "Decl.h"
 #include "Expr.h"
@@ -91,7 +90,7 @@ writeEntry(ConstPathEntry *e, const ConstPathEntry *parent, QualType record, uin
   return e;
 }
 
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the entries of the path.
 /// \param parent The entry before the new one, or NULL.
 /// \param record The structure or union of a member; a NULL type for an array element.
 /// \param index The index of the member or of the element.
@@ -103,7 +102,7 @@ pushEntry(BumpAlloc *alloc, const ConstPathEntry *parent, QualType record, uint6
 
 /// The entry that replaces the last one of a path.
 ///
-/// \param alloc The compilation's arena, where a new entry is made if \p scratch is NULL.
+/// \param alloc The arena a new entry is made in if \p scratch is NULL.
 /// \param scratch An entry its caller owns to write instead, or NULL (see ConstAddress_step()).
 /// \param parent The entry before the new one, or NULL.
 /// \param record The structure or union of a member; a NULL type for an array element.
@@ -237,7 +236,7 @@ ConstProblem ConstAddress_member(
 ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType array, ConstDetail *d) {
   ConstValue_detailInit(d);
   QualType elem = ArrayType_element(array);
-  if (ArrayType_bound(array) == ARRAY_BOUND_CONSTANT) {
+  if (ArrayType_bound(array) == ARRAY_BOUND_CONSTANT && !QualType_isVariableArray(array)) {
     if (checkSubobject(a, CONST_SUBOBJECT_ARRAY_ELEMENT, d)) {
       a->path = pushEntry(alloc, a->path, (QualType){NULL, 0}, 0);
       a->mostDerivedType = elem;
@@ -263,7 +262,7 @@ ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType arra
 /// Clang's adjustIndex(): move the index of the array element the path of \p a ends in by
 /// \p count, checking the bounds.
 ///
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the entries of the path.
 /// \param scratch The entry to write the new last entry of the path to, or NULL to make one in
 ///   \p alloc (see ConstAddress_step()).
 /// \param a The address, its path known.
@@ -306,7 +305,7 @@ static void adjustIndex(
 
 /// ConstAddress_adjust() and ConstAddress_step().
 ///
-/// \param alloc The compilation's arena, or NULL with \p scratch.
+/// \param alloc The arena of a new entry, or NULL with \p scratch.
 /// \param scratch The entry to write a new last entry of the path to, or NULL.
 /// \param a The address, changed.
 /// \param count The number of elements, negative to move back.
@@ -467,32 +466,13 @@ bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b) {
   return false;
 }
 
-bool ConstAddress_isWeakDecl(const Decl *decl) {
-  if (decl->kind != DECL_VAR && decl->kind != DECL_FUNCTION)
-    return false;
-  const Decl *latest = Decl_defs(decl)->latest;
-  const DeclExtra *x = Decl_extra(latest ? latest : decl);
-  for (int pass = 0; pass < 2; ++pass) {
-    const Attr *const *attrs = pass ? x->inherited : x->attrs;
-    size_t count = pass ? x->inheritedCount : x->attrCount;
-    for (size_t i = 0; i < count; ++i) {
-      const AttrInfo *info = attrs[i]->info;
-      if (info &&
-          (!strcmp(info->name, "weak") || !strcmp(info->name, "weakref") ||
-           !strcmp(info->name, "weak_import")))
-        return true;
-    }
-  }
-  return false;
-}
-
 bool ConstAddress_isTrue(const ConstAddress *a, bool *result) {
   if (a->baseKind == CONST_BASE_NONE) {
     *result = a->offset != 0;
     return true;
   }
   *result = true;
-  return a->baseKind != CONST_BASE_DECL || !ConstAddress_isWeakDecl(a->base.decl);
+  return a->baseKind != CONST_BASE_DECL || !Decl_isWeak(a->base.decl->first);
 }
 
 bool ConstAddress_isGlobal(const ConstAddress *a) {
@@ -503,9 +483,7 @@ bool ConstAddress_isGlobal(const ConstAddress *a) {
   case CONST_BASE_STRING:
     return true;
   case CONST_BASE_DECL:
-    // Every object declared outside a function body has static storage duration.
-    return a->base.decl->kind == DECL_FUNCTION ||
-        (a->base.decl->kind == DECL_VAR && !(a->base.decl->storage & SC_THREAD_LOCAL));
+    return a->base.decl->kind == DECL_FUNCTION || a->base.decl->duration == STORAGE_STATIC;
   case CONST_BASE_COMPOUND_LITERAL:
     return a->base.literal->isStatic;
   }
@@ -602,8 +580,8 @@ static ConstProblem compareBases(
   bool bothBased = x->baseKind != CONST_BASE_NONE && y->baseKind != CONST_BASE_NONE;
   if ((isLiteral(x) || isLiteral(y)) && bothBased)
     return failComparison(tt, d, CONST_PROBLEM_COMPARE_LITERALS, a, b, false);
-  bool xWeak = x->baseKind == CONST_BASE_DECL && ConstAddress_isWeakDecl(x->base.decl);
-  bool yWeak = y->baseKind == CONST_BASE_DECL && ConstAddress_isWeakDecl(y->base.decl);
+  bool xWeak = x->baseKind == CONST_BASE_DECL && Decl_isWeak(x->base.decl->first);
+  bool yWeak = y->baseKind == CONST_BASE_DECL && Decl_isWeak(y->base.decl->first);
   if (xWeak || yWeak) {
     failComparison(tt, d, CONST_PROBLEM_COMPARE_WEAK, a, b, !xWeak);
     d->decl = xWeak ? x->base.decl : y->base.decl;

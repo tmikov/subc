@@ -13,8 +13,8 @@
 
 /// What the driver does with the source file.
 enum Mode {
-  /// Run the compiler proper (-c, the default): for now, the token stream to the end of the
-  /// file.
+  /// Run the compiler proper (-c, the default): for now it parses and checks the translation
+  /// unit, function bodies included, and produces no output.
   MODE_COMPILER,
   /// Run the compiler proper and produce no output (-fsyntax-only); for now the same as
   /// MODE_COMPILER.

@@ -58,6 +58,12 @@ extern int test_attr_main(void);
 extern int test_parse_expr_main(void);
 extern int test_parse_expr_warn_main(void);
 extern int test_parse_expr_forms_main(void);
+extern int test_body_expr_main(void);
+extern int test_sema_attr_main(void);
+extern int test_sema_knr_main(void);
+extern int test_parse_body_errors_main(void);
+extern int test_parse_stmt_main(void);
+extern int test_stmt_main(void);
 extern int test_parse_atomic_main(void);
 extern int test_sema_const_main(void);
 extern int test_type_arith_main(void);
@@ -67,7 +73,10 @@ extern int test_const_cases_main(void);
 extern int test_const_float_main(void);
 extern int test_const_complex_main(void);
 extern int test_const_address_main(void);
+extern int test_sema_arena_main(void);
 extern int test_sema_atomic_main(void);
+extern int test_sema_block_decl_main(void);
+extern int test_sema_switch_main(void);
 extern int test_sema_init_main(void);
 extern int test_sema_recovery_main(void);
 extern int test_decl_dump_main(void);
@@ -153,6 +162,12 @@ static Test tests[] = {
     {"parse_expr", test_parse_expr_main},
     {"parse_expr_warn", test_parse_expr_warn_main},
     {"parse_expr_forms", test_parse_expr_forms_main},
+    {"body_expr", test_body_expr_main},
+    {"sema_attr", test_sema_attr_main},
+    {"sema_knr", test_sema_knr_main},
+    {"parse_body_errors", test_parse_body_errors_main},
+    {"parse_stmt", test_parse_stmt_main},
+    {"stmt", test_stmt_main},
     {"parse_atomic", test_parse_atomic_main},
     {"sema_const", test_sema_const_main},
     {"type_arith", test_type_arith_main},
@@ -162,7 +177,10 @@ static Test tests[] = {
     {"const_float", test_const_float_main},
     {"const_complex", test_const_complex_main},
     {"const_address", test_const_address_main},
+    {"sema_arena", test_sema_arena_main},
     {"sema_atomic", test_sema_atomic_main},
+    {"sema_block_decl", test_sema_block_decl_main},
+    {"sema_switch", test_sema_switch_main},
     {"sema_init", test_sema_init_main},
     {"sema_recovery", test_sema_recovery_main},
     {"decl_dump", test_decl_dump_main},
