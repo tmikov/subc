@@ -451,6 +451,14 @@ static const PairRow kPairs[] = {
     {"switch (i) { case 7: K: case 5: M: case 1.0: i[1]; j; }",
      "{switch({case(K(case(M(;)))) e}) e}"},
     {"switch (i) { case 7: K: switch (i) ) j; }", "{switch({case(K(switch(e)))}) e}"},
+    // Without a constant and a `:` nothing is left of a `case`, nor of those right before it.
+    {"switch (i) { case 1: case ; j; }", "{switch({; e}) e}"},
+    {"switch (i) case 1: case ;", "{; e}"},
+    {"switch (i) { case 1: case 2: case ; j; }", "{switch({; e}) e}"},
+    {"switch (i) { case 1: { case 2: case ; j; } }", "{switch({case({; e})}) e}"},
+    {"switch (i) { case 1: while (i) case 2: case ; j; }", "{switch({case(;) ; e}) e}"},
+    {"switch (i) { case 1: L: case 2: case ; j; }", "{switch({case(L(;)) ; e}) e}"},
+    {"switch (i) case 1: { case ; }", "{switch(case({;})) e}"},
 };
 // clang-format on
 

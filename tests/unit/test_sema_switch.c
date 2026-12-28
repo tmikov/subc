@@ -5,13 +5,15 @@
 
 #include "BodyReader.h"
 
+#include "CompilerSupport.h"
 #include "ConstValue.h"
 #include "test_common.h"
 
 #include <time.h>
 
-/// The most seconds a body of 100,000 labels may take, in any build.
-#define MAX_SECONDS 1.0
+/// The most seconds a body of 100,000 labels may take, in any build, optimized or not; an address
+/// sanitizer makes it slower.
+#define MAX_SECONDS (COMPILER_ADDRESS_SANITIZER ? 10.0 : 1.0)
 
 /// Parse a source of any size and check its diagnostics and the time it takes.
 ///

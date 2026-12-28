@@ -185,29 +185,34 @@ void a063(void) { switch (u) { case 5: ; case 1: ; case 5: ; case 1: ; case -1: 
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:88: error: duplicate case value '4294967295'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:77: note: previous case defined here{{$}}
+void a064(void) { switch ((unsigned __int128)i) { case -1: ; case 1: ; case -1: ; case 1: ; } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:88: error: duplicate case value '1'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:67: note: previous case defined here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:77: error: duplicate case value '340282366920938463463374607431768211455'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:56: note: previous case defined here{{$}}
 // The `default`s from the last one back; one in the statement of another one is before it.
-void a064(void) { switch (i) { default: ; default: ; } }
+void a065(void) { switch (i) { default: ; default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: note: previous case defined here{{$}}
-void a065(void) { switch (i) { default: ; default: ; default: ; } }
+void a066(void) { switch (i) { default: ; default: ; default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:43: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:32: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:43: note: previous case defined here{{$}}
-void a066(void) { switch (i) { default: default: ; } }
+void a067(void) { switch (i) { default: default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:41: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: note: previous case defined here{{$}}
-void a067(void) { switch (i) { default: { default: ; } } }
+void a068(void) { switch (i) { default: { default: ; } } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:43: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: note: previous case defined here{{$}}
-void a068(void) { switch (i) { default: ; { default: default: ; } default: ; } }
+void a069(void) { switch (i) { default: ; { default: default: ; } default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:67: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:54: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:45: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:32: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:54: note: previous case defined here{{$}}
-void a069(void) { switch (i) { case 5: ; case 5: ; default: ; default: ; case 1: ; case 1: ; } }
+void a070(void) { switch (i) { case 5: ; case 5: ; default: ; default: ; case 1: ; case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:52: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:89: error: duplicate case value '1'{{$}}
@@ -215,7 +220,7 @@ void a069(void) { switch (i) { case 5: ; case 5: ; default: ; default: ; case 1:
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:47: error: duplicate case value '5'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:37: note: previous case defined here{{$}}
 // A constant with an error hides the other values, and the `default`s before it.
-void a070(void) { switch (i) { default: ; case 1 = 2: ; default: ; default: ; case 1: ; case 1: ; } }
+void a071(void) { switch (i) { default: ; case 1 = 2: ; default: ; default: ; case 1: ; case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:49: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:57: error: multiple default labels in one switch{{$}}
@@ -226,147 +231,147 @@ void a070(void) { switch (i) { default: ; case 1 = 2: ; default: ; default: ; ca
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:48: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:94: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:84: note: previous case defined here{{$}}
-void a071(void) { switch (i) { case 1: ; case 1: ; case 1 = 2: ; } }
+void a072(void) { switch (i) { case 1: ; case 1: ; case 1 = 2: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:47: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:57: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:47: note: previous case defined here{{$}}
-void a072(void) { switch (i) { case 1: ; case 1: ; case nope: ; } }
+void a073(void) { switch (i) { case 1: ; case 1: ; case nope: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: note: previous case defined here{{$}}
-void a073(void) { switch (i) { case 1: ; case 1: ; case sizeof(1 = 2): ; } }
+void a074(void) { switch (i) { case 1: ; case 1: ; case sizeof(1 = 2): ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:66: error: expression is not assignable{{$}}
-void a074(void) { switch (i) { default: ; default: ; case sizeof(1 = 2): ; } }
+void a075(void) { switch (i) { default: ; default: ; case sizeof(1 = 2): ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:68: error: expression is not assignable{{$}}
-void a075(void) { switch (i) { case sizeof(1 = 2): ; default: ; default: ; } }
+void a076(void) { switch (i) { case sizeof(1 = 2): ; default: ; default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:46: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: multiple default labels in one switch{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:65: note: previous case defined here{{$}}
 // Nothing is left of a `switch` with such labels.
-void a076(void) { do switch (i) { case 1: case 1: ; } while (s); 1 = 2; }
+void a077(void) { do switch (i) { case 1: case 1: ; } while (s); 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:48: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:68: error: expression is not assignable{{$}}
-void a077(void) { if (i) switch (i) { case 1: case 1: ; } else 1 = 2; }
+void a078(void) { if (i) switch (i) { case 1: case 1: ; } else 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:52: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:66: error: expression is not assignable{{$}}
 // Labels in the statements in a `switch`, and a `switch` in a `switch`.
-void a078(void) { switch (i) { case 0: do { j = 1; case 3: j = 2; case 2: j = 3; case 1: j = 4; } while (k); } }
-void a079(void) { switch (i) { case 0: do { case 1: ; } while (k); if (j) case 2: ; else case 3: ; while (j) { { case 1: ; } } } }
+void a079(void) { switch (i) { case 0: do { j = 1; case 3: j = 2; case 2: j = 3; case 1: j = 4; } while (k); } }
+void a080(void) { switch (i) { case 0: do { case 1: ; } while (k); if (j) case 2: ; else case 3: ; while (j) { { case 1: ; } } } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:119: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: note: previous case defined here{{$}}
-void a080(void) { switch (i) if (j) case 1: ; else case 1: ; }
+void a081(void) { switch (i) if (j) case 1: ; else case 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: note: previous case defined here{{$}}
-void a081(void) { switch (i) { case 1: switch (j) { case 1: ; case 2: ; case 1: ; default: ; } case 2: ; default: ; } }
+void a082(void) { switch (i) { case 1: switch (j) { case 1: ; case 2: ; case 1: ; default: ; } case 2: ; default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:78: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:58: note: previous case defined here{{$}}
-void a082(void) { switch (i) { case 1: ; switch (j) { case 2: ; } case 1: ; } }
+void a083(void) { switch (i) { case 1: ; switch (j) { case 2: ; } case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: note: previous case defined here{{$}}
-void a083(void) { switch (i) switch (j) { case 1: ; case 1: ; } }
+void a084(void) { switch (i) switch (j) { case 1: ; case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: note: previous case defined here{{$}}
 // Outside of a `switch`.
-void a084(void) { case 1: ; }
+void a085(void) { case 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'case' statement not in switch statement{{$}}
-void a085(void) { default: ; }
+void a086(void) { default: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'default' statement not in switch statement{{$}}
-void a086(void) { default: default: ; }
+void a087(void) { default: default: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: 'default' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: error: 'default' statement not in switch statement{{$}}
-void a087(void) { if (i) case 1: ; }
+void a088(void) { if (i) case 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: 'case' statement not in switch statement{{$}}
-void a088(void) { case 1: case 2: 1 = 2; }
+void a089(void) { case 1: case 2: 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: error: expression is not assignable{{$}}
-void a089(void) { case j: case 1.0: case nope: 1 = 2; }
+void a090(void) { case j: case 1.0: case nope: 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:42: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:50: error: expression is not assignable{{$}}
-void a090(void) { case nope; }
+void a091(void) { case nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:28: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:19: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:30: error: expected statement{{$}}
-void a091(void) { default: 1 = 2; }
+void a092(void) { default: 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: error: 'default' statement not in switch statement{{$}}
-void a092(void) { while (i) { case 1: break; } }
+void a093(void) { while (i) { case 1: break; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: 'case' statement not in switch statement{{$}}
-void a093(void) { switch (i) { } case 1: ; }
+void a094(void) { switch (i) { } case 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: 'case' statement not in switch statement{{$}}
 // `break` leaves a `switch`, and `continue` the loop around it.
-void a094(void) { switch (i) { break; continue; } }
+void a095(void) { switch (i) { break; continue; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: error: 'continue' statement not in loop statement{{$}}
-void a095(void) { switch (i) { case 1: while (j) continue; continue; } }
+void a096(void) { switch (i) { case 1: while (j) continue; continue; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: error: 'continue' statement not in loop statement{{$}}
-void a096(void) { while (i) switch (i) { case 1: continue; default: break; } }
+void a097(void) { while (i) switch (i) { case 1: continue; default: break; } }
 // A `:` missing, or a constant.
-void a097(void) { switch (i) { case 1; 1 = 2; } }
+void a098(void) { switch (i) { case 1; 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: expression is not assignable{{$}}
-void a098(void) { switch (i) { case 1 1 = 2; } }
+void a099(void) { switch (i) { case 1 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: expression is not assignable{{$}}
-void a099(void) { switch (i) { case 1, 2: ; } }
+void a100(void) { switch (i) { case 1, 2: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: expected expression{{$}}
-void a100(void) { switch (i) { case ; } }
+void a101(void) { switch (i) { case ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: expected expression{{$}}
-void a101(void) { switch (i) { case : ; } }
+void a102(void) { switch (i) { case : ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: expected expression{{$}}
-void a102(void) { switch (i) { case 1: case ; 1 = 2; } }
+void a103(void) { switch (i) { case 1: case ; 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:49: error: expression is not assignable{{$}}
-void a103(void) { switch (i) { case 1: case nope; 1 = 2; } }
+void a104(void) { switch (i) { case 1: case nope; 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:53: error: expression is not assignable{{$}}
-void a104(void) { switch (i) { case 1: L: case 2: case + ; 1 = 2; } }
+void a105(void) { switch (i) { case 1: L: case 2: case + ; 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:62: error: expression is not assignable{{$}}
-void a105(void) { switch (i) { case (1: ; } 1 = 2; }
+void a106(void) { switch (i) { case (1: ; } 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:41: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:43: warning: label at end of compound statement is a C23 extension{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:47: error: expression is not assignable{{$}}
-void a106(void) { switch (i) { case [1: ; } 1 = 2; }
+void a107(void) { switch (i) { case [1: ; } 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: expected ':' after 'case'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:43: error: expected statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:47: error: expression is not assignable{{$}}
-void a107(void) { switch (i) { default 1 = 2; } }
+void a108(void) { switch (i) { default 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: error: expected ':' after 'default'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: expression is not assignable{{$}}
-void a108(void) { switch (i) { default; 1 = 2; } }
+void a109(void) { switch (i) { default; 1 = 2; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: error: expected ':' after 'default'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: error: expression is not assignable{{$}}
 // The keyword forgotten.
-void a109(void) { switch (i) { 1: ; } }
+void a110(void) { switch (i) { 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expected 'case' keyword before expression{{$}}
-void a110(void) { switch (i) { 1 + 1: 3 = 4; case 2: ; } }
+void a111(void) { switch (i) { 1 + 1: 3 = 4; case 2: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:51: error: duplicate case value '2'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:32: note: previous case defined here{{$}}
-void a111(void) { switch (i) { (EA): 3 = 4; } }
+void a112(void) { switch (i) { (EA): 3 = 4; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: expression is not assignable{{$}}
-void a112(void) { switch (i) { while (j) 1: 3 = 4; } }
+void a113(void) { switch (i) { while (j) 1: 3 = 4; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:42: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: expression is not assignable{{$}}
-void a113(void) { switch (i) if (j) 1: ; else 2: ; }
+void a114(void) { switch (i) if (j) 1: ; else 2: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: expected 'case' keyword before expression{{$}}
-void a114(void) { switch (i) { 1: 2: 1: ; case 2: ; } }
+void a115(void) { switch (i) { 1: 2: 1: ; case 2: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:38: error: expected 'case' keyword before expression{{$}}
@@ -374,51 +379,51 @@ void a114(void) { switch (i) { 1: 2: 1: ; case 2: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:32: note: previous case defined here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:48: error: duplicate case value '2'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:35: note: previous case defined here{{$}}
-void a115(void) { switch (i) { case 1: 1: ; } }
+void a116(void) { switch (i) { case 1: 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: duplicate case value '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: note: previous case defined here{{$}}
-void a116(void) { switch (i) { 1 = 2: ; case 1: ; case 1: ; } }
+void a117(void) { switch (i) { 1 = 2: ; case 1: ; case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: error: expected 'case' keyword before expression{{$}}
-void a117(void) { switch (i) { sizeof(1 = 2): ; case 0: case 0: ; } }
+void a118(void) { switch (i) { sizeof(1 = 2): ; case 0: case 0: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:41: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: error: expected 'case' keyword before expression{{$}}
-void a118(void) { switch (i) { nope + 1: ; case 2: ; case 2: ; } }
+void a119(void) { switch (i) { nope + 1: ; case 2: ; case 2: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: duplicate case value '2'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: note: previous case defined here{{$}}
-void a119(void) { switch (nope) { 1: ; 1: ; } }
+void a120(void) { switch (nope) { 1: ; 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:40: error: expected 'case' keyword before expression{{$}}
-void a120(void) { switch (i) { 2147483647 + 1: ; case -2147483647 - 1: ; } }
+void a121(void) { switch (i) { 2147483647 + 1: ; case -2147483647 - 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expected 'case' keyword before expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: duplicate case value '-2147483648'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:32: note: previous case defined here{{$}}
-void a121(void) { switch (i) { i + 1: 3 = 4; } }
+void a122(void) { switch (i) { i + 1: 3 = 4; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: expression is not assignable{{$}}
-void a122(void) { switch (i) { 1.0: 3 = 4; } }
+void a123(void) { switch (i) { 1.0: 3 = 4; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: expression is not assignable{{$}}
-void a123(void) { switch (i) { __extension__ 1: ; } }
+void a124(void) { switch (i) { __extension__ 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: error: expected ';' after expression{{$}}
-void a124(void) { 1: ; }
+void a125(void) { 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ';' after expression{{$}}
-void a125(void) { while (i) 1: ; }
+void a126(void) { while (i) 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expected ';' after expression{{$}}
 // After names that typo correction takes for something.
-void a126(void) { switch (i) { case EAA: ; case EA: ; } }
+void a127(void) { switch (i) { case EAA: ; case EA: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'EAA'; did you mean 'EA'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-405]]:78: note: 'EA' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-410]]:78: note: 'EA' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: duplicate case value 'EA'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: note: previous case defined here{{$}}
 // Clang does not try what is no constant for it.
-void a127(void) { switch (i) { case cii: ; case arrr: ; } }
+void a128(void) { switch (i) { case cii: ; case arrr: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'cii'; did you mean 'ci'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-412]]:11: note: 'ci' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-417]]:11: note: 'ci' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: use of undeclared identifier 'arrr'; did you mean 'arr'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-414]]:56: note: 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-419]]:56: note: 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:49: error: integer constant expression must have integer type, not 'int[3]'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
