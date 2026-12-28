@@ -97,7 +97,7 @@ bool Parser_expectSemi(Parser *p, const char *message) {
 static Decl *parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Declarator *d) {
   if (Parser_keyword(p) == KW___asm__ && !Parser_parseAsmLabel(p, d))
     return NULL;
-  Parser_parseDeclaratorAttributes(p, d);
+  Parser_parseDeclaratorAttributes(p, d, false);
   d->hasInitializer = Parser_kind(p) == TOK_EQ;
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE);
   if (Parser_tryConsume(p, TOK_EQ)) {
@@ -169,7 +169,7 @@ static void misplacedNoreturn(Parser *p, DeclSpec *ds, Declarator *d) {
     ds->isNoreturn = true;
     ds->noreturnLoc = loc;
   }
-  Parser_parseDeclaratorAttributes(p, d);
+  Parser_parseDeclaratorAttributes(p, d, true);
   SourceMgr_reportError(p->sm_, loc, "'_Noreturn' keyword must precede function declarator");
 }
 
@@ -202,7 +202,7 @@ static bool missingSemiAfterTagDefinition(Parser *p, DeclSpec *ds) {
 /// \param d The declarator, of a function.
 /// \return whether the declaration ends there; if not, it goes on as one without a body.
 static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds, Declarator *d) {
-  Parser_parseDeclaratorAttributes(p, d);
+  Parser_parseDeclaratorAttributes(p, d, true);
   if (Parser_keyword(p) == KW__Noreturn)
     misplacedNoreturn(p, ds, d);
   const CToken *tok = Parser_tok(p);

@@ -5,6 +5,7 @@
 
 #include "ParserInternal.h"
 
+#include "SemaStmt.h"
 #include "StringBuffer.h"
 
 #include <string.h>
@@ -67,6 +68,8 @@ static bool parseStringArgument(Parser *p, const Attr *a, StringBuffer *out) {
 static Expr *parseExpressionArgument(Parser *p, const Attr *a) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_ONCE);
+  if (a->info && (a->info->flags & ATTR_FLAG_LOCK))
+    Sema_enterContext(p->sema_, EVAL_PLACE_CONTROL);
   BumpAlloc *saved = NULL;
   if (a->kind == ATTR_ALIGNED)
     saved = Sema_setArena(p->sema_, p->sema_->alloc);
@@ -99,6 +102,14 @@ static bool isStringArgument(const Attr *a, unsigned i) {
   unsigned strings = a->info ? a->info->stringArgs : 0;
   return strings == ATTR_STRINGS_ALL || (i < 8 && (strings >> i & 1));
 }
+
+/// What an attribute list follows.
+typedef struct AttrPlace {
+  /// The declarator; NULL for anything else.
+  const Declarator *declarator;
+  /// Whether that is the first declarator of a declaration, of a function, and nothing is between.
+  bool afterFunction;
+} AttrPlace;
 
 /// Parse the arguments of an attribute, the current token being their `(`, as Clang's
 /// ParseAttributeArgsCommon() does (see the table for what each is). After an error in one, the
@@ -152,29 +163,13 @@ static bool parseArguments(Parser *p, Attr *a) {
   return expectRParen(p);
 }
 
-/// \param kind A token kind.
-/// \return whether a token of that kind is an operator that takes an operand after it.
-static bool expectsOperand(int kind) {
-  if (kind == TOK_SEMI || kind == TOK_COMMA)
-    return false;
-  return (kind >= TOK_AMP && kind <= TOK_PIPEEQ) || kind == TOK_DIV || kind == TOK_DOT ||
-      kind == TOK_ARROW;
-}
-
 /// Skip the arguments of an attribute that Clang parses with a parser of its own (see
-/// ATTR_FLAG_SKIP_ARGS), whose `(` is consumed, to their `)`,
-/// as balanced tokens, with the errors of Clang's parse of them as an expression list that a
-/// balanced skip can see, and its recovery:
-/// - where an operand is expected (after the `(`, a `,`, an operator, a `(` or `[`), a `[`,
-///   `{`, closer, `,`, `;` or the end of the file is `expected expression`; the rest is then
-///   skipped to the closer of each bracket still open and to the `)` of the arguments, as each
-///   level of Clang's parse skips, not past a `;`;
-/// - after an operand, a closer of another kind than the innermost opener's, a `;` or the end of
-///   the file is, in a nested bracket, Clang's `expected ')'` with its note (see
-///   Parser_closeBracket()), after which the bracket counts as closed; at the level of the
-///   arguments, `expected ')'` at the end of the previous token, and nothing is skipped.
-/// The numeric constants of `availability`, a version tuple such as `10.12.1` that Clang reads
-/// by its spelling, are not converted; the others are, as Clang parses them.
+/// ATTR_FLAG_SKIP_ARGS), whose `(` is consumed, to their `)`, as balanced tokens. A closer of
+/// another kind than the innermost opener's, a `;` or the end of the file is, in a nested bracket,
+/// Clang's `expected ')'` with its note (see Parser_closeBracket()), after which the bracket counts
+/// as closed; at the level of the arguments, `expected ')'` at the end of the previous token, and
+/// nothing is skipped. The numeric constants of `availability`, a version tuple such as `10.12.1`
+/// that Clang reads by its spelling, are not converted; the others are.
 ///
 /// \param p The parser.
 /// \param a The attribute.
@@ -185,9 +180,7 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
     ++p->skipping_;
   GrowableBuffer *stack = &p->skipBrackets_;
   size_t base = ParserStack_count(stack, sizeof(ParserBracket));
-  bool operand = Parser_kind(p) != TOK_RPAREN;
   bool ok = true;
-  bool exprError = false;
   for (;;) {
     size_t depth = ParserStack_count(stack, sizeof(ParserBracket)) - base;
     int kind = Parser_kind(p);
@@ -195,20 +188,11 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
         depth ? &((const ParserBracket *)stack->data)[base + depth - 1] : NULL;
     int close = top ? top->close : TOK_RPAREN;
     bool closer = kind == TOK_RPAREN || kind == TOK_RBRACKET || kind == TOK_RBRACE;
-    if (operand &&
-        (closer || kind == TOK_LBRACKET || kind == TOK_LBRACE || kind == TOK_COMMA ||
-         kind == TOK_SEMI || kind == TOK_EOF)) {
-      Parser_errorExpected(p, "expression");
-      ok = false;
-      exprError = true;
-      break;
-    }
     if (kind == close) {
       Parser_consume(p);
       if (!top)
         break;
       ParserStack_truncate(stack, base + depth - 1, sizeof(ParserBracket));
-      operand = false;
       continue;
     }
     if (closer || kind == TOK_SEMI || kind == TOK_EOF) {
@@ -220,7 +204,6 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
       ParserBracket br = *top;
       ParserStack_truncate(stack, base + depth - 1, sizeof(ParserBracket));
       Parser_closeBracket(p, &br);
-      operand = false;
       continue;
     }
     if (kind == TOK_LPAREN || kind == TOK_LBRACKET || kind == TOK_LBRACE) {
@@ -230,36 +213,40 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
         break;
       }
       ParserStack_push(stack, &br, sizeof(br));
-      operand = kind != TOK_LBRACE;
       continue;
     }
-    bool postfix = !operand && (kind == TOK_PLUSPLUS || kind == TOK_MINUSMINUS);
-    operand = kind == TOK_COMMA || (expectsOperand(kind) && !postfix);
-    // Nothing is left of an expression with a malformed constant (reported).
-    bool unusable = Parser_tok(p)->flags & CTOKEN_FLAG_UNUSABLE;
-    Parser_consume(p);
-    if (unusable) {
+    // A malformed constant (reported).
+    if (Parser_tok(p)->flags & CTOKEN_FLAG_UNUSABLE)
       ok = false;
-      exprError = true;
-      break;
-    }
+    Parser_consume(p);
   }
   if (versions)
     --p->skipping_;
-  if (exprError) {
-    // Each level of Clang's parse skips to its closer, the innermost first.
-    for (size_t i = ParserStack_count(stack, sizeof(ParserBracket)); i-- > base;) {
-      const ParserBracket *br = &((const ParserBracket *)stack->data)[i];
-      if (!Parser_skipUntil(p, br->close, 0, PARSER_SKIP_STOP_AT_SEMI))
-        Parser_abandonBracket(p, br);
-    }
-    Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
-  } else {
-    for (size_t i = ParserStack_count(stack, sizeof(ParserBracket)); i-- > base;)
-      Parser_abandonBracket(p, &((const ParserBracket *)stack->data)[i]);
-  }
+  for (size_t i = ParserStack_count(stack, sizeof(ParserBracket)); i-- > base;)
+    Parser_abandonBracket(p, &((const ParserBracket *)stack->data)[i]);
   ParserStack_truncate(stack, base, sizeof(ParserBracket));
   return ok;
+}
+
+/// Parse the arguments of an attribute (see parseArguments()), with the parameters of the function
+/// in scope where Clang has them there: it parses the arguments of its thread safety attributes
+/// after the declaration, if they follow the declarator of a function.
+///
+/// \param p The parser, at the `(`.
+/// \param a The attribute.
+/// \param place What the attribute follows.
+/// \return whether the attribute is kept.
+static bool parseArgumentsInScope(Parser *p, Attr *a, const AttrPlace *place) {
+  unsigned flags = a->info ? a->info->flags : 0;
+  const DeclChunk *fn =
+      place->declarator && place->declarator->chunkCount ? &place->declarator->chunks[0] : NULL;
+  bool late = place->afterFunction && (flags & ATTR_FLAG_LOCK);
+  if (!fn || fn->kind != CHUNK_FUNCTION || !(late || (flags & ATTR_FLAG_PARAMS)))
+    return parseArguments(p, a);
+  Sema_enterAttrScope(p->sema_, fn, late ? place->declarator : NULL);
+  bool kept = parseArguments(p, a);
+  Sema_popScope(p->sema_);
+  return kept;
 }
 
 /// Parse one attribute of a list, the current token being its name (an identifier or a
@@ -268,7 +255,8 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
 /// \param p The parser.
 /// \param list Receives the attribute.
 /// \param batch The number of the list of attributes (see Attr::batch).
-static void parseAttribute(Parser *p, AttrList *list, unsigned batch) {
+/// \param place What the attribute follows.
+static void parseAttribute(Parser *p, AttrList *list, unsigned batch, const AttrPlace *place) {
   const CToken *tok = Parser_tok(p);
   Attr *a = BumpAlloc_alloc(p->sema_->alloc, sizeof(Attr));
   memset(a, 0, sizeof(*a));
@@ -289,7 +277,7 @@ static void parseAttribute(Parser *p, AttrList *list, unsigned batch) {
       kept = skipAttributeArguments(p, a);
       a->argCount = 1;
     } else {
-      kept = parseArguments(p, a);
+      kept = parseArgumentsInScope(p, a, place);
     }
     if (!kept)
       return;
@@ -312,7 +300,13 @@ bool Parser_isAttributeStart(Parser *p) {
   return Parser_keyword(p) == KW___attribute__;
 }
 
-void Parser_parseAttributes(Parser *p, AttrList *list, unsigned batch) {
+/// Parse GNU attribute lists (see Parser_parseAttributes()).
+///
+/// \param p The parser.
+/// \param list Receives the attributes.
+/// \param batch The number to give each attribute parsed (see Attr::batch).
+/// \param place What they follow.
+static void parseAttributeLists(Parser *p, AttrList *list, unsigned batch, const AttrPlace *place) {
   while (Parser_isAttributeStart(p)) {
     Parser_consume(p);
     if (!Parser_tryConsume(p, TOK_LPAREN)) {
@@ -330,7 +324,7 @@ void Parser_parseAttributes(Parser *p, AttrList *list, unsigned batch) {
       int kind = Parser_kind(p);
       if (kind != TOK_IDENT && kind != CTOK_KEYWORD)
         break;
-      parseAttribute(p, list, batch);
+      parseAttribute(p, list, batch, place);
     } while (Parser_kind(p) == TOK_COMMA);
     if (!expectRParen(p))
       Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
@@ -339,10 +333,20 @@ void Parser_parseAttributes(Parser *p, AttrList *list, unsigned batch) {
   }
 }
 
-void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d) {
+void Parser_parseAttributes(Parser *p, AttrList *list, unsigned batch) {
+  AttrPlace place = {NULL, false};
+  parseAttributeLists(p, list, batch, &place);
+}
+
+void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d, bool afterFunction) {
   if (!Parser_isAttributeStart(p))
     return;
-  Parser_parseAttributes(p, &d->attrs, d->attrBatches++);
+  AttrPlace place = {d, afterFunction};
+  size_t base = d->chunks ? (size_t)(d->chunks - (const DeclChunk *)(void *)p->chunks_.data) : 0;
+  parseAttributeLists(p, &d->attrs, d->attrBatches++, &place);
+  // The type names in the arguments may have moved the derivations.
+  if (d->chunks)
+    d->chunks = (const DeclChunk *)(void *)p->chunks_.data + base;
 }
 
 /// Give up an asm label after an error, as Clang's ParseSimpleAsm() and

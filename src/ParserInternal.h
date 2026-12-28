@@ -577,7 +577,10 @@ void Parser_parseAttributes(Parser *p, AttrList *list, unsigned batch);
 ///
 /// \param p The parser.
 /// \param d The declarator.
-void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d);
+/// \param afterFunction Whether it is the first of its declaration, of a function, and nothing is
+///   between: Clang parses the arguments of its thread safety attributes there after the
+///   declaration.
+void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d, bool afterFunction);
 
 /// Parse an asm label, the current token being `__asm__` or `__asm`, as Clang's ParseSimpleAsm()
 /// does for one, and record it on \p d: `( string-literal )`, the adjacent string literals

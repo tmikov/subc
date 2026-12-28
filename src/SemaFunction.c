@@ -203,6 +203,30 @@ void Sema_enterBodyScope(Sema *s, const DeclChunk *fn) {
   }
 }
 
+void Sema_enterAttrScope(Sema *s, const DeclChunk *fn, const Declarator *d) {
+  // A tag declared there is one of the parameters only before the declaration.
+  Sema_pushScope(s, d ? SCOPE_BLOCK : SCOPE_PROTOTYPE);
+  bool isParam = false;
+  for (size_t i = 0; i < fn->u.function.paramCount; ++i) {
+    Decl *param = fn->u.function.params[i];
+    if (!param->ident)
+      continue;
+    Scope_declareAgain(&s->scopes, param);
+    isParam = isParam || (d && param->ident == d->ident);
+  }
+  if (!d || isParam || !d->ident || Scope_lookup(d->ident, NS_ORDINARY))
+    return;
+  Decl *self = Decl_create(
+      s->cur,
+      DECL_FUNCTION,
+      d->ident,
+      d->nameRange,
+      d->nameRange,
+      TypeTable_builtin(s->types, TY_INT));
+  self->invalid = true;
+  Scope_declare(&s->scopes, self, NS_ORDINARY);
+}
+
 void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   assert(!s->function && "no function is defined in another");
   assert(fn->kind == DECL_FUNCTION && "a function has a body");

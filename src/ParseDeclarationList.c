@@ -37,7 +37,7 @@ static void parseListedDeclarators(Parser *p, const DeclSpec *ds, DeclChunk *c, 
     Declarator d;
     size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_LISTED_PARAM);
     d.invalid = d.invalid || spoiled;
-    Parser_parseDeclaratorAttributes(p, &d);
+    Parser_parseDeclaratorAttributes(p, &d, false);
     Parser_finishDeclarator(p, &d, base);
     Sema_actOnListedParam(p->sema_, ds, &d, c, next);
     spoiled = d.invalid;

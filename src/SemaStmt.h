@@ -24,6 +24,15 @@
 /// \param fn The function derivation of the definition's declarator (must not be NULL).
 void Sema_enterBodyScope(Sema *s, const DeclChunk *fn);
 
+/// Open a scope with the parameters of a function for the arguments of an attribute after its
+/// declarator. Sema_popScope() closes it.
+///
+/// \param s The state (must not be NULL).
+/// \param fn The function derivation of the declarator (must not be NULL).
+/// \param d The declarator, whose name is declared too, if it is not yet: every use of it is taken
+///   for one with an error; NULL if its name is not in scope.
+void Sema_enterAttrScope(Sema *s, const DeclChunk *fn, const Declarator *d);
+
 /// Start the body of a function: \p f becomes the current function (Sema::function), and the
 /// expressions parsed are evaluated ones (EVAL_PLACE_BODY).
 ///

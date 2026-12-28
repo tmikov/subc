@@ -360,7 +360,7 @@ static void testFieldAttrs(void) {
   DeclSpec_init(&ds, NULL);
   Declarator d;
   memset(&d, 0, sizeof(d));
-  Parser_parseDeclaratorAttributes(&f.parser, &d);
+  Parser_parseDeclaratorAttributes(&f.parser, &d, false);
   QualType type = TypeTable_builtin(&f.types, TY_INT);
   DeclAttrs out;
   Sema_processDeclAttrs(&f.sema, DECL_FIELD, &ds, &d, ATTR_ON_FIELD, &type, &out);
