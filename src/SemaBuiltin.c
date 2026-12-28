@@ -106,6 +106,16 @@ BuiltinId Sema_builtinId(const Decl *d) {
                                                  : BUILTIN_NONE;
 }
 
+bool Sema_isConstantPChoice(const Expr *e) {
+  if (e->u.conditional.omitted)
+    return false;
+  const Expr *cond = Expr_ignoreParensAndSelections(e->u.conditional.cond);
+  while (cond->kind == EXPR_CAST || cond->kind == EXPR_IMPLICIT_CAST)
+    cond = Expr_ignoreParensAndSelections(cond->u.cast.operand);
+  const Decl *callee = Expr_builtinCallee(cond);
+  return callee && Sema_builtinId(callee) == BUILTIN_CONSTANT_P;
+}
+
 BuiltinId Sema_specialBuiltin(const char *name) {
   for (size_t i = 0; i < sizeof(kSpecial) / sizeof(kSpecial[0]); ++i) {
     if (strcmp(kSpecial[i].name, name) == 0)

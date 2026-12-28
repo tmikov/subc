@@ -675,8 +675,21 @@ static void testNotEvaluable(void) {
   StringBuffer_init(&sb);
   StringBuffer_appendSprintf(
       &sb, "error 1:1 constant expression cannot be evaluated on this host / %s", note);
+  StringBuffer chosen;
+  StringBuffer_init(&chosen);
+  StringBuffer_appendSprintf(
+      &chosen,
+      "error 1:1 constant expression cannot be evaluated on this host / note 1:27%s",
+      note + strlen("note 1:1"));
   ConstRow rows[] = {
       {CONST_ENUMERATOR, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
+      {CONST_ENUMERATOR,
+       "__builtin_constant_p(1) ? (int)1.0L : 2",
+       CONST_STATUS_INVALID,
+       "",
+       "",
+       chosen.data,
+       chosen.data},
       {CONST_ALIGNMENT, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
       {CONST_ARRAY_SIZE_FILE, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
       {CONST_ENUMERATOR, "sizeof(1.0L) == sizeof(long double)", CONST_STATUS_ICE, "1", "", "", ""},
@@ -693,6 +706,7 @@ static void testNotEvaluable(void) {
       {CONST_ENUMERATOR, "0 && (int)1e300L", CONST_STATUS_ICE, "0", "", "", ""},
   };
   checkConstRows(target, rows, sizeof(rows) / sizeof(rows[0]));
+  StringBuffer_done(&chosen);
 
   // The declaration is kept, invalid.
   ParserFixture f;
@@ -905,6 +919,99 @@ static void testUnknownNotEvaluated(void) {
   StringBuffer_done(&src);
 }
 
+// ---------------------------------------------------------------------------------------------
+// A choice by __builtin_constant_p
+
+/// `__builtin_constant_p(x) ? a : b`, the condition in parentheses, casts or selections: an
+/// integer constant expression if it folds, whatever its operands are, also one that is not
+/// evaluated; what is undefined in it has no note. Not so with another operator over the call, nor
+/// for GNU `a ?: b`. Under -pedantic.
+static void testConstantPChoice(void) {
+  static const struct {
+    /// The source.
+    const char *src;
+    /// Clang's diagnostics.
+    const char *diags;
+  } rows[] = {
+      {"enum { E = __builtin_constant_p(1.0) ? (int)(1.0 + 1.0) : i };", ""},
+      {"enum { E = __builtin_constant_p(i) ? i : (0, 2) };",
+       "warning 2:43 left operand of comma operator has no effect"},
+      {"enum { E = (long)(__extension__ __builtin_constant_p(1)) ? 3 : i };", ""},
+      {"enum { E = 1 + (__builtin_constant_p(1) ? __builtin_constant_p(i) ? i : 2 : i) };", ""},
+      {"enum { E = 0 && (__builtin_constant_p(1) ? 3 : i) };",
+       "warning 2:14 use of logical '&&' with constant operand / note 2:14 use '&' for a "
+       "bitwise operation / note 2:14 remove constant to silence this warning"},
+      {"enum { E = 0 && (__builtin_constant_p(1) ? 1 / 0 : 3) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = __builtin_constant_p(1) ? 1 / 0 : 3 };",
+       "error 2:12 expression is not an integer constant expression / note 2:40 division "
+       "by zero"},
+      {"enum { E = __builtin_constant_p(1) ? i : 3 };",
+       "error 2:38 expression is not an integer constant expression"},
+      {"enum { E = __builtin_constant_p(1) ? 1 << 40 : i };", ""},
+      {"enum { E = __builtin_constant_p(1) ? 2147483647 + 1 : i };",
+       "warning 2:49 overflow in expression; result is -2147483648 with type 'int'"},
+      {"enum { E = __builtin_constant_p(1) ? (long)&i : 0 };",
+       "error 2:12 expression is not an integer constant expression"},
+      {"enum { E = (int)(__builtin_constant_p(1) ? 1.5 : 0) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = (int)(1.0 + 1.0) + (__builtin_constant_p(1) ? 1 << 40 : i) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = (int)(1.0 + 1.0) + (1 << 33) + (__builtin_constant_p(1) ? 1 << 40 : "
+       "i) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension / note 2:34 shift count 33 >= width of type 'int' "
+       "(32 bits)"},
+      {"enum { E = (int)(1.0 + 1.0) + (__builtin_constant_p(1) ? 1 / 0 : i) };",
+       "error 2:12 expression is not an integer constant expression / note 2:60 division "
+       "by zero"},
+      {"enum { E = !__builtin_constant_p(i) ? 3 : i };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = __builtin_constant_p(1) ?: i };",
+       "warning 2:37 use of GNU ?: conditional expression extension, omitting middle "
+       "operand / warning 2:12 expression is not an integer constant expression; folding "
+       "it to a constant is a GNU extension"},
+      {"enum { E = __builtin_choose_expr(__builtin_constant_p(1) ? 1 : i, 3, 4) };", ""},
+      {"_Static_assert(__builtin_constant_p(1) ? 1 : i, \"\");", ""},
+      {"struct { int b : __builtin_constant_p(1) ? 3 : i; } s;", ""},
+      {"int f(int n) { switch (n) { case __builtin_constant_p(1) ? 3 : i: return 1; } "
+       "return 0; }",
+       ""},
+      {"int a[__builtin_constant_p(1) ? 2 : i];", ""},
+      {"_Alignas(__builtin_constant_p(1) ? 8 : i) int a;", ""},
+      {"int *p = __builtin_constant_p(i) ? i : 0;",
+       "warning 2:10 expression which evaluates to zero treated as a null pointer "
+       "constant of type 'int *'"},
+      {"enum { E = __builtin_popcount(1) ? 3 : i };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {"__typeof__(i ? &i : (__builtin_constant_p(1) ? (long)&i : 0)) p;",
+       "warning 2:14 pointer/integer type mismatch in conditional expression ('int *' and 'long')"},
+      {"int *p = __builtin_constant_p(i) ? 0 : i;",
+       "error 2:6 incompatible integer to pointer conversion initializing 'int *' with "
+       "an expression of type 'int' / error 2:10 initializer element is not a "
+       "compile-time constant"},
+      {"__typeof__(i ? &i : (__builtin_constant_p(1) ? 0 : i)) p;", ""},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    printf("  row: %s\n", rows[i].src);
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(&src, "int i;\n%s", rows[i].src);
+    ParserFixture f;
+    ParserFixture_initWith(&f, "x86_64-linux-gnu", src.data, PARSER_FIXTURE_PEDANTIC);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, rows[i].diags);
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+  TEST_PASS();
+}
+
 int test_sema_const_main(void) {
   testReportingContexts();
   testQuietContexts();
@@ -914,5 +1021,6 @@ int test_sema_const_main(void) {
   testUnknownConstantP();
   testUnknownMemoryOrder();
   testUnknownNotEvaluated();
+  testConstantPChoice();
   return 0;
 }

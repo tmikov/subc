@@ -57,6 +57,8 @@ typedef struct EvalFrame {
   /// ConstEvalState::undefined before it: while a node is evaluated, that says whether something in
   /// the node was undefined behaviour.
   bool undefinedBefore;
+  /// Whether a problem or a failure was recorded before it.
+  bool problemBefore;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;

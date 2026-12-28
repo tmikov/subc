@@ -881,6 +881,31 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     r->ice = ICE_NO;
 }
 
+/// \param ev The evaluation.
+/// \return whether a problem or a failure was recorded.
+static bool hasProblem(const Evaluation *ev) {
+  return ev->state.failed || ev->state.problem != CONST_PROBLEM_NONE;
+}
+
+/// `__builtin_constant_p(x) ? a : b` (see Sema_isConstantPChoice()): Clang's CheckICE() takes it
+/// for an integer constant expression if it folds to an integer, and its evaluator then forgets the
+/// notes about it, unless there was one before.
+///
+/// \param ev The evaluation.
+/// \param f The frame of the conditional operator.
+/// \param r Its result, as that of any conditional operator; receives its status.
+static void constantPChoice(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
+  r->ice = r->hasValue && QualType_isIntegerType(f->e->type) && r->value.kind != CONST_VALUE_ADDRESS
+      ? ICE_YES
+      : ICE_NO;
+  // A value this host cannot compute is still to be reported.
+  if (r->hasValue && !f->problemBefore && !ev->state.failed &&
+      ev->state.problem != CONST_PROBLEM_NOT_EVALUABLE) {
+    ev->state.problem = CONST_PROBLEM_NONE;
+    ev->noteLoc = NULL;
+  }
+}
+
 /// \param r A result.
 /// \return the floating type whose format this host lacks, if \p r has a value that is unknown for
 ///   that; otherwise its type is NULL.
@@ -939,7 +964,7 @@ static QualType undecidedCause(const Expr *e, const NodeResult *kids, unsigned c
 static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   GrowableBuffer *frames = &ev->s->evalFrames_, *results = &ev->s->evalResults_;
   assert(!frames->used && !results->used && "evaluations do not nest");
-  EvalFrame first = {root, true, false, ev->state.undefined, 0};
+  EvalFrame first = {root, true, false, ev->state.undefined, hasProblem(ev), 0};
   ev->state.undefined = false;
   SemaConst_enter(ev, root);
   GrowableBuffer_append(frames, &first, sizeof(first));
@@ -960,7 +985,12 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       if (f->next == 1 && ignoresLeft(ev, f, done))
         ev->sideEffects = true;
       EvalFrame child = {
-          childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, false, 0};
+          childAt(e, f->next),
+          isChildEvaluated(ev, f, f->next, done),
+          addressed,
+          false,
+          hasProblem(ev),
+          0};
       ++f->next;
       if (ev->quiet && child.evaluated && !child.addressed &&
           Expr_hasFlag(child.e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED)) {
@@ -989,6 +1019,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
     } else {
       const NodeResult *kids = shared ? shared : top - count;
       nodeResult(ev, f->e, f->evaluated, kids, &r);
+      if (f->e->kind == EXPR_CONDITIONAL && Sema_isConstantPChoice(f->e))
+        constantPChoice(ev, f, &r);
       if (r.hasValue)
         undecided = undecidedCause(f->e, kids, shared ? 1 : count);
       // Clang's CheckEvalInICE(), which stops at undefined behaviour, unlike the evaluation of the

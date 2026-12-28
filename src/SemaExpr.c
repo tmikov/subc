@@ -9,6 +9,7 @@
 #include "SemaTag.h"
 
 #include "HostTypes.h"
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "StringBuffer.h"
 
@@ -334,8 +335,10 @@ static bool isNotIce(const Expr *e) {
     result = Expr_hasFlag(e->u.binary.lhs, flag) || Expr_hasFlag(e->u.binary.rhs, flag);
     break;
   case EXPR_CONDITIONAL:
-    result = Expr_hasFlag(e->u.conditional.cond, flag) ||
-        Expr_hasFlag(e->u.conditional.lhs, flag) || Expr_hasFlag(e->u.conditional.rhs, flag);
+    // The operands of a choice by `__builtin_constant_p` need not be one.
+    result = !Sema_isConstantPChoice(e) &&
+        (Expr_hasFlag(e->u.conditional.cond, flag) || Expr_hasFlag(e->u.conditional.lhs, flag) ||
+         Expr_hasFlag(e->u.conditional.rhs, flag));
     break;
   case EXPR_OPAQUE_VALUE:
     result = Expr_hasFlag(e->u.opaque.source, flag);

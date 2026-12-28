@@ -283,7 +283,8 @@ enum {
   EXPR_FLAG_NEVER_CONSTANT = 4,
   /// It is not an integer constant expression (C11 6.6p6, Clang's CheckICE()), which looks into
   /// every operand but those of `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`
-  /// (one of those is whenever it has a value) and the associations or operands not selected: a
+  /// (one of those is whenever it has a value), the associations or operands not selected and
+  /// the operands of a choice by `__builtin_constant_p` (see Sema_isConstantPChoice()): a
   /// part of another type than an integer type (a floating literal cast directly
   /// to an integer type aside), a reference to an object, `&`, `*`, a subscript, a member
   /// access, a conversion other than between integers, or a call to a function that is not a
