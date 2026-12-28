@@ -4,10 +4,11 @@
 #
 #   cmake -DSOURCE_DIR=<dir> -DDEST_DIR=<dir> -DLIST_FILE=<file> -P SyncFiles.cmake
 #
-# LIST_FILE names the files, one per line, relative to SOURCE_DIR. A listed file is copied to
-# DEST_DIR only if it is missing there or its contents differ, so that when everything is in
-# place nothing is written and nothing that depends on the copies is rebuilt. Everything else
-# in DEST_DIR is removed. DEST_DIR is created if needed.
+# LIST_FILE names the files, one per line, relative to SOURCE_DIR; a name may have directories in
+# front, which the copy keeps. A listed file is copied to DEST_DIR only if it is missing there or
+# its contents differ, so that when everything is in place nothing is written and nothing that
+# depends on the copies is rebuilt. Everything else in DEST_DIR is removed, directories without a
+# listed file too. DEST_DIR is created if needed.
 
 cmake_minimum_required(VERSION 3.27.7)
 
@@ -18,17 +19,44 @@ foreach(var SOURCE_DIR DEST_DIR LIST_FILE)
 endforeach()
 
 file(STRINGS "${LIST_FILE}" names)
-file(MAKE_DIRECTORY "${DEST_DIR}")
 
+# The directories of the listed files, relative to DEST_DIR.
+set(dirs)
 foreach(name IN LISTS names)
-    file(COPY_FILE "${SOURCE_DIR}/${name}" "${DEST_DIR}/${name}" ONLY_IF_DIFFERENT)
+    get_filename_component(dir "${name}" DIRECTORY)
+    while(NOT dir STREQUAL "")
+        list(APPEND dirs "${dir}")
+        get_filename_component(dir "${dir}" DIRECTORY)
+    endwhile()
 endforeach()
 
-# Hidden names are matched by their own pattern; CMake never returns "." or "..".
-file(GLOB present RELATIVE "${DEST_DIR}" LIST_DIRECTORIES true
-    "${DEST_DIR}/*" "${DEST_DIR}/.*")
-foreach(name IN LISTS present)
-    if(NOT name IN_LIST names)
-        file(REMOVE_RECURSE "${DEST_DIR}/${name}")
-    endif()
+# Remove what is not listed from the directory ${prefix} of DEST_DIR, which is "" or ends with a
+# "/". It comes before the copy, so that a file is out of the way of a directory of that name, and
+# the reverse. A symbolic link is never one of the directories.
+function(remove_others prefix)
+    # Hidden names are matched by their own pattern; CMake never returns "." or "..".
+    file(GLOB present RELATIVE "${DEST_DIR}" LIST_DIRECTORIES true
+        "${DEST_DIR}/${prefix}*" "${DEST_DIR}/${prefix}.*")
+    foreach(name IN LISTS present)
+        set(path "${DEST_DIR}/${name}")
+        if(IS_DIRECTORY "${path}" AND NOT IS_SYMLINK "${path}")
+            if(name IN_LIST dirs)
+                remove_others("${name}/")
+                continue()
+            endif()
+        elseif(name IN_LIST names)
+            continue()
+        endif()
+        file(REMOVE_RECURSE "${path}")
+    endforeach()
+endfunction()
+
+remove_others("")
+
+file(MAKE_DIRECTORY "${DEST_DIR}")
+foreach(dir IN LISTS dirs)
+    file(MAKE_DIRECTORY "${DEST_DIR}/${dir}")
+endforeach()
+foreach(name IN LISTS names)
+    file(COPY_FILE "${SOURCE_DIR}/${name}" "${DEST_DIR}/${name}" ONLY_IF_DIFFERENT)
 endforeach()

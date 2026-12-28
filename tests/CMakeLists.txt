@@ -168,6 +168,42 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang)$" AND CMAKE_SYSTEM_NAME 
     endforeach()
 endif()
 
+# subc's sys/cdefs.h, which includes the C library's, on the headers of the host: the attributes in
+# them and after them are there, for subc and for the compiler that builds it. On Linux the compiler
+# is told not to say what it is, so that glibc defines __attribute__ as nothing.
+add_test(
+    NAME own_cdefs_parse
+    COMMAND subc -fsyntax-only ${PROJECT_SOURCE_DIR}/tests/headers/probe_cdefs.c
+)
+if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$" AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
+    add_test(
+        NAME own_cdefs_compile
+        COMMAND ${CMAKE_C_COMPILER} -std=c11 -fsyntax-only -Wall -Wextra -Werror
+                -U__GNUC__ -U__clang__ -isystem ${PROJECT_SOURCE_DIR}/lib/include
+                ${PROJECT_SOURCE_DIR}/tests/headers/probe_cdefs.c
+    )
+elseif(CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang)$" AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    foreach(arch arm64 x86_64)
+        add_test(
+            NAME own_cdefs_compile_${arch}
+            COMMAND /usr/bin/cc -arch ${arch} -std=c11 -fsyntax-only -Wall -Wextra -Werror
+                    -isystem ${PROJECT_SOURCE_DIR}/lib/include
+                    ${PROJECT_SOURCE_DIR}/tests/headers/probe_cdefs.c
+        )
+    endforeach()
+endif()
+
+# The copies of subc's own headers: how the build makes them, and an installation
+find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+add_test(
+    NAME own_headers_copied
+    COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/headers/test_header_copies.py
+            --cmake ${CMAKE_COMMAND} --source ${PROJECT_SOURCE_DIR} --build ${CMAKE_BINARY_DIR}
+            --config $<CONFIG>
+)
+set_tests_properties(own_headers_copied PROPERTIES TIMEOUT 300)
+
 # subc's stdatomic.h, which needs the builtins of Clang: the text `subc -E` makes of
 # tests/headers/probe_atomic.c compiled by the host's Clang, `clang` on Linux, if there is one, and
 # `cc` on a Mac.

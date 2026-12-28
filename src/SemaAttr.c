@@ -201,7 +201,7 @@ static bool actOnMode(Sema *s, const Attr *a, QualType *type, DeclAttrs *out) {
     return false;
   }
   if (!integer) {
-    SourceMgr_reportError(s->sm, a->loc, "machine mode '%s' is not supported", written.data);
+    SourceMgr_reportError(s->sm, a->loc, "machine mode '%s' is not supported yet", written.data);
     out->invalid = true;
     return false;
   }

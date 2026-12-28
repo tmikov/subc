@@ -282,14 +282,14 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:96:8: error: ISO C requires a named parameter before '...'
 // CHECK-NEXT: {{.*}}.c:100:5: error: 'overloadable' function 'j8' must have a prototype
 // CHECK-NEXT: {{.*}}.c:101:31: error: unknown machine mode 'XX'
-// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported
+// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported yet
 // CHECK-NEXT: {{.*}}.c:103:33: error: type of machine mode does not match type of base type
 // CHECK-NEXT: {{.*}}.c:104:32: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:105:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:106:31: error: 'mode' attribute requires an identifier
 // CHECK-NEXT: {{.*}}.c:107:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:108:40: error: use of undeclared identifier 'DI'
-// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported
+// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported yet
 // CHECK-NEXT: {{.*}}.c:110:32: error: unsupported machine mode 'XI'
 // CHECK-NEXT: {{.*}}.c:111:41: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:112:33: error: type of machine mode does not match type of base type
@@ -460,14 +460,14 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:96:8: error: ISO C requires a named parameter before '...'
 // CHECK-NEXT: {{.*}}.c:100:5: error: 'overloadable' function 'j8' must have a prototype
 // CHECK-NEXT: {{.*}}.c:101:31: error: unknown machine mode 'XX'
-// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported
+// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported yet
 // CHECK-NEXT: {{.*}}.c:103:33: error: type of machine mode does not match type of base type
 // CHECK-NEXT: {{.*}}.c:104:32: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:105:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:106:31: error: 'mode' attribute requires an identifier
 // CHECK-NEXT: {{.*}}.c:107:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:108:40: error: use of undeclared identifier 'DI'
-// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported
+// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported yet
 // CHECK-NEXT: {{.*}}.c:110:32: error: unsupported machine mode 'XI'
 // CHECK-NEXT: {{.*}}.c:111:41: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:112:33: error: type of machine mode does not match type of base type

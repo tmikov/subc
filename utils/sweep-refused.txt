@@ -1,5 +1,6 @@
-# The system headers of Linux that subc refuses, as a function body in them has a form of GNU C that
-# subc does not support yet, so that the sweep checks no layout for them, one per line:
+# The system headers of Linux that subc refuses, as they have a form of GNU C that subc does not
+# support yet, most of them in a function body, so that the sweep checks no layout for them, one per
+# line:
 # TARGET<TAB>HEADER<TAB>REASON, the reason being subc's first error. A header with an error of
 # another kind is a failure and has no place here.
 # utils/sweep-system-headers.py reads this file with --refused, and writes it with --write-refused
@@ -17,6 +18,7 @@
 # No header is refused for aarch64-linux-gnu.
 x86_64-linux-gnu	asm/byteorder.h	swab.h:10:2: error: 'asm' is not supported yet
 x86_64-linux-gnu	asm/swab.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	link.h	link.h:74:45: error: machine mode '__V4SF__' is not supported yet
 x86_64-linux-gnu	linux/acct.h	swab.h:10:2: error: 'asm' is not supported yet
 x86_64-linux-gnu	linux/aio_abi.h	swab.h:10:2: error: 'asm' is not supported yet
 x86_64-linux-gnu	linux/atalk.h	swab.h:10:2: error: 'asm' is not supported yet
