@@ -210,7 +210,7 @@ typedef struct DeclExtra {
   /// the table of builtins plus 1 (see SemaBuiltinTable.c); 0 for any other declaration.
   unsigned builtinIndex;
   /// For a builtin whose calls sema folds or checks itself, which one it is: a BuiltinId (see
-  /// SemaExprInternal.h); 0 for any other declaration.
+  /// SemaBuiltinInternal.h); 0 for any other declaration.
   unsigned builtinId;
 } DeclExtra;
 

@@ -6,6 +6,7 @@
 #include "SemaFunction.h"
 
 #include "SemaAttr.h"
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
 #include "SemaTag.h"

@@ -3,6 +3,7 @@
 /// prototypes, library functions, overload sets (its CheckOverload()), with Clang 18's diagnostics.
 /// What they share with the other redeclarations is SemaRedecl.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaFunction.h"
 #include "SemaRedeclInternal.h"

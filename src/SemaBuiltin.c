@@ -6,6 +6,7 @@
 /// `__builtin_va_arg`, the GNU statement expression at file scope, and the type of `__typeof__`
 /// of an expression, with Clang 18's diagnostics.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 #include "StringBuffer.h"

@@ -9,6 +9,7 @@
 
 #include "SemaInitInternal.h"
 
+#include "SemaBuiltinInternal.h"
 #include "SemaTagInternal.h"
 
 #include <string.h>

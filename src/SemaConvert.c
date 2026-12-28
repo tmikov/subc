@@ -4,6 +4,7 @@
 /// scalar values and their kinds as Clang names them, null pointer constants. Each conversion is
 /// an implicit conversion node.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 

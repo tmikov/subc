@@ -5,6 +5,7 @@
 /// first time a name is used (a library function, Clang's default error with its header), and
 /// the redeclarations of library functions with another type.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaRedeclInternal.h"
 

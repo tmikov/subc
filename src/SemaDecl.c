@@ -6,6 +6,7 @@
 /// declarator, and the tentative definitions left at the end of the translation unit. The checks of
 /// `main` and of a function definition's parameters are SemaFunction.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaFunction.h"
 #include "SemaTagInternal.h"

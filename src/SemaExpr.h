@@ -75,7 +75,7 @@ typedef struct IdentifierContext {
 
 /// An identifier in an expression (it does not name a typedef): a reference to an enumeration
 /// constant, an object or a parameter (an lvalue), a function (a function designator), a builtin
-/// function sema knows (see SemaExprInternal.h), or an overload set of more than one function
+/// function sema knows (see SemaBuiltinInternal.h), or an overload set of more than one function
 /// with the `overloadable` attribute (EXPR_OVERLOAD_REF). An undeclared one that is called is
 /// declared implicitly as `int ()`, made visible in the innermost block, with Clang's default error
 /// `call to undeclared function 'f'; ISO C99 and later do not support implicit function

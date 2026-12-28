@@ -4,6 +4,7 @@
 /// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
 /// fold an operand (Sema_foldConstant()).
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
 #include "Init.h"

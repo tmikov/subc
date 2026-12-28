@@ -5,6 +5,7 @@
 /// parameter, the default argument promotions of the others, calls to functions without a
 /// prototype. The member of an overload set a call calls is SemaOverload.c's to choose.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 

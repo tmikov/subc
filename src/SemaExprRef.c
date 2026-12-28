@@ -6,6 +6,7 @@
 /// `&`, `*`, `++` and `--`, with their value categories and Clang 18's diagnostics. Calls are
 /// SemaExprCall.c's, assignments SemaExprAssign.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 #include "SemaTagInternal.h"

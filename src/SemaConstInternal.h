@@ -10,6 +10,7 @@
 /// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
 /// `SemaInitUnion.c`, which looks for the object an initializer copies.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
 /// Whether a subexpression is an integer constant expression, as Clang's CheckICE() classifies

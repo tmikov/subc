@@ -8,6 +8,7 @@
 /// object an atomic builtin works on is given by its address, which no conversion reads. Any other
 /// such builtin whose type string gives no type (`v.`) is an expression subc does not support yet.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 

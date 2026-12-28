@@ -4,6 +4,7 @@
 /// of attributes and alignments, and the diagnostics Clang 18 gives for them. The rules of
 /// functions and overload sets are SemaRedeclFunction.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaRedeclInternal.h"
 #include "SemaTagInternal.h"

@@ -5,6 +5,7 @@
 /// sensitive), and the closest one is suggested if it is close enough and the only one that
 /// close.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
 #include "SemaTagInternal.h"
