@@ -85,6 +85,9 @@ def case_no_parse(c: Case) -> None:
                    ["--refused", "x"], ["--write-refused", "x"], ["--differing", "x"]):
         st, out = c.run(parse=False, extra=option)
         check(f"without --parse: {option[0]} is an error", st == 2 and "--parse" in out, out)
+    st, out = c.run(extra=["--differing", c.file("known", "")])
+    check("without --native: --differing is an error",
+          st == 2 and "--differing is allowed with --native only" in out, out)
 
 
 def case_only_same(c: Case) -> None:
@@ -452,10 +455,13 @@ def open_text(path: str) -> str:
 
 def totals_line(clean: int = 1, assertions: int = A_ASSERTS, bit_fields: int = 2,
                 disagreements: int = 0, unnameable: int = 0, target: str = X86,
-                compilers: str = "gcc 13.3.0 + clang 18.1.3") -> str:
-    """Return the line of the totals of a run, by default of one of a.h."""
+                compilers: str = "gcc 13.3.0 + clang 18.1.3",
+                own: Optional[Tuple[int, int]] = None) -> str:
+    """Return the line of the totals of a run, by default of one of a.h; own is the two numbers of
+    a run with --native."""
     return (f"{target}\t{compilers}\t*\tclean={clean} assertions={assertions} "
-            f"bit-fields={bit_fields} disagreements={disagreements} unnameable={unnameable}\n")
+            f"bit-fields={bit_fields} disagreements={disagreements} unnameable={unnameable}"
+            + (f" own-assertions={own[0]} own-left-out={own[1]}" if own else "") + "\n")
 
 
 def rejecting(c: Case, *families: str) -> Dict[str, dict]:
@@ -658,7 +664,9 @@ def case_totals(c: Case) -> None:
                c.run(says, extra=["--write-rejected", path]), 0, absent=("totals",))
     for line in (totals_line().replace("clean=1 ", ""), totals_line().replace("clean=1", "clean=x"),
                  totals_line().replace("clean=1", "cleaner=1"),
-                 totals_line().replace("unnameable=0", "unnameable=0 unnameable=0")):
+                 totals_line().replace("unnameable=0", "unnameable=0 unnameable=0"),
+                 totals_line().replace("\n", " own-assertions=1\n"),
+                 totals_line().replace("\n", " own-left-out=1\n")):
         expect(f"malformed: {line.split(chr(9))[3].strip()}", run(line), 1,
                "SWEEP: FAILED (bad list of rejections)", absent=("Traceback",))
     # With one compiler, whose rejections have the same second field.
@@ -856,6 +864,57 @@ def case_differing(c: Case) -> None:
            "SWEEP: FAILED (no list of differences)", absent=("--write-differing",))
 
 
+def case_own_totals(c: Case) -> None:
+    """The recorded totals of the assertions after the reference's own reading."""
+    n = len(OWN_CHECKED)
+    absent_a = {"gcc": {"unknown": {"struct S, a": "'struct S' has no member named 'a'"}}}
+
+    def run(own: Tuple[int, int], says: dict, **how) -> Tuple[int, str]:
+        path = c.file("r.txt", totals_line(own=own))
+        return run_own(c, says, "--rejected", path, **how)
+
+    expect("those recorded", run((n, 0), {}), 0, CLEAN, own_line(n), absent=("totals",))
+    expect("one is left out", run((n, 0), absent_a), 1, own_line(n - 1, 1),
+           f"FAIL totals: own-assertions {n - 1}, fewer than the {n} recorded",
+           "FAIL totals: own-left-out 1, more than the 0 recorded", "SWEEP: FAILED (totals)")
+    expect("fewer checked alone", run((n + 1, 0), {}), 1,
+           f"FAIL totals: own-assertions {n}, fewer than the {n + 1} recorded",
+           "SWEEP: FAILED (totals)", absent=("own-left-out",))
+    expect("more left out alone", run((n - 1, 0), absent_a), 1,
+           "FAIL totals: own-left-out 1, more than the 0 recorded", "SWEEP: FAILED (totals)",
+           absent=("own-assertions",))
+    expect("more checked, fewer left out", run((n - 1, 1), {}), 0,
+           f"note totals: own-assertions {n}, more than the {n - 1} recorded",
+           "note totals: own-left-out 0, fewer than the 1 recorded", absent=("FAIL",))
+    # A line without them, and a run without them.
+    line = c.file("old.txt", totals_line())
+    expect("recorded without them", run_own(c, absent_a, "--rejected", line), 0,
+           own_line(n - 1, 1), "totals: own-assertions and own-left-out not judged: not recorded "
+           f"for {X86} and gcc 13.3.0 + clang 18.1.3: record them with --write-rejected FILE",
+           absent=("FAIL",))
+    expect("the others are judged then",
+           run_own(c, {}, "--rejected", c.file("old3.txt", totals_line(clean=3))), 1,
+           "FAIL totals: clean 1, fewer than the 3 recorded")
+    expect("without --native", run((n, 0), {}, native=False), 0,
+           "totals: own-assertions and own-left-out not judged: the run is without --native",
+           absent=("FAIL",))
+    # Written.
+    expect("written over a line without them", run_own(c, absent_a, "--write-rejected", line), 0,
+           absent=("totals",))
+    new = totals_line(own=(n - 1, 1))
+    check("written over a line without them: the line", open_text(line) == new, open_text(line))
+    better = totals_line(own=(n, 0))
+    path = c.file("better.txt", better)
+    expect("written though worse", run_own(c, absent_a, "--write-rejected", path), 0,
+           "note totals: written though worse than those recorded: "
+           + better.split("\t")[3].strip() + " -> " + new.split("\t")[3].strip())
+    expect("written without --native",
+           run_own(c, {}, "--write-rejected", path, native=False), 0,
+           "note totals: written though worse than those recorded: "
+           + new.split("\t")[3].strip() + " -> " + totals_line().split("\t")[3].strip())
+    check("written without --native: the line", open_text(path) == totals_line(), open_text(path))
+
+
 def case_keep(c: Case) -> None:
     """--keep has the files of a header that fails."""
     kept = os.path.join(c.tmp, "keep")
@@ -888,6 +947,7 @@ CASES = [
     ("own_reading", case_own_reading),
     ("own_reading_fails", case_own_reading_fails),
     ("differing", case_differing),
+    ("own_totals", case_own_totals),
     ("keep", case_keep),
 ]
 
