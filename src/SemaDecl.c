@@ -743,6 +743,7 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
   // Clang's delayed typos first.
   Sema_reportLateTypos(s);
   PragmaPack_reportUnterminated(&s->pack, s->sm);
+  Sema_reportUndefined(s);
   // The last tentative definition of each object without a definition acts as one; the objects
   // in the order of their first tentative definitions, as in Clang.
   size_t count = Scope_fileDeclCount(&s->scopes);
@@ -773,5 +774,4 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
     Sema_errorIncomplete(
         s, d->nameRange.start, t, "tentative definition has type %T that is never completed", t);
   }
-  Sema_reportUndefined(s);
 }
