@@ -11,7 +11,7 @@ created: 2026-12-27T07:17:21.209Z
 creator: Tzvetan Mikov <tmikov@gmail.com>
 ---
 
-Measured 2026-12-27 at 79c9336 against Clang 18.1.3, x86-64 Linux, `-fsyntax-only -ferror-limit=0`. A named deviation (doc/superpowers/specs/2026-12-26-parser-bodies-design.md, "Recovery"); what Clang does is in doc/superpowers/research/2026-12-26-recovery.md, 1.4. Clang keeps a placeholder in the tree and reports the identifier at the end of the full expression, or at the `)`, `]` or element around it; it offers a correction only if the expression is valid with it, and builds the expression again with the correction. subc has no way to build a tree again.
+Measured 2026-12-27 against Clang 18.1.3, x86-64 Linux, `-fsyntax-only -ferror-limit=0`. A named deviation (doc/superpowers/specs/2026-12-26-parser-bodies-design.md, "Recovery"); what Clang does is in doc/superpowers/research/2026-12-26-recovery.md, 1.4. Clang keeps a placeholder in the tree and reports the identifier at the end of the full expression, or at the `)`, `]` or element around it; it offers a correction only if the expression is valid with it, and builds the expression again with the correction. subc has no way to build a tree again.
 
 1. **Order.** `int f(int); int x = f(nope, 1 = 2);`: Clang `expression is not assignable`, then `use of undeclared identifier 'nope'`; subc the reverse. With an error limit other errors are the ones seen.
 2. **A correction the expression does not fit.** `struct S { int a; } s; int cig; int x = cih + s;`: Clang `1:41: error: use of undeclared identifier 'cih'` alone; subc adds `; did you mean 'cig'?`, the note `'cig' declared here` and `1:45: error: invalid operands to binary expression ('int' and 'struct S')`. So for `int x[] = cih;` (`array initializer must be ...`), a designator's index and the condition of `__builtin_choose_expr` that are no constants, an argument of a wrong type. The same for the name of a member: `struct T { int arr[2]; } t; struct S { int a; } s; int x = t.arrr + s;`: Clang `no member named 'arrr' in 'struct T'` alone.
@@ -29,7 +29,7 @@ In the 9614 generated inputs described in doc/superpowers/research/2026-12-26-re
 - 2026-12-27T15:23:47.521Z  Tzvetan Mikov <tmikov@gmail.com>  comment
     More of 1, measured 2026-12-27 against Clang 18.1.3, x86-64 Linux, `-fsyntax-only -ferror-limit=0`, with `struct S { int a; } s; int i, arr[3];`.
 
-    - In a function body (`-Xsubc-parse-bodies`), before a missing `;`: `i = und 1;` Clang: `expected ';' after expression`, then `use of undeclared identifier 'und'`; subc the reverse. At file scope (`int x = und 1;`) the two agree.
+    - In a function body, before a missing `;`: `i = und 1;` Clang: `expected ';' after expression`, then `use of undeclared identifier 'und'`; subc the reverse. At file scope (`int x = und 1;`) the two agree.
     - `int x = und + s.nope;`: Clang `no member named 'nope' in 'struct S'`, then `use of undeclared identifier 'und'`; subc the reverse. So for `und + (i = s)`.
     - `int x = arr ? nope : 1;`: Clang has the warning `address of array 'arr' will always evaluate to 'true'` twice, before the error and after it; subc once, after it. So for `2.5 ? nope : 1` (`implicit conversion from 'double' to '_Bool' changes value from 2.5 to true`).
 - 2026-12-27T18:02:53.353Z  Tzvetan Mikov <tmikov@gmail.com>  comment
