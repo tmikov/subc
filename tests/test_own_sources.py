@@ -20,10 +20,15 @@ TIMEOUT = 100  # seconds, for one run
 FILES = 100  # as many as the script wants at least
 
 # The fake subc. Its last argument is the source file, where `// err: TEXT` is a line of its
-# diagnostics, `// status: N` its exit status and `// stops` a parser that stops early.
+# diagnostics, `// status: N` its exit status and `// stops` a parser that stops early. With
+# `// sanitizer` UBSan ends it, with the status that the options in the environment give, or 1.
 FAKE_SUBC = r"""#!/bin/sh
 for file; do :; done
 sed -n 's|^// err: ||p' "$file" >&2
+if grep -q '^// sanitizer' "$file"; then
+  case $UBSAN_OPTIONS in *exitcode=*) exit "${UBSAN_OPTIONS##*exitcode=}" ;; esac
+  exit 1
+fi
 grep -q '^// stops' "$file" || echo "var own_sources_end 'int' external 9:9"
 exit "$(sed -n 's|^// status: ||p' "$file" | grep . || echo 0)"
 """
@@ -49,12 +54,30 @@ def error(path, line, what="'asm' is not supported yet", kind="error", chain=Tru
 
 
 ASM = "{system}/swap.h"
+# The one source file that has a warning, and the warning.
+INFINITY_FILE = "ConstFloatHost.c"
+INFINITY = ["{own}/src/ConstFloatHost.c:5:9: warning: magnitude of floating-point constant too "
+            "large for type 'float'; maximum is 3.40282347E+38", "  f(INFINITY);", "    ^~~~~~~~",
+            "{system}/math.h:93:20: note: expanded from macro 'INFINITY'",
+            "#  define INFINITY HUGE_VALF", "                   ^"]
+# What may come after a diagnostic without being a part of it.
+STRAY = {
+    "UBSan": ["/tmp/build/Sema.c:12:3: runtime error: signed integer overflow: 1 + 2",
+              "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /tmp/build/Sema.c:12:3"],
+    "UBSan with notes": ["/tmp/build/Sema.c:12:3: runtime error: load of misaligned address 0x7f1",
+                         "0x7f1: note: pointer points here", " 00 00 00  01 00 00 00", "    ^"],
+    "a note of UBSan alone": ["0x7f1: note: pointer points here", " 00 00 00  01 00 00 00",
+                              "    ^"],
+    "ASan": ["=" * 65, "==12==ERROR: AddressSanitizer: heap-use-after-free", "    #0 0x1 in main"],
+    "a line of an unknown kind": ["what is this"],
+    "an empty line": [""],
+}
 
 
-def source(lines, status=1, stops=False):
-    """A source file for which subc writes lines and ends with status."""
+def source(lines, status=1, stops=False, sanitizer=False):
+    """A source file for which subc writes lines and ends with status, or by a sanitizer."""
     return "".join([*(f"// err: {x}\n" for x in lines), f"// status: {status}\n",
-                    "// stops\n" if stops else ""])
+                    "// stops\n" if stops else "", "// sanitizer\n" if sanitizer else ""])
 
 
 def run(sources, known=True, files=FILES):
@@ -91,9 +114,11 @@ def expect_ok(sources, output, **options):
 
 
 def expect_failure(sources, *texts, **options):
-    """Check that a.c alone fails, with the texts in the output; return the output."""
+    """Check that the first of the sources alone fails, with the texts in the output; return the
+    output."""
     status, out = run(sources, **options)
-    check(status == 1 and out.count("FAIL ") == 1 and "FAIL {own}/src/a.c: " in out,
+    check(status == 1 and out.count("FAIL ") == 1
+          and f"FAIL {{own}}/src/{next(iter(sources))}: " in out,
           f"status {status}, output:\n{out}")
     for text in texts:
         check(text in out, f"`{text}` in the output:\n{out}")
@@ -159,6 +184,37 @@ def case_others_beside_known():
             shown = out.partition("status 1\n")[2]
             check(shown == "\n".join(other)
                   + "\n\n100 files, 1 known errors: FAILED\n", f"{what}: shown:\n{shown}")
+
+
+def case_infinity():
+    """The warning on INFINITY is expected in one file, with the option and without; another warning
+    of that kind and the same one in another file are not."""
+    for known in (False, True):
+        expect_ok({INFINITY_FILE: source(INFINITY * 2, status=0)},
+                  "100 files, 0 known errors: OK\n", known=known)
+        expect_failure({"a.c": source(INFINITY, status=0)}, "too large", known=known)
+        expect_failure({INFINITY_FILE: source(INFINITY[:3], status=0)}, "too large", known=known)
+        # The name is in the diagnostic after it.
+        expect_failure({INFINITY_FILE: source(INFINITY[:3] + INFINITY, status=0)}, "too large",
+                       known=known)
+
+
+def case_stray_lines():
+    """What subc does not write with a diagnostic is no part of the one before it: after a known
+    error and after the warning on INFINITY it fails, and is all that is shown."""
+    for name, lines, status, count in (("a.c", error(ASM, 66), 1, 1),
+                                       (INFINITY_FILE, INFINITY, 0, 0)):
+        for what, stray in STRAY.items():
+            for after in ([], lines) if what == "UBSan" else ([],):
+                out = expect_failure({name: source(lines + stray + after, status=status)})
+                shown = out.partition(f"status {status}\n")[2]
+                check(shown == "\n".join(stray)
+                      + f"\n\n100 files, {count} known errors: FAILED\n",
+                      f"{what} in {name}: shown:\n{shown}")
+        # The sanitizer ends subc, and its report may be lost.
+        expect_failure({name: source(lines + STRAY["UBSan"], sanitizer=True)}, "status 86",
+                       "runtime error: ")
+        expect_failure({name: source(lines, sanitizer=True)}, "status 86")
 
 
 def case_status_and_end_with_known():

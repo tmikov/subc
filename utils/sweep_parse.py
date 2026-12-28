@@ -75,6 +75,7 @@ import sys
 
 import reference_compilers as rc
 import sweep_inventory
+from subc_status import split_diagnostics
 
 # The results, in the order in which they are judged; `clean` is none of them.
 KINDS = ["oracle", "rejected", "refused", "layout", "omitted", "disagreement"]
@@ -105,11 +106,6 @@ PLACE_RE = re.compile(r"^(.*?):\d+:(?:\d+:)? ")
 # An error of subc about a form of GNU C that it does not support yet, but for the one text of Clang
 # that says the same of an expression that is no GNU C.
 FORM_RE = re.compile(r"(?!expressions of this kind ).* (?:is|are) not supported yet")
-# What subc writes with a diagnostic: where its file is included, before it; its notes, after it,
-# some without a location; and the marker below its source line.
-INCLUDED_RE = re.compile(r"In file included from .+:\d+:")
-NOTE_RE = re.compile(r"(?:.+:\d+:\d+: )?note: .*")
-MARKER_RE = re.compile(r"[ ~]*\^[ ~]*")
 # The kinds of files of records: what their records are called and the fields of a line. The
 # last field is the reason, the others are the key.
 REJECTIONS = ("rejections", ("TARGET", "COMPILER", "HEADER", "REASON"))
@@ -234,27 +230,14 @@ def unsupported_form(stderr):
     """(the first error in what subc wrote to stderr, as a reason to record, None) if all of it is
     errors about forms of GNU C that subc does not support yet; (None, the first line that is not a
     part of one) if not. A sanitizer's report or a warning among them is no such part."""
-    lines = stderr.split("\n")
-    if lines[-1] == "":
-        lines.pop()
     first = None
-    in_error = False  # whether notes may follow
-    i = 0
-    while i < len(lines):
-        m = form_error(lines[i])
-        if m:
-            first = first or m
-            in_error = True
-        elif INCLUDED_RE.fullmatch(lines[i]):
-            in_error = False
-            i += 1
-            continue
-        elif not in_error or not NOTE_RE.fullmatch(lines[i]):
-            return None, lines[i]
-        # Its source line and the marker, if they are shown.
-        i += 3 if i + 2 < len(lines) and MARKER_RE.fullmatch(lines[i + 2]) else 1
-    if not in_error:
-        return None, lines[-1] if lines else ""
+    for head, lines in split_diagnostics(stderr):
+        m = form_error(head) if head is not None else None
+        if not m:
+            return None, head or lines[-1]
+        first = first or m
+    if not first:
+        return None, ""
     return " ".join(without_directory(first).split()), None
 
 

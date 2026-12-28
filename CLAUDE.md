@@ -413,7 +413,8 @@ cmake --build cmake-build-debug --target gen-templates
   `run-filecheck-tests.py` (each RUN line in a process group of its own, killed whole when it ends
   or its time is out, `--timeout`; a crash or a sanitizer's report of subc fails the test, whatever
   the RUN line says), `subc_status.py` (what the scripts that run subc share: the statuses that are
-  its own, and the one a sanitizer's report gets), `format.sh`, `sweep-system-headers.py` (compares
+  its own, the one a sanitizer's report gets, and which lines of its output are its diagnostics),
+  `format.sh`, `sweep-system-headers.py` (compares
   subc's preprocessor with a reference compiler on the machine's system headers; the headers that
   must match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and

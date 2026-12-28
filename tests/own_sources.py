@@ -29,66 +29,57 @@ import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "utils"))
+from subc_status import set_sanitizer_status, split_diagnostics
+
 # Fewer files than these are not all of them.
 MIN_FILES = 100
 TIMEOUT = 120  # seconds, for one file
 # The declaration after each file, and its line of the dump.
 END = "own_sources_end"
 END_RE = re.compile(rf"^var {END} 'int' ", re.MULTILINE)
-# A warning on a constant out of range, with what follows it up to the next warning or error.
-RANGE_RE = re.compile(r"^.*: warning: magnitude of floating-point constant too large .*\n"
-                      r"(?:(?!.*: (?:warning|error): ).*\n)*", re.MULTILINE)
-# The start of the first line of a diagnostic, but for notes; that of the lines before it, if it is
-# in a header; and either.
-DIAG_RE = re.compile(r"(?:(.*?):(\d+:\d+: )|.*?: |)(?:fatal error|error|warning): ")
-INCLUDED = "In file included from "
-NEXT_RE = re.compile(f"{INCLUDED}|{DIAG_RE.pattern}")
-UNSUPPORTED_RE = re.compile(r".*?:\d+:\d+: error: .* not supported yet\n?")
+# The errors that may be known, and the warning that is expected in one file, for this macro.
+UNSUPPORTED_RE = re.compile(r"(.*?):\d+:\d+: error: .* not supported yet")
+RANGE_RE = re.compile(r".*: warning: magnitude of floating-point constant too large .*")
+RANGE_FILE = "ConstFloatHost.c"
+RANGE_MACRO = "macro 'INFINITY'"
 
 
-def known_errors(text, own):
-    """Take the known errors out of the diagnostics text: those of what is not supported yet, at
-    places outside of the directory own. Return (the rest of the text, the first lines of the known
-    errors)."""
+def known_errors(stderr, path, own):
+    """Take the warnings expected in the file path and the known errors out of what subc wrote to
+    stderr: the errors of what is not supported yet, at places outside of the directory own, if that
+    is not None. Return (the rest of the text, the first lines of the known errors)."""
     rest, known = "", []
-    lines = text.splitlines(keepends=True)
-    start = 0
-    while start < len(lines):
-        # A diagnostic: the files that include its own, its first line, and all up to the next one.
-        first = start
-        while first < len(lines) and lines[first].startswith(INCLUDED):
-            first += 1
-        end = first + 1
-        while end < len(lines) and not NEXT_RE.match(lines[end]):
-            end += 1
-        head = lines[first] if first < len(lines) else ""
-        m = DIAG_RE.match(head) if UNSUPPORTED_RE.fullmatch(head) else None
-        if m and os.path.commonpath([own, os.path.realpath(m.group(1))]) != own:
-            known.append(head.rstrip("\n"))
-        else:
-            rest += "".join(lines[start:end])
-        start = end
+    for head, lines in split_diagnostics(stderr):
+        if head is not None:
+            m = UNSUPPORTED_RE.fullmatch(head) if own else None
+            if m and os.path.commonpath([own, os.path.realpath(m.group(1))]) != own:
+                known.append(head)
+                continue
+            if os.path.basename(path) == RANGE_FILE and RANGE_RE.fullmatch(head) \
+                    and any(RANGE_MACRO in line for line in lines):
+                continue
+        rest += "".join(line + "\n" for line in lines)
     return rest, known
 
 
 def check(cmd, path, tmp, own):
     """Parse a copy of a file, in the directory tmp; return (what is wrong, or None, the known
-    errors), see known_errors(). None is known if own is None."""
+    errors), see known_errors()."""
     copy = os.path.join(tmp, os.path.basename(path))
     with open(path, encoding="utf-8") as f:
         text = f.read()
     with open(copy, "w", encoding="utf-8") as f:
         f.write(f'#line 1 "{path}"\n{text}\nextern int {END};\n')
+    env = dict(os.environ)
+    set_sanitizer_status(env)
     try:
         p = subprocess.run(cmd + [copy], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                           timeout=TIMEOUT)
+                           timeout=TIMEOUT, env=env)
     except subprocess.TimeoutExpired:
         return f"{path}: out of time ({TIMEOUT} s)", []
-    out = p.stderr
-    if os.path.basename(path) == "ConstFloatHost.c":
-        out = RANGE_RE.sub(lambda m: "" if "macro 'INFINITY'" in m.group() else m.group(), out)
-    out, known = known_errors(out, own) if own else (out, [])
+    out, known = known_errors(p.stderr, path, own)
     if p.returncode != (1 if known else 0) or out:
         return f"{path}: status {p.returncode}\n{out}", known
     return None if END_RE.search(p.stdout) else f"{path}: not parsed to its end", known
