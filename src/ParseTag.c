@@ -199,18 +199,6 @@ static void parseStructDeclaration(Parser *p) {
     SourceMgr_popExtensionsSilenced(p->sm_);
 }
 
-/// Consume a stray `;` in a body, and those right after it on its line: Clang's extension
-/// `extra ';' inside a struct` (union) at the first.
-///
-/// \param p The parser.
-/// \param kind `struct` or `union`.
-static void extraSemi(Parser *p, const char *kind) {
-  SMLoc loc = Parser_consume(p).start;
-  while (Parser_kind(p) == TOK_SEMI && !(Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START))
-    Parser_consume(p);
-  SourceMgr_reportWarning(p->sm_, loc, WARN_EXTRA_SEMI, "extra ';' inside a %s", kind);
-}
-
 /// Parse the body of a structure or union, the current token being its `{`, as Clang's
 /// ParseStructUnionBody() does: struct-declarations, `_Static_assert`, `#pragma pack` (applied
 /// between them) and stray `;`; a missing `;` before the `}` is the extension warning `expected
@@ -230,10 +218,9 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_RECORD);
   bool inRecord = p->inRecord_;
   p->inRecord_ = true;
-  const char *kind = Keyword_spelling(head->keyword);
   while (Parser_kind(p) != TOK_RBRACE && Parser_kind(p) != TOK_EOF) {
     if (Parser_kind(p) == TOK_SEMI) {
-      extraSemi(p, kind);
+      Parser_parseExtraSemi(p, head->keyword == KW_union ? "inside a union" : "inside a struct");
       continue;
     }
     if (Parser_keyword(p) == KW__Static_assert) {

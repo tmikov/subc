@@ -33,10 +33,9 @@ static bool parseValue(Parser *p, InitItem *item) {
 ///
 /// \param p The parser.
 /// \param last Whether it is the last index of a range.
-/// \param br The bracket.
 /// \param e Receives the expression, or NULL if nothing is left of it.
 /// \return whether \p e is one.
-static bool parseIndex(Parser *p, bool last, const ParserBracket *br, Expr **e) {
+static bool parseIndex(Parser *p, bool last, Expr **e) {
   *e = last ? Parser_parseConstantExpression(p) : Parser_parseAssignmentExpression(p);
   if (*e)
     return true;
@@ -87,14 +86,14 @@ static bool pushDesignators(Parser *p) {
       return false;
     d.kind = INIT_DESIG_INDEX;
     d.lbracketLoc = br.openLoc;
-    if (!parseIndex(p, false, &br, &d.firstExpr))
+    if (!parseIndex(p, false, &d.firstExpr))
       return false;
     if (Parser_kind(p) == TOK_DOTDOTDOT) {
       SourceMgr_reportWarning(
           p->sm_, Parser_tokLoc(p), WARN_GNU_ARRAY_RANGE, "use of GNU array range extension");
       d.kind = INIT_DESIG_RANGE;
       d.ellipsisLoc = Parser_consume(p).start;
-      if (!parseIndex(p, true, &br, &d.lastExpr))
+      if (!parseIndex(p, true, &d.lastExpr))
         return false;
     }
     d.rbracketLoc = Parser_kind(p) == TOK_RBRACKET ? Parser_tokLoc(p) : p->prevEnd_;

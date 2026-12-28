@@ -84,6 +84,13 @@ bool Parser_expectSemi(Parser *p, const char *message) {
   return false;
 }
 
+void Parser_parseExtraSemi(Parser *p, const char *place) {
+  SMLoc loc = Parser_consume(p).start;
+  while (Parser_kind(p) == TOK_SEMI && !(Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START))
+    Parser_consume(p);
+  SourceMgr_reportWarning(p->sm_, loc, WARN_EXTRA_SEMI, "extra ';' %s", place);
+}
+
 /// Parse what may follow a declarator that is not a function definition, an asm label then GNU
 /// attributes (Clang's ParseAsmAttributesAfterDeclarator()); declare it, and parse its
 /// initializer if it has one (Clang's ParseDeclarationAfterDeclaratorAndAttributes()): after an
@@ -215,8 +222,11 @@ static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds
     Parser_skipMalformedDecl(p);
     return true;
   }
+  // As in Clang a `:` starts a definition, where C++ has the initializers of a constructor; not
+  // after an identifier list.
   bool isSpecifier = Parser_isDeclarationSpecifier(p, tok);
-  if (tok->kind == TOK_LBRACE || (d->chunks[0].u.function.identList && isSpecifier)) {
+  bool startsRest = d->chunks[0].u.function.identList ? isSpecifier : tok->kind == TOK_COLON;
+  if (tok->kind == TOK_LBRACE || startsRest) {
     Parser_parseFunctionDefinition(p, ds, d);
     return true;
   }

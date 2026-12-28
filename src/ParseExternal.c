@@ -41,12 +41,12 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
     memcpy(chunks, d->chunks, d->chunkCount * sizeof(DeclChunk));
     d->chunks = chunks;
     Parser_parseDeclarationList(p, &chunks[0]);
-    if (Parser_kind(p) != TOK_LBRACE) {
-      Parser_errorExpected(p, "function body after function declarator");
-      Parser_skipUntil(p, TOK_LBRACE, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-      if (Parser_kind(p) != TOK_LBRACE)
-        return;
-    }
+  }
+  if (Parser_kind(p) != TOK_LBRACE) {
+    Parser_errorExpected(p, "function body after function declarator");
+    Parser_skipUntil(p, TOK_LBRACE, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+    if (Parser_kind(p) != TOK_LBRACE)
+      return;
   }
   warnAttributesOnDefinition(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL);
@@ -280,12 +280,7 @@ static void parseExternalDeclaration(Parser *p) {
   }
   switch (Parser_kind(p)) {
   case TOK_SEMI:
-    SourceMgr_reportWarning(
-        p->sm_, Parser_tokLoc(p), WARN_EXTRA_SEMI, "extra ';' outside of a function");
-    // As Clang, once for all that stand together on a line.
-    do {
-      Parser_consume(p);
-    } while (Parser_kind(p) == TOK_SEMI && !(Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START));
+    Parser_parseExtraSemi(p, "outside of a function");
     break;
   case TOK_RBRACE:
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "extraneous closing brace ('}')");

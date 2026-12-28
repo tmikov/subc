@@ -368,11 +368,11 @@ typedef struct DeclGroup {
 ///   declarator, the declaration ends there; after one that leaves nothing of an initializer, the
 ///   tokens up to the next `,` or `;` are skipped;
 /// - a function declarator that is followed neither by what ends a declarator nor by the start
-///   of a definition is `expected function body after function declarator`, unless a
-///   declaration specifier follows (a missing `;`): nothing is declared, and the rest is skipped
-///   to the next `;`; not at file scope, one followed by a `{` is `function definition is not
-///   allowed here` at it: nothing is declared, and the body is skipped
-///   (Parser_skipMalformedDecl()); anything else is a missing `;`;
+///   of a definition (a `:` is one without an identifier list, as in Clang) is `expected function
+///   body after function declarator`, unless a declaration specifier follows (a missing `;`):
+///   nothing is declared, and the rest is skipped to the next `;`; not at file scope, one followed
+///   by a `{` is `function definition is not allowed here` at it: nothing is declared, and the body
+///   is skipped (Parser_skipMalformedDecl()); anything else is a missing `;`;
 /// - a comma followed, on the next line, by a token that cannot start a declarator was meant
 ///   for a `;`: `expected ';' at end of declaration` at the comma, and the declaration ends;
 /// - once a declarator is invalid (Declarator::invalid, set by the parser or by sema), every later
@@ -415,10 +415,10 @@ void Parser_keepVisible(Parser *p, DeclChunk *c);
 /// \param c The function derivation of the declarator, which gets the parameters.
 void Parser_parseDeclarationList(Parser *p, DeclChunk *c);
 
-/// Parse the rest of a function definition, the current token being the `{` of its body or,
-/// after an identifier list, the start of its declaration list: with `typedef`, that is `function
+/// Parse the rest of a function definition, the current token being the `{` of its body, a `:`,
+/// or after an identifier list the start of its declaration list: with `typedef`, that is `function
 /// definition declared 'typedef'` there. The declaration list is parsed first (see
-/// Parser_parseDeclarationList()): without a `{` after it, that is `expected function body after
+/// Parser_parseDeclarationList()): without a `{` then, that is `expected function body after
 /// function declarator`, and nothing is declared unless one is found before a `;`. Then warn about
 /// the attributes after its declarator (Clang's `GCC does not allow 'x' attribute in this position
 /// on a function definition`, for those GCC knows), declare it as a definition and parse the body.
@@ -437,6 +437,14 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
 /// \param message The error, without its location.
 /// \return false if the `;` is missing.
 bool Parser_expectSemi(Parser *p, const char *message);
+
+/// Consume a stray `;`, the current token, and those right after it on its line, then report one
+/// for all of them: Clang's extension warning `extra ';' outside of a function` at the first. The
+/// token after them is read before, so that what the preprocessor says of it comes first.
+///
+/// \param p The parser.
+/// \param place Where it is: `outside of a function`, `inside a struct`, `inside a union`.
+void Parser_parseExtraSemi(Parser *p, const char *place);
 
 /// Parse `_Static_assert ( constant-expression , string-literal ) ;`, the current token being
 /// `_Static_assert`, at file scope, in a block or among the members of a structure or union, as
