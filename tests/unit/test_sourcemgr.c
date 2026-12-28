@@ -411,6 +411,19 @@ static void test_notes(void) {
   SourceMgr_reportDiagnostic(&sm, &info);
   TEST_ASSERT(ctx.warningCount == 1 && ctx.noteCount == 1, "the note should be dropped too");
 
+  // Notes reported on their own go with the last diagnostic that is not a note.
+  SourceMgr_reportNote(&sm, NULL, "first");
+  SourceMgr_reportNote(&sm, NULL, "second");
+  TEST_ASSERT(ctx.noteCount == 1, "notes after a dropped warning should be dropped");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w");
+  SourceMgr_reportNote(&sm, NULL, "first");
+  SourceMgr_reportNote(&sm, NULL, "second");
+  TEST_ASSERT(ctx.noteCount == 3, "notes after a delivered warning should be delivered");
+  SourceMgr_reportWarning(&sm, NULL, WARN_SHADOW, "w");
+  SourceMgr_reportError(&sm, NULL, "e");
+  SourceMgr_reportNote(&sm, NULL, "first");
+  TEST_ASSERT(ctx.noteCount == 4, "an error after a dropped warning has its notes");
+
   SourceMgr_done(&sm);
 }
 
@@ -761,6 +774,10 @@ static void test_system_header_warnings(void) {
 
   SourceMgr_reportError(&f.sm, kIncS + 1, "e");
   TEST_ASSERT(f.ctx.lastKind == DIAG_KIND_ERROR, "an error in s.h is delivered");
+  SourceMgr_reportWarning(&f.sm, kIncS + 1, WARN_SHADOW, "w");
+  SourceMgr_reportNote(&f.sm, kIncA + 30, "n");
+  TEST_ASSERT(
+      f.ctx.lastKind == DIAG_KIND_ERROR, "the note of a warning dropped in s.h is dropped too");
 
   SourceMgr_setSystemHeaderWarnings(&f.sm, true);
   TEST_ASSERT(warnAt(&f, kIncS + 1), "a warning in s.h is delivered when turned on");

@@ -206,10 +206,12 @@ static void testOperatorWarnings(void) {
       {"(1 ?: 2, 3)", 0, "warning 1:7 left operand of comma operator has no effect"},
       {"sizeof((1, 2))", 0, ""},
       {"sizeof(char[sizeof((1, 2))])", 0, ""},
-      // An array bound in the type name of `sizeof` is evaluated. Clang gives the warning twice:
-      // the bound is not a constant, and Clang analyzes the variable length array again, which
-      // subc does not.
-      {"sizeof(int[(1, 2)])", 0, "warning 1:13 left operand of comma operator has no effect"},
+      // An array bound in the type name of `sizeof` is evaluated. The bound is not a constant, and
+      // Clang analyzes the variable length array again.
+      {"sizeof(int[(1, 2)])",
+       0,
+       "warning 1:13 left operand of comma operator has no effect / warning 1:13 left operand of "
+       "comma operator has no effect"},
       {"sizeof sizeof(int[(1, 2)])",
        0,
        "warning 1:20 left operand of comma operator has no effect"},

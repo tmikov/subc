@@ -2,9 +2,9 @@
 #define SEMAATTR_H
 
 /// \file SemaAttr.h
-/// The attributes of declarations, as sema takes them (SemaAttr.c): what each attribute subc
-/// acts on gives a declaration, with Clang 18's checks and diagnostics, and the attributes of
-/// type names and of structures, unions and enumerations.
+/// The attributes of declarations, as sema takes them (SemaAttr.c, SemaAttrTag.c): what each
+/// attribute subc acts on gives a declaration, with Clang 18's checks and diagnostics, and the
+/// attributes of type names and of structures, unions and enumerations.
 
 #include "RecordLayout.h"
 #include "SemaExpr.h"
@@ -45,6 +45,24 @@ typedef struct DeclAttrs {
   bool gnuInline;
   /// Whether a function has `overloadable`.
   bool overloadable;
+  /// The function of the `cleanup` attribute of an automatic object; NULL for none.
+  Decl *cleanup;
+  /// The first `section`, `alias` (or `ifunc`) and `weakref` that stay; NULL for none. A `weakref`
+  /// with the name of its target is an `alias` too, as in Clang.
+  const Attr *section;
+  /// See \c section.
+  const Attr *alias;
+  /// See \c section.
+  const Attr *weakref;
+  /// Whether an `alias` or `ifunc` was on the definition of a function, an error that makes the
+  /// definition invalid.
+  bool aliasOnDefinition;
+  /// Whether a function has `pure`.
+  bool isPure;
+  /// Whether a function has `const`.
+  bool isConst;
+  /// Whether it has `warn_unused_result`.
+  bool warnUnusedResult;
   /// Whether a structure, union, enumeration or member has `packed`.
   bool packed;
   /// The `mode` attribute of an enumeration, which its code applies; NULL for none.
@@ -59,54 +77,53 @@ typedef struct DeclAttrs {
   size_t keptCount;
 } DeclAttrs;
 
+/// \param kind The kind of a declaration.
+/// \param type Its type; for a typedef, the type it stands for.
+/// \return what it is for its attributes (ATTR_ON_* bits), but for what its type does not say: the
+///   storage duration of an object, `inline` and whether a member is a bit-field.
+unsigned Sema_attrOn(DeclKind kind, QualType type);
+
 /// Take the attributes of one declaration, as Clang's ProcessDeclAttributes() does, in its
 /// order: those of the specifiers (`_Alignas` among them) as written, those among the
 /// derivations, then those after the declarator (each `__attribute__` list in turn, the last
-/// one first); `noreturn`, a type attribute in Clang, before all the others. Each is checked for
-/// the declaration that has it, as Clang checks it, and one with an error has no effect:
-/// - an unknown attribute is `unknown attribute 'x' ignored`; one of ATTR_IGNORE `'x' attribute
-///   ignored`; one of ATTR_REJECT (reported by the parser) makes the declaration invalid; one
-///   subc drops is kept on a function or an object if Clang keeps it there
-///   (ATTR_FLAG_KEPT_FUNCTION, ATTR_FLAG_KEPT_OBJECT);
+/// one first); those of function types, type attributes in Clang, before all the others. Each is
+/// checked for the declaration that has it, as Clang checks it, and one with an error has no
+/// effect:
+/// - an attribute that cannot be on the declaration, or with the wrong number of arguments, is
+///   reported as Clang reports it (see attrs.def and Sema_checkAttr()); one of ATTR_REJECT
+///   (reported by the parser) makes the declaration invalid; one subc drops is kept on a function
+///   or an object if Clang keeps it there (ATTR_FLAG_KEPT_FUNCTION, ATTR_FLAG_KEPT_OBJECT);
 /// - `_Alignas`, unless the declaration cannot have it (DeclSpec::alignAsDropped): its operand
 ///   (see Sema_checkAlignment());
-/// - `aligned`: at most one argument (`'aligned' attribute takes no more than 1 argument`),
-///   which must be an integer constant (a string literal is `'aligned' attribute requires
-///   integer constant` at it), see Sema_checkAlignment(); without one, the target's default; one
-///   whose value is not known because of an error, on a typedef of a type that is known, is
-///   `requested alignment is dependent but declaration is not dependent`;
-/// - `packed`, `unused`, `may_alias`, `noreturn`, `gnu_inline`, `overloadable`,
-///   `transparent_union` take no argument (`'x' attribute takes no arguments`), `deprecated` at
-///   most two (`... takes no more than 2 arguments`), `mode` one identifier (`'mode' attribute
-///   takes one argument`, `'mode' attribute requires an identifier`);
+/// - `aligned`: its operand must be an integer constant, see Sema_checkAlignment(); without one,
+///   the target's default; one whose value is not known because of an error, on a typedef of a
+///   type that is known, is `requested alignment is dependent but declaration is not dependent`;
 /// - `packed` is `'packed' attribute ignored` but on a member;
-/// - `ms_struct` is `'ms_struct' attribute only applies to structs, unions, and classes`;
-/// - `noreturn` on what is neither a function nor of a function type under pointers and arrays
-///   is `'noreturn' only applies to function types; type here is 'T'`;
-/// - `gnu_inline` on what is not a function is `'gnu_inline' attribute only applies to
-///   functions`, on a function not declared `inline` `'gnu_inline' attribute requires function
-///   to be marked 'inline', attribute ignored`; `overloadable` on what is not a function the
-///   error `'overloadable' attribute only applies to functions`;
+/// - `noreturn` and the calling conventions on what has no function type under pointers and arrays
+///   are `'noreturn' only applies to function types; type here is 'T'`; a calling convention the
+///   target does not have is `'fastcall' calling convention is not supported for this target`;
+/// - `gnu_inline` on a function not declared `inline` is `'gnu_inline' attribute requires function
+///   to be marked 'inline', attribute ignored`;
 /// - `transparent_union` on what is not a typedef of a union is `'transparent_union' attribute
 ///   only applies to unions`; on a typedef of a union not defined `transparent_union attribute can
 ///   only be applied to a union definition; attribute ignored`; a union defined is checked (see
 ///   Sema_checkTransparentUnion()) and becomes transparent (see RecordType_setTransparentUnion());
-/// - `mode` on a function is `'mode' attribute only applies to variables, enums, typedefs, and
-///   non-static data members`; an integer mode (`QI`, `HI`, `SI`, `DI`, `TI`, `word`, `byte`,
-///   `pointer`, `unwind_word`, spelled with or without `__`) gives the integer type of its width
+/// - `mode` must have an identifier (`'mode' attribute requires an identifier`); an integer mode
+///   (`QI`, `HI`, `SI`, `DI`, `TI`, `word`, `byte`, `pointer`, `unwind_word`, spelled with or
+///   without `__`) gives the integer type of its width
 ///   (of its signedness for an integer type, else unsigned), after Clang's `type of machine mode
 ///   does not match type of base type` for a floating or `void` type and `mode attribute only
 ///   supported for integer and floating-point types` for any other non-integer type; a mode
 ///   Clang does not know is `unknown machine mode 'X'`, `XI` `unsupported machine mode 'XI'`;
 ///   the other modes Clang knows (floating, complex, vector) are subc's error `machine mode 'X'
-///   is not supported`, which makes the declaration invalid.
+///   is not supported yet`, which makes the declaration invalid.
 ///
 /// \param s The state (must not be NULL).
 /// \param kind The kind of the declaration: DECL_VAR, DECL_FUNCTION, DECL_TYPEDEF, DECL_PARAM
 ///   or DECL_FIELD (a member: `packed` applies, DeclAttrs::packed).
 /// \param ds Its specifiers, as the checks of its kind left them (must not be NULL).
 /// \param d Its declarator (must not be NULL).
-/// \param isInline Whether `inline` is written on it.
+/// \param on What the declaration is (see Sema_attrOn()).
 /// \param type Its type (for a typedef, the type it stands for), replaced by the one `mode`
 ///   gives (must not be NULL).
 /// \param out Receives what the attributes give (must not be NULL).
@@ -115,7 +132,7 @@ void Sema_processDeclAttrs(
     DeclKind kind,
     const DeclSpec *ds,
     const Declarator *d,
-    bool isInline,
+    unsigned on,
     QualType *type,
     DeclAttrs *out);
 
@@ -126,6 +143,52 @@ void Sema_processDeclAttrs(
 /// \param a What Sema_processDeclAttrs() gave (must not be NULL).
 /// \param d Its declarator (must not be NULL).
 void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarator *d);
+
+/// \param d A declaration (must not be NULL).
+/// \param kind A kind of attribute.
+/// \return the first attribute of that kind Clang keeps on it, written on it or inherited from an
+///   earlier declaration (see DeclExtra::attrs); NULL for none. `alias` and `ifunc` are not
+///   inherited.
+const Attr *Decl_findAttr(const Decl *d, AttrKind kind);
+
+/// Check the `pure` and `const` attributes written on a function, before it is merged with its
+/// earlier declarations (Clang's CheckConstPureAttributesUsage()): with both, `'const' attribute
+/// imposes more restrictions; 'pure' attribute ignored`; on one that returns `void`, `'pure'
+/// attribute on function returning 'void'; attribute ignored`, both at its name.
+///
+/// \param s The state (must not be NULL).
+/// \param fn The function, valid, its attributes applied (must not be NULL).
+void Sema_checkPureUsage(Sema *s, Decl *fn);
+
+/// Check the attributes of an object or a function that depend on its earlier declarations or on
+/// its initializer, once it has both, and drop those with an error:
+/// - `weak declaration cannot have internal linkage`, also of an object without linkage;
+/// - `weakref declaration must have internal linkage`; one with a name is then no definition;
+/// - `definition 'x' cannot also be an alias` of an object with an initializer, or of
+///   a function definition with `weakref("name")`, which is then invalid;
+/// - `'used' attribute ignored on a non-definition declaration` (and `retain`) of an object.
+///
+/// \param s The state (must not be NULL).
+/// \param d The declaration, declared (must not be NULL).
+/// \param hasBody Whether it is a function definition.
+void Sema_checkMergedAttrs(Sema *s, Decl *d, bool hasBody);
+
+/// Put an object that is defined in the section of its `section` attribute, if it has one, which
+/// what is there already may conflict with: `'x' causes a section type conflict with 'y'`.
+///
+/// \param s The state (must not be NULL).
+/// \param d The object, complete (must not be NULL).
+void Sema_enterObjectSection(Sema *s, const Decl *d);
+
+/// Compare the `section` attribute written on a declaration with that of the earlier ones:
+/// `section does not match previous declaration` if they differ; the new one stays. On an object
+/// that has none, one that is no definition gets `section attribute is specified on redeclared
+/// variable`.
+///
+/// \param s The state (must not be NULL).
+/// \param d The new declaration (must not be NULL).
+/// \param old The earlier one (must not be NULL).
+void Sema_checkMergedSection(Sema *s, const Decl *d, const Decl *old);
 
 /// The check of Clang's CheckAlignasUnderalignment() on an object with `_Alignas` and a complete
 /// type: the largest of its `_Alignas` and `aligned` values, unless 0, must not be less than the
@@ -269,11 +332,16 @@ enum {
   TAG_ATTR_MODE = 32,
   /// `ms_struct` on a structure or union.
   TAG_ATTR_MS_STRUCT = 64,
+  /// `warn_unused_result`.
+  TAG_ATTR_WARN_UNUSED_RESULT = 128,
 };
 
-/// \param a What the attributes of a tag give.
-/// \return the TAG_ATTR_* bits of what they give.
-unsigned DeclAttrs_tagBits(const DeclAttrs *a);
+/// Record on the first declaration of a tag the attributes that its definition has: their
+/// TAG_ATTR_* bits (Decl::u.tag.attrBits) and Decl::warnUnusedResult.
+///
+/// \param first The declaration (must not be NULL).
+/// \param a What the attributes of a declaration of the tag give (must not be NULL).
+void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a);
 
 /// Take the attributes after the keyword of a declaration of, or a reference to, a structure,
 /// union or enumeration that is not a definition (see Sema_processTagAttrsAt()), then, on a

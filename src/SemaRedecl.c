@@ -1,9 +1,12 @@
 /// \file SemaRedecl.c
 /// The declarations of ordinary identifiers in their scopes, and the rules for the ones that
-/// redeclare another: linkage (C11 6.2.2), composite types (6.2.7), definitions (6.9), overload
-/// sets, the merging of attributes and alignments, and the diagnostics Clang 18 gives for them.
+/// redeclare another: linkage (C11 6.2.2), composite types (6.2.7), definitions (6.9), the merging
+/// of attributes and alignments, and the diagnostics Clang 18 gives for them. The rules of
+/// functions and overload sets are SemaRedeclFunction.c's.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
+#include "SemaRedeclInternal.h"
 #include "SemaTagInternal.h"
 
 #include <assert.h>
@@ -11,16 +14,7 @@
 // ---------------------------------------------------------------------------------------------
 // Diagnostics
 
-/// Report the note Clang attaches to an error about a redeclaration, at the earlier
-/// declaration's name: `previous definition is here` or `previous declaration is here`; for a
-/// function sema declared where it was called, `previous implicit declaration is here`, or for a
-/// builtin `'f' is a builtin with type 'T'` (unless \p asDefinition). A built-in typedef has no
-/// location and gets none, as in Clang.
-///
-/// \param s The state.
-/// \param old The earlier declaration.
-/// \param asDefinition Whether to say `definition`.
-static void notePrevious(Sema *s, const Decl *old, bool asDefinition) {
+void Sema_noteEarlierDecl(Sema *s, const Decl *old, bool asDefinition) {
   if (old->implicit && !old->nameRange.start)
     return;
   if (old->implicit && !asDefinition) {
@@ -36,52 +30,43 @@ static void notePrevious(Sema *s, const Decl *old, bool asDefinition) {
       asDefinition ? "previous definition is here" : "previous declaration is here");
 }
 
-/// Report the usual note at an earlier declaration (Clang's getNoteDiagForInvalidRedeclaration):
-/// `definition` if it is a definition or a tentative definition. An object without `extern` is
-/// called one also if an error left nothing of its initializer, or it is a redefinition, although
-/// it is no definition then (DEF_NONE).
-///
-/// \param s The state.
-/// \param old The earlier declaration.
-static void notePreviousDecl(Sema *s, const Decl *old) {
-  bool object = old->kind == DECL_VAR && !(old->storage & SC_EXTERN);
-  notePrevious(s, old, object || old->definition != DEF_NONE);
+void Sema_notePreviousDecl(Sema *s, const Decl *old) {
+  bool object = old->kind == DECL_PARAM || (old->kind == DECL_VAR && !(old->storage & SC_EXTERN));
+  Sema_noteEarlierDecl(s, old, object || old->definition != DEF_NONE);
 }
 
-/// Report an error at \p d's name, naming \p d.
-///
-/// \param s The state.
-/// \param d The declaration.
-/// \param format A format with one `%s`, which receives the name.
-static void errorNamed(Sema *s, const Decl *d, const char *format) {
+void Sema_errorNamed(Sema *s, const Decl *d, const char *format) {
   SourceMgr_reportError(s->sm, d->nameRange.start, format, Decl_name(d));
 }
 
 // ---------------------------------------------------------------------------------------------
 // Declaring
 
-/// \param d An object or function declaration at file scope, alone.
-/// \return its linkage (C11 6.2.2p3-5): internal with `static`, external otherwise.
-static Linkage ownLinkage(const Decl *d) {
+/// \param s The state.
+/// \param d A declaration of an ordinary identifier, alone.
+/// \return its linkage (C11 6.2.2p3-6) in the current scope: none for an object of a block without
+///   `extern`; internal for `static` at file scope; else external.
+static Linkage ownLinkage(const Sema *s, const Decl *d) {
   if (d->kind != DECL_VAR && d->kind != DECL_FUNCTION)
     return LINKAGE_NONE;
+  if (!Sema_atFileScope(s))
+    return d->kind == DECL_FUNCTION || (d->storage & SC_EXTERN) ? LINKAGE_EXTERNAL : LINKAGE_NONE;
   return d->storage & SC_STATIC ? LINKAGE_INTERNAL : LINKAGE_EXTERNAL;
 }
 
-/// Keep \p d, which conflicts with an earlier declaration, invalid and out of sight.
-///
-/// \param s The state.
-/// \param d The declaration.
-static void keepConflicting(Sema *s, Decl *d) {
+void Sema_keepConflicting(Sema *s, Decl *d) {
   d->invalid = true;
+  // What it conflicts with may be out of sight or in a scope around: its name is then this one's.
+  Decl *kept = Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY);
+  if (!kept) {
+    Sema_makeVisible(s, d);
+    return;
+  }
   Scope_recordHidden(&s->scopes, d);
+  kept->hidesLinked = kept->hidesLinked || d->linkage != LINKAGE_NONE;
 }
 
-/// \param fn A function declaration.
-/// \return whether its body is a GNU89 inline definition (Clang's canRedefineFunction()):
-///   `extern` and `inline` written on it, and the `gnu_inline` attribute; such a body is not an
-///   external definition, and another definition may follow it.
-static bool isGnuInlineDefinition(const Decl *fn) {
+bool Sema_isGnuInlineDefinition(const Decl *fn) {
   return fn->kind == DECL_FUNCTION && fn->gnuInline && fn->isInline && (fn->storage & SC_EXTERN);
 }
 
@@ -111,16 +96,14 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
   d->mayAlias = d->mayAlias || old->mayAlias;
   d->gnuInline = d->gnuInline || old->gnuInline;
   d->transparentUnion = d->transparentUnion || old->transparentUnion;
+  d->isConst = d->isConst || old->isConst;
+  d->isPure = !d->isConst && (d->isPure || old->isPure);
+  d->warnUnusedResult = d->warnUnusedResult || old->warnUnusedResult;
 }
 
-/// Make \p d the visible declaration of its name at file scope, and record whether the name is
-/// an overload set there (Decl::overloadSet).
-///
-/// \param s The state.
-/// \param d The declaration.
-static void makeVisible(Sema *s, Decl *d) {
+void Sema_makeVisible(Sema *s, Decl *d) {
   Scope_declare(&s->scopes, d, NS_ORDINARY);
-  if (d->kind == DECL_VAR || d->kind == DECL_FUNCTION)
+  if (Sema_atFileScope(s) && (d->kind == DECL_VAR || d->kind == DECL_FUNCTION))
     Decl_defs(d)->latest = d;
   if (d->kind == DECL_FUNCTION)
     Sema_updateOverloadSet(d);
@@ -128,8 +111,8 @@ static void makeVisible(Sema *s, Decl *d) {
 
 void Sema_updateOverloadSet(Decl *d) {
   // An entity whose first declaration is invalid does not count, as Clang's lookup ignores it.
-  d->overloadSet =
-      (d->overloadable && !d->first->invalid) || (d->shadowed && d->shadowed->overloadSet);
+  const Decl *under = Scope_shadowedInScope(d);
+  d->overloadSet = (d->overloadable && !d->first->invalid) || (under && under->overloadSet);
 }
 
 void Sema_invalidateDefinition(Decl *d) {
@@ -142,11 +125,11 @@ void Sema_invalidateDefinition(Decl *d) {
       p = p->prev;
     defs->lastValid = (Decl *)p;
   }
-  if (d->kind == DECL_FUNCTION && defs->latest == d)
+  if (d->kind == DECL_FUNCTION && Scope_lookup(d->ident, NS_ORDINARY) == d)
     Sema_updateOverloadSet(d);
 }
 
-/// \param head The visible declaration of a name at file scope.
+/// \param head A visible declaration of a name, the latest of its scope, or NULL.
 /// \return the declaration a new one is checked against, as Clang's lookup finds it (its
 ///   LookupResult::resolveKind()): an entity whose first declaration is invalid is ignored,
 ///   unless there is no other; so the visible declaration of the first valid entity under
@@ -156,41 +139,46 @@ static Decl *previousDecl(Decl *head) {
   // The visible declarations of an invalid entity are on top of each other, down to its first:
   // nothing else of the name can be declared visibly after it (a later declaration redeclares it
   // or is hidden). So one step past its first per invalid entity, not one per declaration.
+  // One whose first declaration is in another scope is alone in this one: nothing was found here
+  // before it.
   while (p && p->first->invalid)
-    p = p->first->shadowed;
+    p = p->first->scopeDepth_ == p->scopeDepth_ ? Scope_shadowedInScope(p->first) : NULL;
   // The first one found is the latest declaration of its entity.
   return p ? p : head;
 }
 
 static void inheritKeptAttrs(Sema *s, Decl *d, const Decl *old);
 
-/// Link \p d to \p old, whose redeclaration it is, give it the composite type \p type,
-/// \p old's linkage and the attributes it inherits, make it the visible declaration, and
-/// report a second definition, unless the earlier one is a GNU89 inline definition.
-///
-/// \param s The state.
-/// \param d The new declaration.
-/// \param old The visible declaration of the same entity.
-/// \param type The type to give \p d.
-static void linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type) {
-  d->prev = old;
+void Sema_linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type) {
   d->first = old->first;
+  d->prev = old;
+  if (d->kind != DECL_TYPEDEF) {
+    DeclDefs *defs = Decl_defs(old);
+    if (defs->newest)
+      d->prev = defs->newest;
+    defs->newest = d;
+    defs->newestBody = Sema_bodyNumber(s);
+  }
   d->type = type;
-  d->linkage = old->linkage;
+  // A static function may follow a GNU89 inline definition.
+  if (d->kind != DECL_FUNCTION || !(d->storage & SC_STATIC))
+    d->linkage = old->linkage;
   inheritAttrs(s, d, old);
   inheritKeptAttrs(s, d, old);
   if (d->definition == DEF_FULL && d->kind != DECL_TYPEDEF) {
     // The latest valid one: an invalid definition (an earlier redefinition) does not count, as
     // in Clang.
     const Decl *p = Decl_defs(old)->lastValid;
-    if (p && !isGnuInlineDefinition(p)) {
+    if (p && !Sema_isGnuInlineDefinition(p)) {
       // Clang links a redefinition but marks it invalid.
-      errorNamed(s, d, "redefinition of '%s'");
-      notePrevious(s, p, true);
+      Sema_errorNamed(s, d, "redefinition of '%s'");
+      Sema_noteEarlierDecl(s, p, true);
       d->invalid = true;
     }
   }
-  makeVisible(s, d);
+  Sema_makeVisible(s, d);
+  if (old->scopeDepth_ == d->scopeDepth_)
+    old->replaced = true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -203,15 +191,22 @@ static bool isAlignAttr(const Attr *a) {
 }
 
 /// \param a An attribute.
+/// \return whether it is `alias` or `ifunc`, which no later declaration inherits.
+static bool isAliasAttr(const Attr *a) {
+  return a->kind == ATTR_ALIAS || a->kind == ATTR_IFUNC;
+}
+
+/// \param a An attribute.
 /// \param b Another.
 /// \return whether they are the same attribute for Clang: of the same kind, or of the same name
-///   among those subc does not act on; `aligned` and `_Alignas` are one, as in Clang.
+///   among those of a kind (`always_inline` and `noinline`); `aligned` and `_Alignas` are one, as
+///   in Clang.
 static bool sameAttr(const Attr *a, const Attr *b) {
   bool alignA = isAlignAttr(a);
   bool alignB = isAlignAttr(b);
   if (alignA || alignB)
     return alignA == alignB;
-  return a->kind == b->kind && (a->kind != ATTR_OTHER || a->info == b->info);
+  return a->kind == b->kind && (a->kind == ATTR_CONST || a->info == b->info);
 }
 
 /// \param d A declaration.
@@ -245,37 +240,29 @@ static bool listHasAttr(const Attr *const *list, size_t count, const Attr *a) {
 }
 
 /// Give \p d, which redeclares \p old, the kept attributes of the earlier declarations
-/// (DeclExtra::inherited): those \p old inherits and its own, each kind once; no alignment if one
-/// of the two is not known because of an error, as in Clang.
+/// (DeclExtra::inherited): those of \p old, then those it inherits, each kind once; no alignment
+/// if one of the two is not known because of an error, as in Clang.
 ///
 /// \param s The state.
 /// \param d The new declaration.
 /// \param old The earlier one.
 static void inheritKeptAttrs(Sema *s, Decl *d, const Decl *old) {
   const DeclExtra *o = Decl_extra(old);
-  bool alignUnknown = old->alignUnknown || d->alignUnknown;
-  size_t added = 0;
-  for (size_t i = 0; i < o->attrCount; ++i) {
-    if (!listHasAttr(o->inherited, o->inheritedCount, o->attrs[i]))
-      ++added;
-  }
-  if (!o->inheritedCount && !added)
+  if (!o->attrCount && !o->inheritedCount)
     return;
+  bool alignUnknown = old->alignUnknown || d->alignUnknown;
   DeclExtra *e = Decl_extraForWrite(d, s->alloc);
-  if (!added && !alignUnknown) {
+  if (!o->attrCount && !alignUnknown) {
     e->inherited = o->inherited;
     e->inheritedCount = o->inheritedCount;
     return;
   }
-  const Attr **list = BumpAlloc_alloc(s->alloc, (o->inheritedCount + added) * sizeof(*list));
+  // Its own first: what it inherits of the same kind does not count.
+  const Attr **list = BumpAlloc_alloc(s->alloc, (o->inheritedCount + o->attrCount) * sizeof(*list));
   size_t n = 0;
-  for (size_t i = 0; i < o->inheritedCount; ++i) {
-    if (!alignUnknown || !isAlignAttr(o->inherited[i]))
-      list[n++] = o->inherited[i];
-  }
-  for (size_t i = 0; i < o->attrCount; ++i) {
-    const Attr *a = o->attrs[i];
-    if (!listHasAttr(list, n, a) && !(alignUnknown && isAlignAttr(a)))
+  for (size_t i = 0; i < o->attrCount + o->inheritedCount; ++i) {
+    const Attr *a = i < o->attrCount ? o->attrs[i] : o->inherited[i - o->attrCount];
+    if (!isAliasAttr(a) && !listHasAttr(list, n, a) && !(alignUnknown && isAlignAttr(a)))
       list[n++] = a;
   }
   e->inherited = list;
@@ -311,6 +298,15 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
   case ATTR_GNU_INLINE:
     d->gnuInline = false;
     break;
+  case ATTR_PURE:
+    d->isPure = false;
+    break;
+  case ATTR_CONST:
+    d->isConst = false;
+    break;
+  case ATTR_WARN_UNUSED_RESULT:
+    d->warnUnusedResult = false;
+    break;
   default:
     // `mode` has changed the type, which stays.
     break;
@@ -329,16 +325,23 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
 /// \param d The new declaration.
 /// \param old The visible declaration of its entity.
 static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
-  const Decl *def = Decl_defs(old)->last;
-  if (!def)
+  const Decl *def = old->kind == DECL_PARAM ? old : Decl_defs(old)->last;
+  if (!def) {
+    const Decl *tentative = old->kind == DECL_VAR ? Decl_defs(old)->lastTentative : NULL;
+    if (tentative && Decl_findAttr(d, ATTR_ALIAS)) {
+      Sema_errorNamed(s, d, "alias definition of '%s' after tentative definition");
+      Sema_noteEarlierDecl(s, tentative, true);
+      d->invalid = true;
+    }
     return;
+  }
   if (d->ownAsmLabel && !Decl_extra(def)->asmLabel.data) {
     SourceMgr_reportWarning(
         s->sm,
         d->extra->asmLabelLoc,
         WARN_ATTRIBUTE_AFTER_DEFINITION,
         "attribute declaration must precede definition");
-    notePrevious(s, def, true);
+    Sema_noteEarlierDecl(s, def, true);
     d->extra->asmLabel = StringRef_empty();
     d->ownAsmLabel = false;
   }
@@ -349,7 +352,13 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
   const Attr **attrs = NULL;
   for (size_t i = 0; i < count; ++i) {
     const Attr *a = d->extra->attrs[i];
-    if (chainHasAttr(def, a)) {
+    if (a->kind == ATTR_ALIAS && d->kind == DECL_VAR) {
+      Sema_errorNamed(s, d, "redefinition of '%s'");
+      Sema_noteEarlierDecl(s, def, true);
+      d->invalid = true;
+    }
+    // A second definition of a function is reported as such.
+    if (isAliasAttr(a) || chainHasAttr(def, a)) {
       if (!attrs)
         attrs = BumpAlloc_alloc(s->alloc, count * sizeof(*attrs));
       attrs[kept++] = a;
@@ -367,7 +376,7 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
           a->loc,
           WARN_ATTRIBUTE_AFTER_DEFINITION,
           "attribute declaration must precede definition");
-      notePrevious(s, def, true);
+      Sema_noteEarlierDecl(s, def, true);
     }
     dropAttrEffect(d, a->kind);
   }
@@ -375,15 +384,7 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
   d->extra->attrCount = kept;
 }
 
-/// Merge the attributes of a redeclaration as Clang's mergeDeclAttributes() does: those added
-/// after the definition (see checkAttrsAfterDefinition()), then an asm label that differs from
-/// the earlier one's, `conflicting asm label` at the name, with the note `previous declaration
-/// is here` at the earlier label; the new one keeps its own.
-///
-/// \param s The state.
-/// \param d The new declaration.
-/// \param old The visible declaration of its entity.
-static void mergeAttrs(Sema *s, Decl *d, const Decl *old) {
+void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old) {
   checkAttrsAfterDefinition(s, d, old);
   const DeclExtra *oldExtra = Decl_extra(old);
   if (d->ownAsmLabel && oldExtra->asmLabel.data &&
@@ -391,23 +392,32 @@ static void mergeAttrs(Sema *s, Decl *d, const Decl *old) {
     SourceMgr_reportError(s->sm, d->nameRange.start, "conflicting asm label");
     SourceMgr_reportNote(s->sm, oldExtra->asmLabelLoc, "previous declaration is here");
   }
+  Sema_checkMergedSection(s, d, old);
 }
 
-/// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type. The
-/// new one keeps the earlier one's `aligned` if it is larger than its own.
+/// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type, not
+/// variably modified. The new one keeps the earlier one's `aligned` if it is larger than its own.
 ///
 /// \param s The state.
 /// \param d The new typedef.
 /// \param old The visible typedef of the same name.
 static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   if (old->invalid) {
-    keepConflicting(s, d);
+    Sema_keepConflicting(s, d);
     return;
   }
   QualType oldType = TypedefType_underlying(old->type);
   QualType newType = TypedefType_underlying(d->type);
   // Types with an error in it are not compared: the latest one counts.
   bool typeHasError = QualType_hasError(oldType) || QualType_hasError(newType);
+  if (!typeHasError && QualType_isVariablyModified(newType)) {
+    // C11 6.7p3.
+    Sema_error(
+        s, d->nameRange.start, "redefinition of typedef for variably-modified type %T", newType);
+    Sema_noteEarlierDecl(s, old, true);
+    Sema_keepConflicting(s, d);
+    return;
+  }
   if (!typeHasError && !QualType_isSame(oldType, newType)) {
     Sema_error(
         s,
@@ -415,15 +425,15 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
         "typedef redefinition with different types (%T vs %T)",
         newType,
         oldType);
-    notePrevious(s, old, true);
-    keepConflicting(s, d);
+    Sema_noteEarlierDecl(s, old, true);
+    Sema_keepConflicting(s, d);
     return;
   }
   // The larger `aligned` of the two stays, as in Clang (mergeAlignedAttrs()) and GCC.
   QualType type = d->type;
   if (old->alignedAttr > d->alignedAttr)
     type = TypeTable_typedef(s->types, d->ident->name, newType, old->alignedAttr);
-  linkRedeclaration(s, d, old, type);
+  Sema_linkRedeclaration(s, d, old, type);
 }
 
 /// \param d An object declaration with `_Alignas`.
@@ -505,243 +515,107 @@ static bool hasWrittenError(QualType t) {
   return QualType_error(unknownBound ? ArrayType_elementAsWritten(t) : t) != TYPE_ERROR_NONE;
 }
 
-/// Redeclare an object (Clang's MergeVarDecl).
+/// Compare the type of a new declaration of an object with that of an earlier one, and take over
+/// what it adds (Clang's MergeVarDeclTypes()). Nothing is compared with an invalid declaration's
+/// type, nor two of which one has an error in it: the new one's stays.
 ///
 /// \param s The state.
 /// \param d The new declaration.
-/// \param old The visible declaration of the same object.
-static void redeclareVar(Sema *s, Decl *d, Decl *old) {
-  mergeAttrs(s, d, old);
-  mergeAlignAs(s, d, old);
-  QualType type = d->type;
-  // Clang compares no type with an invalid declaration's, nor two of which one has an error in it,
-  // and keeps the new one's.
-  if (!old->invalid && !hasWrittenError(old->type) && !hasWrittenError(type)) {
-    if (!QualType_compatible(old->type, d->type)) {
-      Sema_error(
-          s,
-          d->nameRange.start,
-          d->definition != DEF_NONE ? "redefinition of '%s' with a different type: %T vs %T"
-                                    : "redeclaration of '%s' with a different type: %T vs %T",
-          Decl_name(d),
-          d->type,
-          old->type);
-      notePreviousDecl(s, old);
-      keepConflicting(s, d);
-      return;
-    }
-    // Objects: the later declaration's type is preferred.
-    type = TypeTable_composite(s->types, old->type, d->type);
+/// \param old The earlier one.
+/// \param merge Whether the composite type is taken over (C11 6.2.7p4).
+/// \param type The type of \p d so far; receives the composite type.
+/// \return false after `redeclaration of 'x' with a different type`: \p d is then dealt with.
+static bool mergeVarType(Sema *s, Decl *d, const Decl *old, bool merge, QualType *type) {
+  if (old->invalid || hasWrittenError(old->type) || hasWrittenError(*type))
+    return true;
+  if (!QualType_compatible(old->type, *type)) {
+    Sema_error(
+        s,
+        d->nameRange.start,
+        d->definition != DEF_NONE ? "redefinition of '%s' with a different type: %T vs %T"
+                                  : "redeclaration of '%s' with a different type: %T vs %T",
+        Decl_name(d),
+        *type,
+        old->type);
+    Sema_notePreviousDecl(s, old);
+    Sema_keepConflicting(s, d);
+    return false;
   }
-  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
-    errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
-    notePreviousDecl(s, old);
-    keepConflicting(s, d);
-    return;
-  }
+  // Objects: the later declaration's type is preferred.
+  if (merge)
+    *type = TypeTable_composite(s->types, old->type, *type);
+  return true;
+}
+
+/// \param s The state.
+/// \param d A new declaration of an object.
+/// \param old The declaration found for it.
+/// \return the format of Clang's error if the storage classes of the two make the new one invalid,
+///   which receives the name; NULL if they do not.
+static const char *storageConflict(const Sema *s, const Decl *d, const Decl *old) {
+  bool isExtern = (d->storage & SC_EXTERN) != 0;
+  bool isStatic = (d->storage & SC_STATIC) != 0;
+  bool oldLinked = old->linkage != LINKAGE_NONE;
+  if (isStatic && old->linkage == LINKAGE_EXTERNAL)
+    return "static declaration of '%s' follows non-static declaration";
   // `extern` takes the linkage of the earlier declaration (C11 6.2.2p4); without `extern` or
   // `static` an object has external linkage (6.2.2p5), which conflicts with a first `static`.
-  if (!(d->storage & (SC_EXTERN | SC_STATIC)) && (old->first->storage & SC_STATIC)) {
-    errorNamed(s, d, "non-static declaration of '%s' follows static declaration");
-    notePreviousDecl(s, old);
-    keepConflicting(s, d);
+  if (!(isExtern && oldLinked) && !isStatic && (old->first->storage & SC_STATIC))
+    return "non-static declaration of '%s' follows static declaration";
+  if (isExtern)
+    return oldLinked ? NULL : "extern declaration of '%s' follows non-extern declaration";
+  if (Sema_atFileScope(s))
+    return NULL;
+  return oldLinked ? "non-extern declaration of '%s' follows extern declaration"
+                   : "redefinition of '%s'";
+}
+
+/// Redeclare an object (Clang's MergeVarDecl). Its type is compared with that of the latest
+/// declaration of the object, in whatever scope it was, then with that of the one found.
+///
+/// \param s The state.
+/// \param d The new declaration.
+/// \param old The declaration found for it, an object or a parameter.
+/// \param merge Whether \p old was visible, so that its type is taken over (C11 6.2.7p4).
+static void redeclareVar(Sema *s, Decl *d, Decl *old, bool merge) {
+  Sema_mergeAttrs(s, d, old);
+  if (d->invalid) {
+    // An `alias` after a definition: nothing more is said of it.
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  mergeAlignAs(s, d, old);
+  QualType type = d->type;
+  const DeclDefs *defs = old->kind == DECL_VAR ? Decl_defs(old) : NULL;
+  if (defs && defs->newest && defs->newest != old) {
+    // The type of one in another function is not taken over; Clang does not look whether one in the
+    // same function is visible.
+    bool near = !defs->newestBody || defs->newestBody == Sema_bodyNumber(s);
+    if (!mergeVarType(s, d, defs->newest, merge && near, &type))
+      return;
+  }
+  if (!mergeVarType(s, d, old, merge, &type))
+    return;
+  const char *conflict = storageConflict(s, d, old);
+  if (conflict) {
+    // An array of unknown bound has that of the earlier one, and nothing more is said of it.
+    d->type = type;
+    Sema_errorNamed(s, d, conflict);
+    Sema_notePreviousDecl(s, old);
+    Sema_keepConflicting(s, d);
     return;
   }
   bool newTls = (d->storage & SC_THREAD_LOCAL) != 0;
   if (newTls != ((old->storage & SC_THREAD_LOCAL) != 0)) {
     // An error, but Clang links the two all the same.
-    errorNamed(
+    Sema_errorNamed(
         s,
         d,
         newTls ? "thread-local declaration of '%s' follows non-thread-local declaration"
                : "non-thread-local declaration of '%s' follows thread-local declaration");
-    notePreviousDecl(s, old);
+    Sema_notePreviousDecl(s, old);
   }
-  linkRedeclaration(s, d, old, type);
-}
-
-/// \param fn A function declaration.
-/// \return whether its type has a prototype, written or taken from an earlier declaration.
-static bool typeHasPrototype(const Decl *fn) {
-  return FunctionType_isPrototyped(fn->type);
-}
-
-/// Redeclare a function (Clang's MergeFunctionDecl, for C).
-///
-/// \param s The state.
-/// \param d The new declaration.
-/// \param old The visible declaration of the same function.
-static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
-  // Clang gives up after an invalid declaration, silently: the new one is invalid too.
-  if (old->invalid) {
-    keepConflicting(s, d);
-    return;
-  }
-  if (Sema_builtinChecksItsType(old)) {
-    Sema_errorBuiltinRedeclared(s, d, old);
-    keepConflicting(s, d);
-    return;
-  }
-  // A library function declared with another type replaces the builtin, with Clang's warning.
-  if (Sema_isLibraryBuiltin(old) && !QualType_compatible(old->type, d->type)) {
-    Sema_warning(
-        s,
-        d->nameRange.start,
-        WARN_INCOMPATIBLE_LIBRARY_REDECLARATION,
-        "incompatible redeclaration of library function '%s'",
-        Decl_name(d));
-    Sema_noteBuiltinType(s, Decl_name(old), old->nameRange.start, old->type);
-    makeVisible(s, d);
-    return;
-  }
-  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
-    errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
-    notePreviousDecl(s, old);
-    keepConflicting(s, d);
-    return;
-  }
-  if (old->overloadable != d->overloadable) {
-    // Clang's note goes to a declaration that has the attribute written, if any.
-    const Decl *noted = old;
-    if (old->overloadable) {
-      while (noted && (!noted->overloadable || noted->implicitOverloadable))
-        noted = noted->prev;
-    }
-    errorNamed(
-        s,
-        d,
-        old->overloadable ? "redeclaration of '%s' must have the 'overloadable' attribute"
-                          : "redeclaration of '%s' must not have the 'overloadable' attribute");
-    if (noted) {
-      SourceMgr_reportNote(
-          s->sm,
-          noted->nameRange.start,
-          old->overloadable ? "previous overload of function is here"
-                            : "previous unmarked overload of function is here");
-    }
-    d->overloadable = old->overloadable;
-    d->implicitOverloadable = old->overloadable;
-  }
-  bool newProto = d->u.function.hasPrototype;
-  bool oldProto = old->u.function.hasPrototype;
-  // A definition without a parameter type list must have as many parameters as an earlier
-  // prototype (C11 6.7.6.3p15); the note goes to the declaration that wrote the prototype.
-  if (typeHasPrototype(old) && !newProto && d->definition == DEF_FULL &&
-      FunctionType_paramCount(old->type) != FunctionType_paramCount(d->type)) {
-    errorNamed(s, d, "conflicting types for '%s'");
-    notePreviousDecl(s, oldProto ? old : old->first);
-    keepConflicting(s, d);
-    return;
-  }
-  // A declaration sema made where a function was called is not one the user wrote.
-  if (newProto != oldProto && !old->implicit) {
-    const Decl *withProto = newProto ? d : old;
-    const Decl *withoutProto = newProto ? old : d;
-    if (FunctionType_paramCount(withProto->type) != 0) {
-      // As in Clang, only the new declaration is called a definition.
-      bool withoutIsDef = withoutProto == d && d->definition == DEF_FULL;
-      bool withIsDef = withProto == d && d->definition == DEF_FULL;
-      if (FunctionType_paramCount(withoutProto->type) != 0) {
-        // Its type has parameters, which a declaration without a prototype cannot have in C23.
-        SourceMgr_reportWarning(
-            s->sm,
-            withoutProto->nameRange.start,
-            WARN_DEPRECATED_NON_PROTOTYPE,
-            "a function %s without a prototype is deprecated in all versions of C and is not "
-            "supported in C23",
-            withoutIsDef ? "definition" : "declaration");
-      } else {
-        // C23 gives `()` the meaning `(void)`, which conflicts with the other declaration.
-        SourceMgr_reportWarning(
-            s->sm,
-            withoutProto->nameRange.start,
-            WARN_DEPRECATED_NON_PROTOTYPE,
-            "a function %s without a prototype is deprecated in all versions of C and is "
-            "treated as a zero-parameter prototype in C23, conflicting with a %s %s",
-            withoutIsDef ? "definition" : "declaration",
-            withoutProto == old ? "subsequent" : "previous",
-            withIsDef ? "definition" : "declaration");
-      }
-      // A new definition without a prototype is not changed by the earlier prototype: no note.
-      if (!withoutIsDef)
-        SourceMgr_reportNote(s->sm, withProto->nameRange.start, "conflicting prototype is here");
-    }
-  }
-  if (!QualType_compatible(old->type, d->type)) {
-    errorNamed(s, d, "conflicting types for '%s'");
-    notePreviousDecl(s, old);
-    keepConflicting(s, d);
-    return;
-  }
-  mergeAttrs(s, d, old);
-  // Functions: the earlier declaration's type is preferred.
-  linkRedeclaration(s, d, old, TypeTable_composite(s->types, d->type, old->type));
-}
-
-/// \param a A parameter type.
-/// \param b Another.
-/// \return whether they are the same for overloading: the same type without its qualifiers,
-///   the alignment of `aligned` typedefs looked through (Clang's sugar).
-static bool sameParamType(QualType a, QualType b) {
-  return QualType_isSame(QualType_unqualified(a), QualType_unqualified(b));
-}
-
-/// \param a A function type.
-/// \param b Another.
-/// \return whether two functions of these types are one overload (Clang's IsOverload(), false,
-///   in C): either has no prototype, or their parameters are the same in number and types and
-///   both or neither are variadic. The return types do not count.
-static bool sameOverload(QualType a, QualType b) {
-  if (!FunctionType_isPrototyped(a) || !FunctionType_isPrototyped(b))
-    return true;
-  size_t count = FunctionType_paramCount(a);
-  if (count != FunctionType_paramCount(b) ||
-      FunctionType_isVariadic(a) != FunctionType_isVariadic(b))
-    return false;
-  for (size_t i = 0; i < count; ++i) {
-    if (!sameParamType(FunctionType_param(a, i), FunctionType_param(b, i)))
-      return false;
-  }
-  return true;
-}
-
-/// Declare a function of a name that is an overload set, or that has the `overloadable`
-/// attribute (Clang's CheckOverload() in C): it redeclares the function of the set that it is
-/// one overload with (see sameOverload(), the latest such declaration), as any function
-/// redeclares another; otherwise it is a new function of the set, visible beside the others,
-/// and without the attribute itself, when another function of the set lacks it too, Clang's
-/// `at most one overload for a given name may lack the 'overloadable' attribute` with the note
-/// `previous unmarked overload of function is here`, after which it has the attribute.
-///
-/// \param s The state.
-/// \param d The new function.
-/// \param head The visible declaration of its name, a function.
-static void declareOverload(Sema *s, Decl *d, Decl *head) {
-  const Decl *unmarked = NULL;
-  // As Clang's lookup: the latest declaration of each entity, and those of an entity whose first
-  // declaration is invalid only when that is all there is (see previousDecl()).
-  bool onlyInvalid = head->first->invalid;
-  // Only the file scope is open: every declaration of the chain is at file scope.
-  for (Decl *p = head; p; p = p->shadowed) {
-    if (p->kind != DECL_FUNCTION || Decl_defs(p)->latest != p || p->first->invalid != onlyInvalid)
-      continue;
-    if (sameOverload(p->type, d->type)) {
-      redeclareFunction(s, d, p);
-      return;
-    }
-    if (!p->overloadable && !unmarked)
-      unmarked = p;
-  }
-  if (!d->overloadable && unmarked) {
-    SourceMgr_reportError(
-        s->sm,
-        d->nameRange.start,
-        "at most one overload for a given name may lack the 'overloadable' attribute");
-    SourceMgr_reportNote(
-        s->sm, unmarked->nameRange.start, "previous unmarked overload of function is here");
-    d->overloadable = d->implicitOverloadable = true;
-  }
-  makeVisible(s, d);
+  Sema_linkRedeclaration(s, d, old, type);
 }
 
 /// Declare an enumeration constant in the current scope, in any scope (Clang's
@@ -758,74 +632,124 @@ static bool declareEnumConstant(Sema *s, Decl *d) {
     Scope_declare(&s->scopes, d, NS_ORDINARY);
     return true;
   }
-  errorNamed(
+  Sema_errorNamed(
       s,
       d,
       old->kind == DECL_ENUM_CONST ? "redefinition of enumerator '%s'" : "redefinition of '%s'");
-  notePrevious(s, old, true);
+  Sema_noteEarlierDecl(s, old, true);
   d->invalid = true;
   return false;
 }
 
-/// Redeclare an object, a function or a typedef name visible at file scope (see Sema_declare()).
-///
-/// \param s The state.
-/// \param d The new declaration, valid.
-/// \param old The visible declaration of its name, of the same kind.
-static void redeclare(Sema *s, Decl *d, Decl *old) {
-  switch (d->kind) {
-  case DECL_TYPEDEF:
-    redeclareTypedef(s, d, old);
-    break;
-  case DECL_VAR:
-    redeclareVar(s, d, old);
-    break;
-  case DECL_FUNCTION:
-    // An invalid entity found alone makes an overload set if it has the attribute.
-    if (d->overloadable || (old->first->invalid ? old->overloadable : old->overloadSet))
-      declareOverload(s, d, old);
-    else
-      redeclareFunction(s, d, old);
-    break;
-  default:
-    assert(false && "not reached");
-    break;
+void Sema_errorOtherKind(Sema *s, const Decl *d, const Decl *old) {
+  Sema_errorNamed(s, d, "redefinition of '%s' as different kind of symbol");
+  if (old->nameRange.start && old->nameRange.start == d->nameRange.start) {
+    SourceMgr_reportNote(
+        s->sm,
+        d->nameRange.start,
+        "unguarded header; consider using #ifdef guards or #pragma once");
   }
+  Sema_noteEarlierDecl(s, old, true);
 }
 
-/// Declare an object, a function or a typedef name at file scope (see Sema_declare()).
+/// Find what a new declaration is checked against, as Clang's HandleDeclarator() and
+/// checkForConflictWithNonVisibleExternC() do: what the current scope has of its name; for one with
+/// linkage in a block also what the scopes around have, but for names without linkage; the builtin
+/// of the name, for an object with external linkage or a function of a block; else, for one with
+/// linkage, the first declaration of a closed block (Ident::linked). The scopes around one that has
+/// an invalid declaration with linkage (Decl::hidesLinked) are not looked into.
+///
+/// \param s The state.
+/// \param d The new declaration, its own linkage known.
+/// \param merge Receives whether what is found is visible, so that its type is taken over (C11
+///   6.2.7p4): not one that a name without linkage hides.
+/// \return the declaration, or NULL.
+static Decl *findPrevious(Sema *s, const Decl *d, bool *merge) {
+  *merge = true;
+  Decl *old = previousDecl(Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY));
+  if (old || d->linkage == LINKAGE_NONE)
+    return old;
+  bool fileScope = Sema_atFileScope(s);
+  if (!fileScope) {
+    old = Scope_lookup(d->ident, NS_ORDINARY);
+    while (old && old->linkage == LINKAGE_NONE) {
+      *merge = false;
+      if (old->hidesLinked)
+        return d->ident->linked;
+      old = old->shadowed;
+    }
+    old = previousDecl(old);
+    if (old)
+      return old;
+  }
+  // A function of the file scope takes the place of the builtin, and is checked against its type
+  // alone: Sema_checkBuiltinRedeclaration().
+  if (d->linkage == LINKAGE_EXTERNAL && (d->kind == DECL_VAR || !fileScope)) {
+    old = Sema_declareBuiltin(s, d->ident, d->nameRange);
+    if (old)
+      return old;
+  }
+  *merge = false;
+  return d->ident->linked;
+}
+
+/// Declare an object, a function or a typedef name in the file scope or a block (see
+/// Sema_declare()).
 ///
 /// \param s The state.
 /// \param d The declaration.
-static void declareAtFileScope(Sema *s, Decl *d) {
+static void declareOrdinary(Sema *s, Decl *d) {
   assert(
       (d->kind == DECL_VAR || d->kind == DECL_FUNCTION || d->kind == DECL_TYPEDEF) &&
-      "not an ordinary identifier of the file scope");
+      "not a parameter nor an enumeration constant");
   assert(
       (d->kind != DECL_FUNCTION || d->invalid ||
-       d->u.function.hasPrototype == FunctionType_isPrototyped(d->type)) &&
-      "a function's type has a prototype iff it has a parameter type list");
+       (d->u.function.hasPrototype || Decl_hasIdentifierList(d)) ==
+           FunctionType_isPrototyped(d->type)) &&
+      "a function's type has a prototype iff it has a parameter type list, or an identifier list "
+      "in a definition");
+  bool fileScope = Sema_atFileScope(s);
   if (d->kind == DECL_VAR && d->definition == DEF_NONE && !(d->storage & SC_EXTERN))
-    d->definition = DEF_TENTATIVE;
-  d->linkage = ownLinkage(d);
+    d->definition = fileScope ? DEF_TENTATIVE : DEF_FULL;
+  d->linkage = ownLinkage(s, d);
+  d->inBlock = !fileScope;
 
-  Decl *old = previousDecl(Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY));
-  if (!old && d->kind == DECL_FUNCTION && !d->invalid && !Sema_checkBuiltinRedeclaration(s, d)) {
-    keepConflicting(s, d);
-  } else if (!old) {
-    makeVisible(s, d);
-  } else if (d->invalid) {
-    // Not checked; the earlier declaration stays in force.
-    Scope_recordHidden(&s->scopes, d);
-  } else if (old->kind != d->kind) {
-    errorNamed(s, d, "redefinition of '%s' as different kind of symbol");
-    notePrevious(s, old, true);
-    keepConflicting(s, d);
+  if (d->invalid) {
+    // Not checked; an earlier declaration of the same scope stays in force.
+    Sema_keepConflicting(s, d);
   } else {
-    redeclare(s, d, old);
+    bool merge;
+    Decl *old = findPrevious(s, d, &merge);
+    if (d->kind == DECL_FUNCTION && (!old || old == d->ident->linked) &&
+        !Sema_checkBuiltinRedeclaration(s, d)) {
+      Sema_keepConflicting(s, d);
+    } else if (!old) {
+      Sema_makeVisible(s, d);
+    } else if (old->kind != d->kind && !(d->kind == DECL_VAR && old->kind == DECL_PARAM)) {
+      Sema_errorOtherKind(s, d, old);
+      Sema_keepConflicting(s, d);
+    } else if (d->kind == DECL_TYPEDEF) {
+      redeclareTypedef(s, d, old);
+    } else if (d->kind == DECL_VAR) {
+      redeclareVar(s, d, old, merge);
+    } else if (d->overloadable || (old->first->invalid ? old->overloadable : old->overloadSet)) {
+      // An invalid entity found alone makes an overload set if it has the attribute.
+      Sema_declareOverload(s, d, old, merge);
+    } else {
+      Sema_redeclareFunction(s, d, old, merge);
+    }
   }
-  if (d->kind != DECL_TYPEDEF)
-    Decl_recordDefinition(d);
+  if (d->kind == DECL_TYPEDEF)
+    return;
+  if (d->isAlias && d->linkage == LINKAGE_EXTERNAL && Decl_findAttr(d, ATTR_WEAKREF)) {
+    // An error, which Sema_checkMergedAttrs() reports.
+    d->isAlias = false;
+    d->definition = DEF_NONE;
+  }
+  Decl_recordDefinition(d);
+  if (!fileScope && d->first == d && !d->invalid && d->linkage == LINKAGE_EXTERNAL &&
+      !d->ident->linked && !Sema_isBuiltinName(d->ident))
+    d->ident->linked = d;
 }
 
 /// Declare a parameter in the scope of a function's parameters (Clang's ActOnParamDeclarator()):
@@ -842,7 +766,7 @@ static void declareParam(Sema *s, Decl *d) {
   }
   SourceMgr_reportError(
       s->sm, d->nameRange.start, "redefinition of parameter '%s'", Decl_name(old));
-  notePrevious(s, old, false);
+  Sema_noteEarlierDecl(s, old, false);
   d->ident = NULL;
   d->invalid = true;
 }
@@ -854,19 +778,15 @@ bool Sema_declare(Sema *s, Decl *d) {
     return declareEnumConstant(s, d);
   switch (Scope_currentKind(&s->scopes)) {
   case SCOPE_FILE:
-    declareAtFileScope(s, d);
+  case SCOPE_BLOCK:
+  case SCOPE_CONTROL:
+    declareOrdinary(s, d);
     return true;
   case SCOPE_PROTOTYPE:
     assert(d->kind == DECL_PARAM && "only parameters are declared in a prototype");
     declareParam(s, d);
     return true;
-  case SCOPE_BLOCK:
-  case SCOPE_FUNCTION:
-    break;
   }
-  // Declarations in a block take their branch here: objects (with and without `extern`), typedef
-  // names and functions, with C11 6.2.2p4's linkage for a block-scope `extern`, and labels in
-  // the function's scope.
-  assert(false && "declarations in a block are not parsed yet");
+  assert(false && "unknown kind of scope");
   return true;
 }

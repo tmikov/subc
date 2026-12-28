@@ -2,7 +2,8 @@
 #define SEMAEXPR_H
 
 /// \file SemaExpr.h
-/// The expressions of sema (SemaExpr.c) and the constant expressions that declarations need
+/// The expressions of sema (SemaExpr.c, and SemaExprTrait.c, SemaExprBinary.c, SemaExprCond.c and
+/// the others named at their functions) and the constant expressions that declarations need
 /// (SemaConst.c): the parser hands sema the operands and operators of each expression, which sema
 /// builds into typed trees (Expr.h), and asks it for the value of those a declaration needs.
 
@@ -37,8 +38,8 @@
 /// \param s The state (must not be NULL).
 /// \param range Where the expression is written.
 /// \param loc Where diagnostics about it as an operand would point.
-/// \param subs The operands it was made of that are left, none NULL; copied into the
-///   compilation's arena. May be NULL if \p count is 0.
+/// \param subs The operands it was made of that are left, none NULL; copied into its
+///   arena. May be NULL if \p count is 0.
 /// \param count Their number.
 /// \return the node (SemaRecovery.c).
 Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, size_t count);
@@ -64,22 +65,29 @@ typedef struct IdentifierContext {
   bool typeCast;
   /// Whether a `)` follows it.
   bool beforeRParen;
+  /// Whether a `break` may be there, were it a statement.
+  bool canBreak;
+  /// Whether a `continue` may be there.
+  bool canContinue;
+  /// Whether a `case` or a `default` may be there.
+  bool canCase;
 } IdentifierContext;
 
 /// An identifier in an expression (it does not name a typedef): a reference to an enumeration
 /// constant, an object or a parameter (an lvalue), a function (a function designator), a builtin
-/// function sema knows (see SemaExprInternal.h), or an overload set of more than one function
+/// function sema knows (see SemaBuiltinInternal.h), or an overload set of more than one function
 /// with the `overloadable` attribute (EXPR_OVERLOAD_REF). An undeclared one that is called is
-/// declared implicitly as `int ()`, made visible at file scope, with Clang's default error `call
-/// to undeclared function 'f'; ISO C99 and later do not support implicit function declarations`
+/// declared implicitly as `int ()`, made visible in the innermost block, with Clang's default error
+/// `call to undeclared function 'f'; ISO C99 and later do not support implicit function
+/// declarations`
 /// (with the notes `did you mean 'g'?` and `'g' declared here` for a function it may have meant,
 /// see Sema_correctFunction()), or `use of unknown builtin '__builtin_x'` for a name of that form;
 /// any other undeclared one is the error `use of undeclared identifier 'x'`, with Clang's typo
 /// correction (see Sema_correctIdentifier()): `...; did you mean 'y'?` and the note `'y' declared
 /// here`, the reference then made to `y`; for a keyword suggested, a reference to an empty
 /// overload set if a `)` follows (Clang's recovery), else the keyword the parser takes in place of
-/// the identifier; without a correction, a recovery expression. An invalid declaration is one too,
-/// without a diagnostic.
+/// the identifier, whether an expression may start with it or not; without a correction, a recovery
+/// expression. An invalid declaration is one too, without a diagnostic.
 ///
 /// \param s The state (must not be NULL).
 /// \param id The identifier (must not be NULL).
@@ -97,7 +105,7 @@ Expr *Sema_actOnIdentifier(
 
 /// A string literal (C11 6.4.5), adjacent ones joined: an lvalue of type array of `char` (also
 /// for `u8`), of the target's wchar_t, char16_t or char32_t, of the length of its contents and
-/// the terminating NUL. Its contents are copied into the compilation's arena.
+/// the terminating NUL. Its contents are copied into its arena (Sema::cur).
 ///
 /// \param s The state (must not be NULL).
 /// \param tok A TOK_STRING token (must not be NULL).
@@ -333,9 +341,9 @@ Expr *Sema_actOnOffsetOf(
     unsigned count,
     SMLoc end);
 
-/// Report a GNU statement expression at file scope, as Clang does: the extension `use of GNU
+/// Report a GNU statement expression, at file scope as Clang does: the extension `use of GNU
 /// statement expression extension` at the `{`, then the error `statement expression not allowed
-/// at file scope` at the `(`.
+/// at file scope` at the `(`; in a function body that it is not supported yet.
 ///
 /// \param s The state (must not be NULL).
 /// \param lparenLoc The `(`.
@@ -347,9 +355,12 @@ void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc);
 /// Clang's `invalid application of 'typeof' to bit-field`, an overload set or a builtin function
 /// not called as for `sizeof`, at the operand (its `(`).
 ///
+/// Of a parameter `int a[n]`, `__typeof__(a)` is `int *` (C11 6.7.6.3p7), which is not variably
+/// modified: `extern __typeof__(a) x;`, a member of that type and a function that returns it are
+/// valid, as in GCC. Clang rejects them.
+///
 /// \param s The state (must not be NULL).
-/// \param e The operand, its parentheses included, or
-///   NULL.
+/// \param e The operand, its parentheses included, or NULL.
 /// \param lparenLoc The `(`.
 /// \return the type, also of an expression with an error that shows it; a NULL type after an error
 ///   and for one that is not checked (see Expr_isUnchecked()).
@@ -407,7 +418,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
 /// `int`), none for the comma (whose type is the right operand's). An operand of the wrong type
 /// (not arithmetic, or for `% << >> & ^ |` not an integer) is Clang's `invalid operands to binary
 /// expression ('T1' and 'T2')` at the operator. In an evaluated expression (see
-/// Sema::evaluated), a division by zero, a shift count out of range and an index out of bounds
+/// EVAL_EVALUATED), a division by zero, a shift count out of range and an index out of bounds
 /// are Clang's warnings.
 ///
 /// \param s The state (must not be NULL).
@@ -419,12 +430,12 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
 Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 
 /// The conditional operator (C11 6.5.15) on a scalar condition (promoted) and operands that
-/// take their default conversions: of arithmetic types the usual arithmetic conversions; the
-/// same structure or union; `void` (on one side only, a C99 extension); a pointer and a null
-/// pointer constant, the pointer's type; a pointer to `void` and an object pointer, `void *` with
-/// the qualifiers of both; two pointers (or block pointers) to compatible types, the composite
-/// type, otherwise `void *` with Clang's warning `pointer type mismatch ('T1' and 'T2')`; a
-/// pointer and an integer, the pointer's type with `pointer/integer type mismatch in conditional
+/// take their default conversions (SemaExprCond.c): of arithmetic types the usual arithmetic
+/// conversions; the same structure or union; `void` (on one side only, a C99 extension); a pointer
+/// and a null pointer constant, the pointer's type; a pointer to `void` and an object pointer,
+/// `void *` with the qualifiers of both; two pointers (or block pointers) to compatible types, the
+/// composite type, otherwise `void *` with Clang's warning `pointer type mismatch ('T1' and 'T2')`;
+/// a pointer and an integer, the pointer's type with `pointer/integer type mismatch in conditional
 /// expression`. Others are Clang's `incompatible operand types ('T1' and 'T2')` at the `?`; a
 /// condition not scalar `used type 'T' where arithmetic or pointer type is required`, also at the
 /// `?`. A condition whose truth is known from integer constants (`1
@@ -441,10 +452,10 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 Expr *
 Sema_actOnConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs);
 
-/// GNU `a ?: b`: the conditional operator whose second operand is the value of its condition
-/// (see Expr::u.conditional), its type that of Sema_actOnConditional() for the converted
-/// condition and the third operand. Clang's extension `use of GNU ?: conditional expression
-/// extension, omitting middle operand` at the `:`.
+/// GNU `a ?: b` (SemaExprCond.c): the conditional operator whose second operand is the value of
+/// its condition (see Expr::u.conditional), its type that of Sema_actOnConditional() for the
+/// converted condition and the third operand. Clang's extension `use of GNU ?: conditional
+/// expression extension, omitting middle operand` at the `:`.
 ///
 /// \param s The state (must not be NULL).
 /// \param cond The condition, or NULL.
@@ -489,11 +500,11 @@ Expr *Sema_readIfAtomic(Sema *s, Expr *e);
 /// \return the node, or NULL.
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 
-/// `sizeof` or `_Alignof` (any spelling) of a type name, with the type `size_t`. A function
-/// type and `void` are Clang's extension `invalid application of 'sizeof' to a function type`
-/// (`a void type`; `alignof` for the other operator), which counts their size and alignment as
-/// 1; an incomplete type is the error `invalid application of 'sizeof' to an incomplete type
-/// 'T'`.
+/// `sizeof` or `_Alignof` (any spelling) of a type name, with the type `size_t`
+/// (SemaExprTrait.c). A function type and `void` are Clang's extension `invalid application of
+/// 'sizeof' to a function type` (`a void type`; `alignof` for the other operator), which counts
+/// their size and alignment as 1; an incomplete type is the error `invalid application of 'sizeof'
+/// to an incomplete type 'T'`.
 ///
 /// \param s The state (must not be NULL).
 /// \param spelling KW_sizeof, KW__Alignof, KW___alignof or KW___alignof__.
@@ -503,13 +514,76 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type, SMLoc end);
 
+/// Where an operand of `sizeof`, `_Alignof` or `typeof`, or a type name in an expression, starts,
+/// for what is built again of it (see SemaContext.h).
+///
+/// \param s The state (must not be NULL).
+/// \return what to give Sema_finishOperand() or Sema_finishTypeName().
+size_t Sema_markAgain(const Sema *s);
+
+/// The start of the bound of an array, after Sema_enterContext(), or of the parameters of a
+/// function.
+///
+/// \param s The state (must not be NULL).
+/// \return what to give Sema_finishBound() and Sema_setBoundRuns(), valid until the end of the
+///   type name; 0 if the bound is not built again.
+size_t Sema_startBound(Sema *s);
+
+/// The end of the bound of an array, or of the parameters of a function.
+///
+/// \param s The state (must not be NULL).
+/// \param bound What Sema_startBound() gave.
+/// \param e The bound; NULL for parameters, or if nothing is left of it.
+void Sema_finishBound(Sema *s, size_t bound, const Expr *e);
+
+/// Record that a bound is that of an array of variable length, which runs when it is built again.
+///
+/// \param s The state (must not be NULL).
+/// \param bound What Sema_startBound() gave.
+void Sema_setBoundRuns(Sema *s, size_t bound);
+
+/// The end of a type name or of a parameter, once its type is made. How its bounds are evaluated
+/// when it is built again is then known; Clang builds that of the innermost array first. If the
+/// type has an error, the operand around it has one too.
+///
+/// \param s The state (must not be NULL).
+/// \param mark What Sema_markAgain() gave before it.
+void Sema_finishTypeName(Sema *s, size_t mark);
+
+/// Whether the operand of `sizeof`, `_Alignof` or `typeof` is evaluated.
+typedef enum OperandRun {
+  /// It is not: any other expression.
+  OPERAND_RUN_NONE,
+  /// It is not, but it is a type name: Clang builds it again, with an operand it is in, in the
+  /// context around its operator.
+  OPERAND_RUN_AROUND,
+  /// It is. The operator is `sizeof`, the operand a type name of a variably modified type (see
+  /// QualType_isVariablyModified()) or an expression whose type is an array of variable length (see
+  /// QualType_isVariableArray()), and the operator has no error; or it is `typeof`, the operand an
+  /// expression of a variably modified type.
+  OPERAND_RUN,
+} OperandRun;
+
+/// The end of an operand of `sizeof`, `_Alignof` or `typeof`, after Sema_leaveContext() and once
+/// the operator is checked. If the operand runs and the operator is not itself in an operand that
+/// is not evaluated, what it gives when it is built again is given now: in a constant expression
+/// only the warnings about unused values, and what its bounds of variable length do. It stays for
+/// the `sizeof` around this one, if there is one, but for what does not run there.
+///
+/// \param s The state (must not be NULL).
+/// \param mark What Sema_markAgain() gave before the operand.
+/// \param run Whether it runs.
+void Sema_finishOperand(Sema *s, size_t mark, OperandRun run);
+
 /// `sizeof` or `_Alignof` (any spelling) of an expression, with the type `size_t`, checked as
-/// Sema_actOnTraitType() checks the expression's type. `_Alignof` so spelled is Clang's
-/// extension warning `'_Alignof' applied to an expression is a GNU extension`; `__alignof` and
-/// `__alignof__` are silent. Side effects in the operand are `expression with side effects has
-/// no effect in an unevaluated context`; an array decayed to the pointer that is the type of a
-/// binary operand of `sizeof`, `sizeof on pointer operation will return size of 'int *' instead
-/// of 'int[3]'`. The alignment of an object or a member is its declaration's (see
+/// Sema_actOnTraitType() checks the expression's type (SemaExprTrait.c). `_Alignof` so spelled is
+/// Clang's extension warning `'_Alignof' applied to an expression is a GNU extension`; `__alignof`
+/// and `__alignof__` are silent. Side effects in the operand are `expression with side effects has
+/// no effect in an unevaluated context`; a parameter written as an array as the operand of
+/// `sizeof`, `sizeof on array function parameter will return size of 'int *' instead of 'int[3]'`,
+/// with the note `declared here`; an array decayed to the pointer that is the type of a binary
+/// operand of `sizeof`, `sizeof on pointer operation will return size of 'int *' instead of
+/// 'int[3]'`. The alignment of an object or a member is its declaration's (see
 /// Expr::u.trait.declAlign).
 ///
 /// \param s The state (must not be NULL).
@@ -538,8 +612,8 @@ bool Sema_literalValue(const Expr *e, uint64_t *value);
 /// Where a declaration needs the value of a constant expression, and so which of Clang 18's
 /// rules apply. Every context takes an integer constant expression (C11 6.6p6, as Clang decides
 /// it), with Clang's warning `overflow in expression; result is V with type 'T'` at each of its
-/// evaluated operations that overflows, but CONST_ATTRIBUTE_ARG; they differ in what they make
-/// of another expression, which is evaluated with Clang's evaluator's rules.
+/// evaluated operations that overflows, but CONST_ATTRIBUTE_ARG and CONST_CASE; they differ in what
+/// they make of another expression, which is evaluated with Clang's evaluator's rules.
 typedef enum ConstContext {
   /// The bound of an array outside a structure or union. Any other bound makes a variable length
   /// array, without a diagnostic: a declaration at file scope then folds it, or reports it, at
@@ -559,6 +633,9 @@ typedef enum ConstContext {
   CONST_ENUMERATOR,
   /// The width of a bit-field: as CONST_ENUMERATOR.
   CONST_BIT_WIDTH,
+  /// The constant of a `case`: as CONST_ENUMERATOR, but its overflows are reported as those of any
+  /// full expression, when it is finished.
+  CONST_CASE,
   /// The condition of `_Static_assert`, converted to `_Bool` by the caller: as CONST_ENUMERATOR,
   /// but its error is `static assertion expression is not an integral constant expression`.
   CONST_STATIC_ASSERT,
@@ -654,6 +731,27 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init);
 /// \return false after the error.
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 
+/// Evaluate the initializer tree of a compound literal with automatic storage duration, which may
+/// have any expression in it, for the constant expressions that read the literal: as
+/// Sema_checkStaticInit(), but that an expression is constant if it has a value, be it the address
+/// of an automatic object, and that nothing is reported.
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+/// \param cacheValues Whether the values are kept.
+/// \return what its expressions report, to the first that is not constant, in the arena set now;
+///   NULL if there is nothing.
+const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
+
+/// Evaluate the initializer tree of an object of a constant type with automatic storage duration,
+/// for the constant expressions that read the object (Clang's VarDecl::evaluateValue()): the values
+/// are kept as Sema_checkStaticInit() keeps them, to the first expression that would not be a
+/// constant there, and nothing is reported.
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+void Sema_evaluateConstInit(Sema *s, Init *init);
+
 /// The most times the diagnostics of one element are reported again for the other elements that
 /// come out the same: those of a stretch of a GNU range (SemaInitDesig.c), those of a run in the
 /// walks of an initializer tree (SemaExprConv.c, SemaConstCheck.c). Clang reports them for each
@@ -700,9 +798,10 @@ void Sema_finishInitList(InitList *list);
 /// \return false after an error.
 bool Sema_checkDesignatorIndex(Sema *s, Expr *index, uint64_t *value);
 
-/// A compound literal (C11 6.5.2.5), as Clang's BuildCompoundLiteralExpr() makes it: of a
-/// variable length array type, a list that is not empty is `variable-sized object may not be
-/// initialized` at the `(`; of another incomplete type (but an array of unknown bound and a
+/// A compound literal (C11 6.5.2.5), as Clang's BuildCompoundLiteralExpr() makes it: of an
+/// array of variable length, a list that is not empty makes it one of constant length, with Clang's
+/// extension warning, or, if that cannot be done, is `variable-sized object may not be
+/// initialized`, both at the `(`; of another incomplete type (but an array of unknown bound and a
 /// function type), `variable has incomplete type 'T'` with its note; of a type that is not an
 /// aggregate, a designator is `initialization of non-aggregate type 'T' with a designated
 /// initializer list` at the `(`; then the list is checked as an initializer of the literal's
@@ -724,7 +823,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// gets VAR_CONST_VALUE, one whose initializer does not VAR_CONST_NOT_CONSTANT; a structure, a
 /// union or an array gets VAR_CONST_VALUE when the check of its initializer kept the value of
 /// every expression in it (see Sema_checkStaticInit()) and the tree has no update (Clang's
-/// evaluator does not take a DesignatedInitUpdateExpr).
+/// evaluator does not take a DesignatedInitUpdateExpr). The value goes where the initializer is,
+/// whose arena is the one set (see Sema_setArena()).
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The definition, a DECL_VAR with its converted initializer (must not be NULL).
@@ -752,8 +852,7 @@ typedef enum VMFold {
   VM_FOLD_NONE,
   /// Every variable length array in it was folded to a constant array.
   VM_FOLD_FOLDED,
-  /// A bound did not fold, or is inside an atomic type, where none is folded, or has no valid value
-  /// and is under a typedef name or a `__typeof__`.
+  /// A bound did not fold, or is where none is folded.
   VM_FOLD_NOT_CONSTANT,
   /// A bound folded to a negative value.
   VM_FOLD_NEGATIVE,
@@ -761,30 +860,42 @@ typedef enum VMFold {
   VM_FOLD_TOO_LARGE,
 } VMFold;
 
-/// \param t A type.
-/// \return whether it is a variable length array, or an array of arrays one of which is (Clang's
-///   choice of `variable length array declaration not allowed at file scope` over `variably
-///   modified type declaration not allowed at file scope`), none under a bound that is unknown or
-///   has an error.
-bool Sema_isVariableLengthArray(QualType t);
-
 /// Fold the variable length arrays of the variably modified type of a declaration that cannot
-/// have one (at file scope, a member), as Clang's TryToFixInvalidVariablyModifiedType() does:
-/// through pointers and arrays, the bound of each variable length array, the innermost first, is
+/// have one, as Clang's TryToFixInvalidVariablyModifiedType() does: through the pointers and the
+/// arrays of variable length of the declarator, the bound of each array, the innermost first, is
 /// folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this host
 /// cannot compute make it fail), and must be neither negative nor so large that its array is too
-/// large. A variable length array inside an atomic type, as in `_Atomic(int (*)[n])`, is not
-/// folded, nor then is one outside it. Clang does not fold one under a typedef name or a
-/// `__typeof__` either: it is folded here, but a bound that is negative or too large is then only
-/// one that did not fold. Nothing is reported.
+/// large. A variable length array anywhere else is not folded, nor then is one outside it: under a
+/// typedef name or a `__typeof__` (after `const int n = 3;` `static __typeof__(int[n]) x;` is an
+/// error, `static int x[n];` is folded), in the elements of an array of constant length (`int
+/// (*x[2])[n]`), in the return type of a function or in an atomic type. Nothing is reported.
 ///
 /// \param s The state (must not be NULL).
 /// \param t The type.
-/// \param fixed Receives the type with constant arrays for VM_FOLD_FOLDED, its sugar dropped
-///   above the innermost variable length array (must not be NULL).
+/// \param fixed Receives the type with constant arrays for VM_FOLD_FOLDED (must not be NULL).
 /// \param bound Receives, for VM_FOLD_TOO_LARGE, the bound that makes its array too large
 ///   (must not be NULL).
 /// \return what was made of the type.
 VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound);
+
+/// Report how a variably modified type was folded: the warning `variable length array folded to
+/// constant array as an extension`, `array size is negative` or `array is too large (N elements)`.
+///
+/// \param s The state (must not be NULL).
+/// \param loc Where: the name of the declaration, or what stands for it.
+/// \param fold What Sema_foldVariablyModified() returned: VM_FOLD_FOLDED, VM_FOLD_NEGATIVE or
+///   VM_FOLD_TOO_LARGE.
+/// \param bound The bound of an array that is too large (must not be NULL).
+void Sema_reportFold(Sema *s, SMLoc loc, VMFold fold, const ConstValue *bound);
+
+/// Fold a type that may not be variably modified and report what was made of it (Clang's
+/// tryToFixVariablyModifiedVarType()): see Sema_foldVariablyModified() and Sema_reportFold().
+///
+/// \param s The state (must not be NULL).
+/// \param loc Where the diagnostics go.
+/// \param type The type, replaced by the folded one (must not be NULL).
+/// \param failure The error if it is no constant; NULL for none.
+/// \return whether the type is not variably modified now.
+bool Sema_foldOrReport(Sema *s, SMLoc loc, QualType *type, const char *failure);
 
 #endif // SEMAEXPR_H

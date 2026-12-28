@@ -4,7 +4,8 @@
 /// the distinct integer types, typedefs, aligned typedefs and records, on the four targets; the
 /// sugar that is the same type as what it stands for: `__typeof__` and the qualifiers written on
 /// parameters; enumerations with a fixed underlying type; `_Float16`; block pointers, with what
-/// the assignment conversion makes of them; and the composites of functions, part by part.
+/// the assignment conversion makes of them; and the composites of functions, part by part;
+/// and the types arguments are converted to for variably modified parameters.
 
 #include "RecordLayout.h"
 
@@ -13,6 +14,7 @@
 #include "test_common.h"
 
 #include <string.h>
+#include <time.h>
 
 /// The four targets.
 static const char *const kTargetNames[4] = {
@@ -276,6 +278,82 @@ static void testVla(CompatFixture *f) {
   TEST_ASSERT(ArrayType_sizeExpr(c4) == &e2, "the VLA's expression, aligned element");
   TEST_ASSERT(
       QualType_equals(ArrayType_element(c4), ptr(f, i3)), "an element built anew has no alignment");
+}
+
+/// Arrays of a constant bound over an array of variable length: the constant bound is one as any
+/// other (C11 6.2.7p3, 6.7.6.2p6), where Clang takes the whole for an array of variable length.
+///
+/// \param f The fixture.
+static void testConstantOverVla(CompatFixture *f) {
+  TypeTable *tt = &f->tt;
+  QualType intT = builtin(f, TY_INT);
+  int e1 = 0, e2 = 0;
+  QualType vn = TypeTable_array(tt, intT, ARRAY_BOUND_VARIABLE, 0, &e1);
+  QualType i2 = arrayOf(f, intT, 2);
+  QualType n2 = TypeTable_array(tt, i2, ARRAY_BOUND_VARIABLE, 0, &e2);
+  QualType nn = TypeTable_array(tt, vn, ARRAY_BOUND_VARIABLE, 0, &e2);
+  QualType composite = arrayOf(f, i2, 3);
+  expectComposite(tt, arrayOf(f, vn, 3), n2, composite);
+  expectComposite(tt, n2, arrayOf(f, vn, 3), composite);
+  expectComposite(tt, arrayUnknown(f, i2), arrayOf(f, vn, 3), composite);
+  expectComposite(tt, nn, arrayOf(f, vn, 3), arrayOf(f, vn, 3));
+  expectComposite(tt, arrayOf(f, vn, 3), nn, arrayOf(f, vn, 3));
+  expectComposite(tt, ptr(f, n2), ptr(f, arrayOf(f, vn, 3)), ptr(f, composite));
+  expectCompatible(arrayOf(f, vn, 2), arrayOf(f, vn, 3), false);
+  expectCompatible(ptr(f, arrayOf(f, vn, 2)), ptr(f, arrayOf(f, i2, 3)), false);
+}
+
+/// The number of times testPassedParam() asks for the type of one parameter.
+#define PASSED_TIMES 40000
+
+/// The type an argument is converted to: `[*]` for each bound that is not constant, and only for
+/// those, under the qualifiers; made once.
+///
+/// \param f The fixture.
+static void testPassedParam(CompatFixture *f) {
+  TypeTable *tt = &f->tt;
+  QualType intT = builtin(f, TY_INT);
+  int e = 0;
+  QualType vn = TypeTable_array(tt, intT, ARRAY_BOUND_VARIABLE, 0, &e);
+  QualType star = TypeTable_array(tt, intT, ARRAY_BOUND_STAR, 0, NULL);
+  QualType i3 = arrayOf(f, intT, 3);
+  QualType n3 = TypeTable_array(tt, i3, ARRAY_BOUND_VARIABLE, 0, &e);
+  QualType named = TypeTable_typedef(tt, name(f, "Row"), vn, 0);
+  struct {
+    QualType type, passed;
+  } rows[] = {
+      {intT, intT},
+      {ptr(f, i3), ptr(f, i3)},
+      {ptr(f, vn), ptr(f, star)},
+      {ptr(f, star), ptr(f, star)},
+      {ptr(f, named), ptr(f, star)},
+      {ptr(f, arrayOf(f, vn, 2)), ptr(f, arrayOf(f, star, 2))},
+      {ptr(f, n3), ptr(f, TypeTable_array(tt, i3, ARRAY_BOUND_STAR, 0, NULL))},
+      {ptr(f, ptr(f, vn)), ptr(f, ptr(f, star))},
+      {ptr(f, QualType_withQuals(ptr(f, vn), QUAL_CONST)),
+       ptr(f, QualType_withQuals(ptr(f, star), QUAL_CONST))},
+      {TypeTable_atomic(tt, ptr(f, vn)), TypeTable_atomic(tt, ptr(f, star))},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    // Twice: made, then found.
+    for (int k = 0; k < 2; ++k) {
+      QualType t = TypeTable_passedParam(tt, rows[i].type);
+      TEST_ASSERT(QualType_equals(t, rows[i].passed), "the type an argument is converted to");
+      t = TypeTable_passedParam(tt, QualType_withQuals(rows[i].type, QUAL_VOLATILE));
+      TEST_ASSERT(
+          QualType_equals(t, QualType_withQuals(rows[i].passed, QUAL_VOLATILE)), "its qualifiers");
+    }
+  }
+
+  QualType deep = vn;
+  for (int i = 0; i < 3000; ++i)
+    deep = ptr(f, deep);
+  clock_t start = clock();
+  for (int i = 0; i < PASSED_TIMES; ++i)
+    TypeTable_passedParam(tt, deep);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  printf("  %d times 3000 pointers: %.3f s\n", PASSED_TIMES, seconds);
+  TEST_ASSERT(seconds < 1, "the type is made once");
 }
 
 /// Arrays whose bound has an error: compatible with one another and with no other bound; the
@@ -967,6 +1045,8 @@ static void testTarget(const char *targetName) {
   CompatFixture_init(&f, targetName);
   testArrays(&f);
   testVla(&f);
+  testConstantOverVla(&f);
+  testPassedParam(&f);
   testBoundError(&f);
   testFunctions(&f);
   testScalars(&f);

@@ -1,0 +1,4 @@
+# The assertions of subc on the layouts of the headers of the macOS SDK that are known to fail after
+# what Clang makes of a header by itself, with its own macros and answers to `__has_feature`, one per
+# line: TARGET<TAB>ASSERTION<TAB>REASON. utils/sweep-system-headers.py reads this file with
+# --differing; utils/sweep-differing.txt says more.

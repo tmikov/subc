@@ -334,6 +334,9 @@ struct SourceMgr {
   bool fatalReported_;
   /// Whether every diagnostic is dropped, after a fatal error (see \c fatalReported_).
   bool silenced_;
+  /// Whether the last diagnostic that is not a note was a dropped warning: the notes after it are
+  /// about it, and are dropped too.
+  bool lastDropped_;
 
   /// The include location of the last error, warning or fatal error rendered by the default
   /// rendering, or NULL: the include chain is printed only when it changes.
@@ -471,6 +474,35 @@ SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range);
 ///   SourceBuffer_addOperatorLoc()), or NULL.
 SMLoc SourceMgr_getOperatorLoc(const SourceMgr *sm, SMLoc loc);
 
+/// The place of a location among all those of a translation unit, in the order in which Clang
+/// makes them: those in the main file, those in each included file in the order the files were
+/// entered, then those in macro expansions in the order of the expansions (see
+/// SourceMgr_getOrder()).
+typedef struct SourceOrder {
+  /// Whether it is in a macro expansion.
+  bool inExpansion;
+  /// The buffer it is in: for a continuation buffer, that of its file.
+  BufferID buffer;
+  /// Its physical line in that buffer.
+  size_t line;
+  /// Whether it is in an argument of the expansion: the arguments come after the tokens of the
+  /// definition.
+  bool isArgument;
+  /// Its place in the line.
+  size_t column;
+} SourceOrder;
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location, in a buffer
+/// \return its place in the order of Clang's locations. It costs a few buffer lookups.
+SourceOrder SourceMgr_getOrder(const SourceMgr *sm, SMLoc loc);
+
+/// \param a A place.
+/// \param b Another one.
+/// \return less than, equal to or greater than 0 as \p a comes before \p b, is the same place, or
+///   comes after it.
+int SourceOrder_compare(const SourceOrder *a, const SourceOrder *b);
+
 // Included files
 
 /// Find the buffer of the file that contains the expansion location of \p loc (see
@@ -575,11 +607,11 @@ bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 /// resolved with SourceMgr_resolveWarning(): one it drops is dropped without being counted, and
 /// so is a warning whose primary location is in a system header (see
 /// SourceMgr_isInSystemHeader()), unless SourceMgr_setSystemHeaderWarnings() turned that off;
-/// the notes of a dropped warning are dropped with it. One it makes an error is reported as an
-/// error. An error that would go past the error limit is replaced by the fatal error "too many
-/// errors emitted, stopping now", without a location (and marked
-/// DiagnosticInfo::noLocationPrefix), which reaches the limit. Errors, warnings
-/// and fatal errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is
+/// the notes of a dropped warning are dropped with it, those reported on their own after it too.
+/// One it makes an error is reported as an error. An error that would go past the error limit is
+/// replaced by the fatal error "too many errors emitted, stopping now", without a location (and
+/// marked DiagnosticInfo::noLocationPrefix), which reaches the limit. Errors, warnings and fatal
+/// errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is
 /// replaced by a "diagnostic limit reached" note, after which everything is dropped (but still
 /// counted).
 /// Otherwise the diagnostic is passed to the handler or rendered, and followed by its notes.

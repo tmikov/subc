@@ -207,10 +207,13 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:21:23: warning: 'device' attribute ignored
 // CHECK-NEXT: {{.*}}.c:21:51: warning: 'lifetimebound' attribute ignored
 // CHECK-NEXT: {{.*}}.c:22:23: warning: unknown attribute 'mips16' ignored
+// CHECK-NEXT: {{.*}}.c:22:51: warning: 'interrupt' attribute only applies to non-K&R-style functions
 // CHECK-NEXT: {{.*}}.c:23:24: warning: unknown attribute '__clang_arm_builtin_alias' ignored
 // CHECK-NEXT: {{.*}}.c:24:24: warning: 'ms_struct' attribute only applies to structs, unions, and classes
 // CHECK-NEXT: {{.*}}.c:24:56: error: '__vector_size__' attribute is not supported
 // CHECK-NEXT: {{.*}}.c:25:32: error: 'ext_vector_type' attribute is not supported
+// CHECK-NEXT: {{.*}}.c:26:24: warning: 'nothrow' attribute only applies to functions and function pointers
+// CHECK-NEXT: {{.*}}.c:26:47: warning: 'cold' attribute only applies to functions
 // CHECK-NEXT: {{.*}}.c:28:20: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:28:20: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:29:1: warning: declaration does not declare anything
@@ -279,14 +282,14 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:96:8: error: ISO C requires a named parameter before '...'
 // CHECK-NEXT: {{.*}}.c:100:5: error: 'overloadable' function 'j8' must have a prototype
 // CHECK-NEXT: {{.*}}.c:101:31: error: unknown machine mode 'XX'
-// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported
+// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported yet
 // CHECK-NEXT: {{.*}}.c:103:33: error: type of machine mode does not match type of base type
 // CHECK-NEXT: {{.*}}.c:104:32: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:105:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:106:31: error: 'mode' attribute requires an identifier
 // CHECK-NEXT: {{.*}}.c:107:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:108:40: error: use of undeclared identifier 'DI'
-// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported
+// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported yet
 // CHECK-NEXT: {{.*}}.c:110:32: error: unsupported machine mode 'XI'
 // CHECK-NEXT: {{.*}}.c:111:41: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:112:33: error: type of machine mode does not match type of base type
@@ -321,6 +324,7 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:134:34: error: expected expression
 // CHECK-NEXT: {{.*}}.c:136:37: error: argument required after attribute
 // CHECK-NEXT: {{.*}}.c:138:29: error: requested alignment is not a power of 2
+// CHECK-NEXT: {{.*}}.c:162:5: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
 // CHECK-NEXT: {{.*}}.c:163:9: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:164:14: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:165:30: warning: unknown attribute 'foo' ignored
@@ -382,9 +386,12 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:21:51: warning: 'lifetimebound' attribute ignored
 // CHECK-NEXT: {{.*}}.c:22:23: warning: unknown attribute 'mips16' ignored
 // CHECK-NEXT: {{.*}}.c:22:51: warning: unknown attribute 'interrupt' ignored
+// CHECK-NEXT: {{.*}}.c:23:24: error: '__clang_arm_builtin_alias' attribute only applies to functions
 // CHECK-NEXT: {{.*}}.c:24:24: warning: 'ms_struct' attribute only applies to structs, unions, and classes
 // CHECK-NEXT: {{.*}}.c:24:56: error: '__vector_size__' attribute is not supported
 // CHECK-NEXT: {{.*}}.c:25:32: error: 'ext_vector_type' attribute is not supported
+// CHECK-NEXT: {{.*}}.c:26:24: warning: 'nothrow' attribute only applies to functions and function pointers
+// CHECK-NEXT: {{.*}}.c:26:47: warning: 'cold' attribute only applies to functions
 // CHECK-NEXT: {{.*}}.c:28:20: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:28:20: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:29:1: warning: declaration does not declare anything
@@ -453,14 +460,14 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:96:8: error: ISO C requires a named parameter before '...'
 // CHECK-NEXT: {{.*}}.c:100:5: error: 'overloadable' function 'j8' must have a prototype
 // CHECK-NEXT: {{.*}}.c:101:31: error: unknown machine mode 'XX'
-// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported
+// CHECK-NEXT: {{.*}}.c:102:31: error: machine mode 'SF' is not supported yet
 // CHECK-NEXT: {{.*}}.c:103:33: error: type of machine mode does not match type of base type
 // CHECK-NEXT: {{.*}}.c:104:32: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:105:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:106:31: error: 'mode' attribute requires an identifier
 // CHECK-NEXT: {{.*}}.c:107:31: error: 'mode' attribute takes one argument
 // CHECK-NEXT: {{.*}}.c:108:40: error: use of undeclared identifier 'DI'
-// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported
+// CHECK-NEXT: {{.*}}.c:109:31: error: machine mode 'V4SI' is not supported yet
 // CHECK-NEXT: {{.*}}.c:110:32: error: unsupported machine mode 'XI'
 // CHECK-NEXT: {{.*}}.c:111:41: error: mode attribute only supported for integer and floating-point types
 // CHECK-NEXT: {{.*}}.c:112:33: error: type of machine mode does not match type of base type
@@ -495,6 +502,7 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:134:34: error: expected expression
 // CHECK-NEXT: {{.*}}.c:136:37: error: argument required after attribute
 // CHECK-NEXT: {{.*}}.c:138:29: error: requested alignment is not a power of 2
+// CHECK-NEXT: {{.*}}.c:162:5: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
 // CHECK-NEXT: {{.*}}.c:163:9: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:164:14: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:165:30: warning: unknown attribute 'foo' ignored

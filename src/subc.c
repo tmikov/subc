@@ -15,6 +15,7 @@
 #include "ResourceDir.h"
 #include "Sema.h"
 #include "SourceMgr.h"
+#include "StmtDump.h"
 #include "StringBuffer.h"
 #include "Target.h"
 #include "TokenStream.h"
@@ -80,9 +81,19 @@ compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const DriverOptions
     Parser_init(&parser, &ts, &sema);
     if (opts->debug)
       Parser_setTokenObserver(&parser, debugParsedToken, sm);
-    Parser_parseTranslationUnit(&parser);
+    BodyDump bodies;
+    BodyDump_init(&bodies, &sema);
     if (opts->dumpDecls)
-      printText(&sema, DeclDump_print);
+      Parser_setBodyObserver(&parser, BodyDump_add, &bodies);
+    Parser_parseTranslationUnit(&parser);
+    if (opts->dumpDecls) {
+      StringBuffer out;
+      StringBuffer_init(&out);
+      DeclDump_print(&sema, &bodies, &out);
+      fwrite(out.data, 1, out.length, stdout);
+      StringBuffer_done(&out);
+    }
+    BodyDump_done(&bodies);
     if (opts->layoutAsserts)
       printText(&sema, LayoutAssert_print);
     if (opts->bitFieldObjects)

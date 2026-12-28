@@ -44,6 +44,7 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->chunks_, 16 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->pointers_, 8 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->params_, 16 * sizeof(Decl *));
+  GrowableBuffer_init(&p->identNames_, 8 * sizeof(IdentListName));
   GrowableBuffer_init(&p->operands_, 256);
   GrowableBuffer_init(&p->operators_, 256);
   GrowableBuffer_init(&p->prefixes_, 256);
@@ -54,7 +55,11 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->offsetofParts_, 4 * sizeof(OffsetOfDesignator));
   GrowableBuffer_init(&p->initItems_, 16 * sizeof(InitItem));
   GrowableBuffer_init(&p->initDesigs_, 4 * sizeof(InitDesig));
+  GrowableBuffer_init(&p->pendingStmts_, 256);
+  GrowableBuffer_init(&p->stmtItems_, 256);
+  GrowableBuffer_init(&p->groupDecls_, 64);
   FixedSizePool_init(&p->frames_, Parser_frameSize(), 16);
+  BumpAlloc_init(&p->declArena_, 16384, 262144, 16384);
 }
 
 void Parser_done(Parser *p) {
@@ -64,6 +69,7 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->chunks_);
   GrowableBuffer_done(&p->pointers_);
   GrowableBuffer_done(&p->params_);
+  GrowableBuffer_done(&p->identNames_);
   GrowableBuffer_done(&p->operands_);
   GrowableBuffer_done(&p->operators_);
   GrowableBuffer_done(&p->prefixes_);
@@ -74,12 +80,21 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->offsetofParts_);
   GrowableBuffer_done(&p->initItems_);
   GrowableBuffer_done(&p->initDesigs_);
+  GrowableBuffer_done(&p->pendingStmts_);
+  GrowableBuffer_done(&p->stmtItems_);
+  GrowableBuffer_done(&p->groupDecls_);
   FixedSizePool_done(&p->frames_);
+  BumpAlloc_done(&p->declArena_);
 }
 
 void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context) {
   p->observer_ = observer;
   p->observerContext_ = context;
+}
+
+void Parser_setBodyObserver(Parser *p, ParserBodyObserver observer, void *context) {
+  p->bodyObserver_ = observer;
+  p->bodyObserverContext_ = context;
 }
 
 bool Parser_atEnd(Parser *p) {
@@ -103,8 +118,8 @@ static const CToken *consumeRaw(Parser *p) {
 const CToken *Parser_tok(Parser *p) {
   if (p->cutOff_)
     return &p->eof_;
-  if (p->synthesized_)
-    return &p->synthSemi_;
+  if (p->synthCount_)
+    return &p->synth_;
   const CToken *tok = TokenStream_peek(p->ts_, 0);
   if ((tok->flags & CTOKEN_FLAG_UNCONVERTED) && !p->skipping_)
     tok = TokenStream_convertNumber(p->ts_);
@@ -134,33 +149,54 @@ Keyword Parser_keyword(Parser *p) {
 const CToken *Parser_peekNext(Parser *p) {
   if (Parser_tok(p)->kind == TOK_EOF)
     return Parser_tok(p);
-  return TokenStream_peek(p->ts_, p->synthesized_ ? 0 : 1);
+  if (p->synthCount_ == 2)
+    return &p->synthNext_;
+  return TokenStream_peek(p->ts_, 1 - p->synthCount_);
 }
 
 const CToken *Parser_peekSecond(Parser *p) {
   const CToken *next = Parser_peekNext(p);
   if (next->kind == TOK_EOF)
     return next;
-  return TokenStream_peek(p->ts_, p->synthesized_ ? 1 : 2);
+  return TokenStream_peek(p->ts_, 2 - p->synthCount_);
+}
+
+/// Synthesize a token before the current one, as the current token. Its fields are those of the one
+/// it is before, for the caller to change.
+///
+/// \param p The parser.
+/// \return the token.
+static CToken *synthesize(Parser *p) {
+  assert(p->synthCount_ < 2 && "a token before two synthesized ones");
+  p->synthNext_ = p->synth_;
+  p->synth_ = *Parser_tok(p);
+  ++p->synthCount_;
+  return &p->synth_;
 }
 
 void Parser_synthesizeSemi(Parser *p) {
   if (p->cutOff_)
     return;
-  p->synthSemi_ = *Parser_tok(p);
-  p->synthSemi_.kind = TOK_SEMI;
-  p->synthesized_ = true;
+  synthesize(p)->kind = TOK_SEMI;
 }
 
-void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range) {
+void Parser_putBack(Parser *p, TokenKind kind, SMRange range) {
   if (p->cutOff_)
     return;
-  p->synthSemi_ = *Parser_tok(p);
-  p->synthSemi_.kind = CTOK_KEYWORD;
-  p->synthSemi_.range = range;
-  p->synthSemi_.u.ident = IdentTable_get(
+  CToken *tok = synthesize(p);
+  tok->kind = kind;
+  tok->range = range;
+}
+
+void Parser_synthesizeWord(Parser *p, const char *name, SMRange range) {
+  if (p->cutOff_)
+    return;
+  Ident *id = IdentTable_get(
       p->sema_->idents, StringTable_getString(p->sema_->strings, StringRef_fromCString(name)));
-  p->synthesized_ = true;
+  CToken *tok = synthesize(p);
+  tok->kind = id->keyword == KW_NONE ? (int)TOK_IDENT : (int)CTOK_KEYWORD;
+  tok->range = range;
+  tok->u.ident = id;
 }
 
 /// \param kind A closer: TOK_RPAREN, TOK_RBRACKET or TOK_RBRACE.
@@ -169,14 +205,23 @@ static int openerOf(int kind) {
   return kind == TOK_RPAREN ? TOK_LPAREN : kind == TOK_RBRACKET ? TOK_LBRACKET : TOK_LBRACE;
 }
 
+/// \param tok A token.
+/// \return the end of its text: for joined string literals, of the last one.
+static SMLoc endOf(const CToken *tok) {
+  size_t pieces = tok->kind == TOK_STRING ? tok->u.string.pieceCount : 0;
+  return pieces ? tok->u.string.pieces[pieces - 1].end : tok->range.end;
+}
+
 SMRange Parser_consume(Parser *p) {
   const CToken *tok = Parser_tok(p);
   SMRange range = tok->range;
+  SMLoc end = endOf(tok);
   if (tok->kind == TOK_EOF)
     return range;
-  if (p->synthesized_) {
-    p->synthesized_ = false;
-    p->prevEnd_ = range.end;
+  if (p->synthCount_) {
+    if (--p->synthCount_)
+      p->synth_ = p->synthNext_;
+    p->prevEnd_ = end;
     return range;
   }
   int kind = consumeRaw(p)->kind;
@@ -186,7 +231,7 @@ SMRange Parser_consume(Parser *p) {
     if (TokenStream_depth(p->ts_, opener) < 0)
       TokenStream_setDepth(p->ts_, opener, 0);
   }
-  p->prevEnd_ = range.end;
+  p->prevEnd_ = end;
   return range;
 }
 
@@ -238,7 +283,6 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
   br->open = kind;
   br->close = kind == TOK_LPAREN ? TOK_RPAREN : kind == TOK_LBRACKET ? TOK_RBRACKET : TOK_RBRACE;
   br->openLoc = tok->range.start;
-  br->depth = 0;
   if (p->cutOff_)
     return false;
   if (TokenStream_depth(p->ts_, (TokenKind)kind) >= PARSER_MAX_BRACKET_DEPTH) {
@@ -250,7 +294,6 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
     return false;
   }
   Parser_consume(p);
-  br->depth = TokenStream_depth(p->ts_, (TokenKind)kind);
   return true;
 }
 
@@ -263,6 +306,13 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
     return BRACKET_CLOSED;
   if (p->cutOff_)
     return BRACKET_LEFT_OPEN;
+  if (Parser_kind(p) == TOK_SEMI && Parser_peekNext(p)->kind == br->close) {
+    SourceMgr_reportError(
+        p->sm_, Parser_tokLoc(p), "unexpected ';' before %s", quotedBracket(br->close));
+    Parser_consume(p);
+    Parser_consume(p);
+    return BRACKET_CLOSED_AFTER_SEMI;
+  }
   Parser_errorExpected(p, quotedBracket(br->close));
   SourceMgr_reportNote(p->sm_, br->openLoc, "to match this %s", quotedBracket(br->open));
   int kind = Parser_kind(p);
@@ -271,13 +321,7 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
       Parser_tryConsume(p, br->close)) {
     return BRACKET_CLOSED_LATER;
   }
-  Parser_abandonBracket(p, br);
   return BRACKET_LEFT_OPEN;
-}
-
-void Parser_abandonBracket(Parser *p, const ParserBracket *br) {
-  if (!p->cutOff_ && TokenStream_depth(p->ts_, (TokenKind)br->open) >= br->depth)
-    TokenStream_setDepth(p->ts_, (TokenKind)br->open, br->depth - 1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -420,53 +464,17 @@ static void skipMalformedDecl(Parser *p) {
   }
 }
 
-/// Give the parentheses and the square brackets the depths they had before a skipped body, whose
-/// own may be left open (see Parser_skipFunctionBody()).
-///
-/// \param p The parser.
-/// \param parens The depth of the parentheses before the body.
-/// \param squares The depth of the square brackets before the body.
-static void restoreDepths(Parser *p, int parens, int squares) {
-  if (p->cutOff_)
-    return;
-  TokenStream_setDepth(p->ts_, TOK_LPAREN, parens);
-  TokenStream_setDepth(p->ts_, TOK_LBRACKET, squares);
+BracketDepths Parser_bracketDepths(Parser *p) {
+  return (BracketDepths){
+      TokenStream_depth(p->ts_, TOK_LPAREN),
+      TokenStream_depth(p->ts_, TOK_LBRACKET),
+      TokenStream_depth(p->ts_, TOK_LBRACE)};
 }
 
-void Parser_skipFunctionBody(Parser *p) {
-  int parens = TokenStream_depth(p->ts_, TOK_LPAREN);
-  int squares = TokenStream_depth(p->ts_, TOK_LBRACKET);
-  ParserBracket body;
-  if (!Parser_openBracket(p, &body))
+void Parser_restoreDepths(Parser *p, BracketDepths depths) {
+  if (p->cutOff_)
     return;
-  for (;;) {
-    switch (Parser_kind(p)) {
-    case TOK_RBRACE:
-      if (TokenStream_depth(p->ts_, TOK_LBRACE) == body.depth) {
-        Parser_consume(p);
-        restoreDepths(p, parens, squares);
-        return;
-      }
-      Parser_consume(p);
-      continue;
-    case TOK_EOF:
-      Parser_closeBracket(p, &body);
-      restoreDepths(p, parens, squares);
-      return;
-    case CTOK_PRAGMA_PACK:
-      Parser_applyPragma(p);
-      continue;
-    case TOK_LPAREN:
-    case TOK_LBRACKET:
-    case TOK_LBRACE: {
-      ParserBracket inner;
-      if (!Parser_openBracket(p, &inner))
-        return;
-      continue;
-    }
-    default:
-      Parser_consume(p);
-      continue;
-    }
-  }
+  TokenStream_setDepth(p->ts_, TOK_LPAREN, depths.parens);
+  TokenStream_setDepth(p->ts_, TOK_LBRACKET, depths.squares);
+  TokenStream_setDepth(p->ts_, TOK_LBRACE, depths.braces);
 }

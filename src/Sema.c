@@ -1,6 +1,6 @@
 /// \file Sema.c
-/// Sema's state, the built-in typedefs, the texts of its diagnostics, and the opening and closing
-/// of scopes.
+/// Sema's state, the arena of expressions, the built-in typedefs, the texts of its diagnostics, and
+/// the opening and closing of scopes.
 
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
@@ -37,27 +37,37 @@ void Sema_init(
   s->types = types;
   s->idents = idents;
   s->strings = strings;
-  s->alloc = alloc;
+  s->alloc = s->cur = alloc;
   Scopes_init(&s->scopes);
   Scope_push(&s->scopes, SCOPE_FILE);
   PragmaPack_init(&s->pack, TypeTable_target(types));
-  s->unevaluated = 0;
-  s->evaluated = false;
+  s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER, false};
+  s->function = NULL;
+  s->bodyCount_ = 0;
+  GrowableBuffer_init(&s->bodyInits_, 16 * sizeof(void *));
+  GrowableBuffer_init(&s->bodyLabels_, 16 * sizeof(void *));
+  s->initOwner = NULL;
   s->deferTypos_ = 0;
   s->openUndeclared_ = 0;
   s->typosCorrected_ = 0;
+  s->failedTypo_ = NULL;
   GrowableBuffer_init(&s->deferredTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->lateTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
-  DiagRecorder_init(&s->recorder, sm, alloc);
+  DiagRecorder_init(&s->recorder, sm);
+  GrowableBuffer_init(&s->waiting_, 64);
+  GrowableBuffer_init(&s->again_, 64);
+  s->lastWaiting_ = NULL;
   s->evaluatedNodes = 0;
   s->genericPairsCompared = 0;
   s->initItemsChecked = 0;
   s->compareSteps = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
+  GrowableBuffer_init(&s->undefinedUses_, 16 * sizeof(void *));
+  StringRefVoidTable_initWithCapacity(&s->sections_, 8);
   TypeTable_setSizeExprPrinter(types, Expr_printArrayBound, types);
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
@@ -71,22 +81,39 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalResults_);
   GrowableBuffer_done(&s->evalOverflows_);
   DiagRecorder_done(&s->recorder);
+  GrowableBuffer_done(&s->bodyInits_);
+  GrowableBuffer_done(&s->bodyLabels_);
+  GrowableBuffer_done(&s->waiting_);
+  GrowableBuffer_done(&s->again_);
   GrowableBuffer_done(&s->deferredTypos_);
   GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
   free(s->builtinDecls_);
+  GrowableBuffer_done(&s->undefinedUses_);
+  StringRefVoidTable_done(&s->sections_);
+}
+
+BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena) {
+  BumpAlloc *old = s->cur;
+  s->cur = arena;
+  return old;
+}
+
+bool Sema_isBetweenDeclarations(const Sema *s) {
+  const SemaTags *t = &s->tags_;
+  return Scope_currentKind(&s->scopes) == SCOPE_FILE && !t->frames_.used && !t->members_.used &&
+      !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
+      !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
+      !s->deferredTypos_.used && !s->initOwner && Sema_isInitialContext(s) && !s->function &&
+      !DiagRecorder_isOpen(&s->recorder) && !s->bodyInits_.used && !s->bodyLabels_.used &&
+      !s->waiting_.used && !s->lastWaiting_;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Diagnostics
 
-/// Append to \p out the text of \p format with its arguments (see Sema_error()).
-///
-/// \param out Receives the text.
-/// \param format The format.
-/// \param ap The arguments.
-static void formatWithTypes(StringBuffer *out, const char *format, va_list ap) {
+void Sema_formatText(StringBuffer *out, const char *format, va_list ap) {
   // A type already given in the text gets no `aka` again, as in Clang.
   QualType seen[4];
   unsigned seenCount = 0;
@@ -96,6 +123,11 @@ static void formatWithTypes(StringBuffer *out, const char *format, va_list ap) {
       continue;
     }
     switch (*++p) {
+    case 'C':
+      StringBuffer_pushBack(out, '\'');
+      QualType_printCanonical(va_arg(ap, QualType), out);
+      StringBuffer_pushBack(out, '\'');
+      break;
     case 'T': {
       QualType t = va_arg(ap, QualType);
       bool repeated = false;
@@ -152,7 +184,7 @@ static void reportError(Sema *s, SMLoc loc, const char *format, va_list ap) {
     return;
   StringBuffer msg;
   StringBuffer_init(&msg);
-  formatWithTypes(&msg, format, ap);
+  Sema_formatText(&msg, format, ap);
   SourceMgr_reportError(s->sm, loc, "%s", msg.data);
   StringBuffer_done(&msg);
 }
@@ -181,7 +213,7 @@ void Sema_note(Sema *s, SMLoc loc, const char *format, ...) {
   StringBuffer_init(&msg);
   va_list ap;
   va_start(ap, format);
-  formatWithTypes(&msg, format, ap);
+  Sema_formatText(&msg, format, ap);
   va_end(ap);
   SourceMgr_reportNote(s->sm, loc, "%s", msg.data);
   StringBuffer_done(&msg);
@@ -194,7 +226,7 @@ void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...) {
   StringBuffer_init(&msg);
   va_list ap;
   va_start(ap, format);
-  formatWithTypes(&msg, format, ap);
+  Sema_formatText(&msg, format, ap);
   va_end(ap);
   SourceMgr_reportWarning(s->sm, loc, id, "%s", msg.data);
   StringBuffer_done(&msg);

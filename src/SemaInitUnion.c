@@ -94,7 +94,7 @@ static const Init *baseInitializer(const ConstAddress *a) {
     return a->base.literal->expr->u.compound.init;
   if (a->baseKind != CONST_BASE_DECL || a->base.decl->kind != DECL_VAR ||
       !QualType_hasElementQual(a->baseType, QUAL_CONST) ||
-      QualType_hasElementQual(a->baseType, QUAL_VOLATILE) || ConstAddress_isWeakDecl(a->base.decl))
+      QualType_hasElementQual(a->baseType, QUAL_VOLATILE) || Decl_isWeak(a->base.decl->first))
     return NULL;
   const Decl *def = Decl_defs(a->base.decl)->lastValid;
   return def ? def->u.var.init : NULL;
@@ -190,7 +190,7 @@ Init *InitChecker_selectMember(InitChecker *c, Init *list, size_t field) {
   Init *other = NULL;
   if (current != SIZE_MAX && current != field) {
     other = Init_retain(Init_slot(list, current));
-    Init_setSlot(list, c->s->alloc, current, NULL);
+    Init_setSlot(list, c->s->cur, current, NULL);
     // Clang keeps the base of an update here (see the head of this file).
     list->keepHoles = false;
     list->u.list.prior = NULL;
@@ -210,7 +210,7 @@ void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot) {
     node->u.atomic.value = Init_retain(list);
     Init_release(update);
   } else {
-    Init_setSlot(parent, c->s->alloc, slot, list);
+    Init_setSlot(parent, c->s->cur, slot, list);
   }
   Init_release(list);
 }

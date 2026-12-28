@@ -33,17 +33,15 @@ static bool parseValue(Parser *p, InitItem *item) {
 ///
 /// \param p The parser.
 /// \param last Whether it is the last index of a range.
-/// \param br The bracket.
 /// \param e Receives the expression, or NULL if nothing is left of it.
 /// \return whether \p e is one.
-static bool parseIndex(Parser *p, bool last, const ParserBracket *br, Expr **e) {
+static bool parseIndex(Parser *p, bool last, Expr **e) {
   *e = last ? Parser_parseConstantExpression(p) : Parser_parseAssignmentExpression(p);
   if (*e)
     return true;
   Parser_skipUntil(
       p, TOK_RBRACKET, TOK_RBRACE, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
   Parser_tryConsume(p, TOK_RBRACKET);
-  Parser_abandonBracket(p, br);
   return false;
 }
 
@@ -52,7 +50,7 @@ static bool parseIndex(Parser *p, bool last, const ParserBracket *br, Expr **e) 
 /// number, then the `=` (Clang's `expected '=' or another designator` at what follows, but after a
 /// single array designator, which is GNU's `[index] value`, with Clang's warning); a `.` must be
 /// followed by a name (Clang's `expected a field designator, such as '.field = 4'`). The
-/// designators go to the compilation's arena.
+/// designators go to the arena of the initializer (Sema::cur).
 ///
 /// \param p The parser.
 /// \param item Receives the designators.
@@ -88,14 +86,14 @@ static bool pushDesignators(Parser *p) {
       return false;
     d.kind = INIT_DESIG_INDEX;
     d.lbracketLoc = br.openLoc;
-    if (!parseIndex(p, false, &br, &d.firstExpr))
+    if (!parseIndex(p, false, &d.firstExpr))
       return false;
     if (Parser_kind(p) == TOK_DOTDOTDOT) {
       SourceMgr_reportWarning(
           p->sm_, Parser_tokLoc(p), WARN_GNU_ARRAY_RANGE, "use of GNU array range extension");
       d.kind = INIT_DESIG_RANGE;
       d.ellipsisLoc = Parser_consume(p).start;
-      if (!parseIndex(p, true, &br, &d.lastExpr))
+      if (!parseIndex(p, true, &d.lastExpr))
         return false;
     }
     d.rbracketLoc = Parser_kind(p) == TOK_RBRACKET ? Parser_tokLoc(p) : p->prevEnd_;
@@ -121,7 +119,7 @@ static bool parseDesignators(Parser *p, InitItem *item) {
         WARN_GNU_OLD_STYLE_DESIGNATOR,
         "use of GNU old-style field designator extension");
     item->gnuColon = true;
-    item->desigs = BumpAlloc_alloc(p->sema_->alloc, sizeof(InitDesig));
+    item->desigs = BumpAlloc_alloc(p->sema_->cur, sizeof(InitDesig));
     item->desigs[0] = d;
     item->desigCount = 1;
     return true;
@@ -131,7 +129,7 @@ static bool parseDesignators(Parser *p, InitItem *item) {
   bool ok = pushDesignators(p);
   size_t count = ParserStack_count(stack, sizeof(InitDesig)) - base;
   if (ok) {
-    item->desigs = BumpAlloc_alloc(p->sema_->alloc, count * sizeof(InitDesig));
+    item->desigs = BumpAlloc_alloc(p->sema_->cur, count * sizeof(InitDesig));
     memcpy(item->desigs, (const InitDesig *)stack->data + base, count * sizeof(InitDesig));
     item->desigCount = (unsigned)count;
   }
@@ -236,7 +234,7 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
-  InitList *list = BumpAlloc_alloc(p->sema_->alloc, sizeof(InitList));
+  InitList *list = BumpAlloc_alloc(p->sema_->cur, sizeof(InitList));
   memset(list, 0, sizeof(*list));
   list->lbrace = br.openLoc;
   if (Parser_kind(p) == TOK_RBRACE) {
@@ -264,9 +262,10 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   }
   size_t count = ParserStack_count(stack, sizeof(InitItem)) - base;
   list->rbrace = Parser_kind(p) == TOK_RBRACE ? Parser_tokLoc(p) : p->prevEnd_;
-  bool closed = Parser_closeBracket(p, &br);
+  BracketEnd end = Parser_endBracket(p, &br);
+  bool closed = end == BRACKET_CLOSED || end == BRACKET_CLOSED_AFTER_SEMI;
   if (count) {
-    list->items = BumpAlloc_alloc(p->sema_->alloc, count * sizeof(InitItem));
+    list->items = BumpAlloc_alloc(p->sema_->cur, count * sizeof(InitItem));
     memcpy(list->items, (const InitItem *)stack->data + base, count * sizeof(InitItem));
   }
   list->count = count;

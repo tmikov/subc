@@ -53,8 +53,10 @@ static int sum(const int *p, int, ...);
 // CHECK-NEXT: function sum 'int (const int *, int, ...)' static internal [[@LINE-1]]:12{{$}}
 // CHECK-NEXT:   param p 'const int *'
 // CHECK-NEXT:   param (unnamed) 'int'
-void use(void) { sum(0, strlen("")); }
+void use(void) { sum(0, __builtin_strlen("")); }
 // CHECK-NEXT: function use 'void (void)' external definition [[@LINE-1]]:6{{$}}
+// CHECK-NEXT:   compound
+// CHECK-NEXT:     expr sum(0, __builtin_strlen("")) 'int'
 int after = sizeof(__builtin_alloca(1));
 // CHECK-NEXT: var after 'int' external definition [[@LINE-1]]:5 size=4 align=4
 // CHECK-NEXT:   init sizeof (__builtin_alloca(1))

@@ -14,7 +14,17 @@ it, each with `-x cpp-output -std=gnu11 -w`:
    function declared once more is an assertion too, which fails if its type conflicts with that of
    the declaration in the text;
 3. with subc's bit-field objects after it, if there are any, to assembler output, whose data show
-   which bits each value sets.
+   which bits each value sets;
+4. with --native, if all is right: the assertions on sizes, alignments, offsets and constants once
+   more, by the reference of the target alone (GCC for Linux, Clang for macOS), after its own
+   reading of the header: what it makes of `#include <HEADER>` with its own macros, __GNUC__ too,
+   and its own directories. The steps before start from macros that are subc's, for which a header
+   may drop its attributes or take another branch, so that they show a layout to be right for that
+   text and not to be the one of the system. An assertion that fails there is a difference. One on
+   something that is not there, by what the compiler says of it (NOT_THERE_RE), is left out and
+   counted. The assertions of declared types are not among them: other compilers often get another
+   spelling of the same type (glibc's _Float32, the enumerations of the SDK with a fixed type).
+   Nor are the objects of bit-fields: one that names a member that is not there spoils all.
 subc runs once per header, with -Xsubc-layout-asserts and -Xsubc-bit-field-objects
 (src/LayoutAssert.h). What its output must have comes from Clang's JSON AST of the text
 (utils/sweep_inventory.py).
@@ -27,9 +37,12 @@ Each header ends in one result, the first of these that applies:
   oracle        a reference crashes, is killed, is out of time or fails without an error in the
                 text, at any step; or it accepts the text alone, but reports an error that is no
                 failed assertion with what is appended, or gives an object no data; or Clang's
-                AST cannot be read or has not what subc names;
+                AST cannot be read or has not what subc names; or its own reading of the header ends
+                in an error of the header or in one that says nothing of what is there;
   rejected      a reference rejects the text alone: its first error is the reason;
   refused       subc fails, writes to stderr, or its output is not in the form it must have;
+                known if all its errors are of forms of GNU C that it does not support yet, and the
+                first one is recorded;
   layout        a reference refutes an assertion or a bit-field: GCC for a Linux target, Clang
                 for a macOS one and in what is for Clang alone; or a declared type is not that of
                 the AST, though it may be compatible with it;
@@ -39,9 +52,19 @@ Each header ends in one result, the first of these that applies:
 
 A file of rejections has a line for each header that a reference rejects, with the first error as
 the reason, and one for the totals of the run that wrote it, with `*` as the header, all the
-compilers as the compiler and the numbers of TOTALS as the reason. A rejection for another reason
-fails the run, wherever in the header the error is; so do totals that are worse than the recorded
-ones, which show that headers, or what was checked of them, have gone missing.
+compilers as the compiler and the numbers of TOTALS as the reason, and with --native those of
+OWN_TOTALS, how many assertions step 4 checked and how many it left out. A rejection for another
+reason fails the run, wherever in the header the error is; so do totals that are worse than the
+recorded ones, which show that headers, or what was checked of them, have gone missing. The numbers
+of OWN_TOTALS are not judged if the recorded line lacks them, or the run is without --native.
+
+A file of refusals has a line for each header that subc refuses for a form of GNU C that it does not
+support yet, with its first error as the reason. Any other refusal fails the run and is never
+recorded.
+
+A file of differences has a line for each assertion that is known to fail after the reference's own
+reading of a header, whichever it is, with the cause as the reason; it is written by hand. Another
+one fails the run, and so does one of the file that fails nowhere.
 """
 
 import os
@@ -69,13 +92,35 @@ QUESTION_PRAGMAS = ('#pragma clang diagnostic ignored "-Weverything"\n'
 # fewer than recorded is a failure, or else more.
 TOTALS = {"clean": True, "assertions": True, "bit-fields": True, "disagreements": False,
           "unnameable": False}
+# Those of the reference's own readings, which come after them in a run with --native.
+OWN_TOTALS = {"own-assertions": True, "own-left-out": False}
 # What the line of the totals has as its header.
 TOTALS_HEADER = "*"
-TOTALS_RE = re.compile(" ".join(rf"{name}=(\d+)" for name in TOTALS))
+TOTALS_RE = re.compile(" ".join(rf"{name}=(\d+)" for name in TOTALS)
+                       + "(?:" + "".join(rf" {name}=(\d+)" for name in OWN_TOTALS) + ")?")
 # What a run of some of the headers says of them.
 PARTIAL_LINE = "totals: neither judged nor recorded: the run is --partial"
 # The place in the reason for a rejection: the file, and the line and the column.
 PLACE_RE = re.compile(r"^(.*?):\d+:(?:\d+:)? ")
+# An error of subc about a form of GNU C that it does not support yet, but for the one text of Clang
+# that says the same of an expression that is no GNU C.
+FORM_RE = re.compile(r"(?!expressions of this kind ).* (?:is|are) not supported yet")
+# What subc writes with a diagnostic: where its file is included, before it; its notes, after it,
+# some without a location; and the marker below its source line.
+INCLUDED_RE = re.compile(r"In file included from .+:\d+:")
+NOTE_RE = re.compile(r"(?:.+:\d+:\d+: )?note: .*")
+MARKER_RE = re.compile(r"[ ~]*\^[ ~]*")
+# The kinds of files of records: what their records are called and the fields of a line. The
+# last field is the reason, the others are the key.
+REJECTIONS = ("rejections", ("TARGET", "COMPILER", "HEADER", "REASON"))
+REFUSALS = ("refusals", ("TARGET", "HEADER", "REASON"))
+DIFFERENCES = ("differences", ("TARGET", "ASSERTION", "REASON"))
+# The messages of the assertions of a declared type.
+DECLARED_TYPE_RE = re.compile(r"(?:\w+: )?(?:type|name) ")
+# What GCC and Clang say first of an assertion on something that the text does not have.
+NOT_THERE_RE = re.compile(r"no member named|undeclared|unknown type name"
+                          r"|(?:incomplete|undefined) type"
+                          r"|expected specifier-qualifier-list before")
 # How many reasons of one header are printed.
 SHOWN = 10
 
@@ -136,12 +181,13 @@ def rename(text, names):
 class Context:
     """What the check of every header needs."""
 
-    def __init__(self, runner, compilers, work, keep, limit_subc):
+    def __init__(self, runner, compilers, work, keep, limit_subc, reader):
         self.runner = runner
         self.compilers = compilers  # the reference compilers, GCC first
         self.work = work  # a directory
         self.keep = keep  # a directory for the files of the headers that fail, or None
         self.limit_subc = limit_subc  # whether subc runs with the address space limit
+        self.reader = reader  # the compiler whose own reading of a header is checked, or None
 
 
 class Verdict:
@@ -151,10 +197,16 @@ class Verdict:
         self.name = name
         self.found = {k: [] for k in KINDS}  # the reasons for each result
         self.rejections = {}  # {the version of a compiler: its first error}
+        self.refusal = None  # subc's first error, if all are of forms that FORM_RE describes
         self.assertions = 0  # those of subc that a reference checked
         self.other_assertions = 0  # those that are for none of the references
         self.bit_fields = 0
         self.unnameable = ([], [])  # the members and the bit-fields that nothing can name
+        # After the reference's own reading: the number of assertions that it checked, the messages
+        # of those that failed and of those on something that is not there.
+        self.own_assertions = 0
+        self.differences = []
+        self.not_there = []
 
     def kind(self):
         """The result."""
@@ -169,6 +221,41 @@ def without_directory(error):
     """The text of an error, from its match, without the directory of its file."""
     text = error.group(0)
     return os.path.basename(error.group(1)) + text[len(error.group(1)):]
+
+
+def form_error(line):
+    """The match of DIAG_RE if a line is an error about a form of GNU C that subc does not support
+    yet, or None."""
+    m = rc.DIAG_RE.match(line)
+    return m if m and m.group(3) == "error" and FORM_RE.fullmatch(m.group(4)) else None
+
+
+def unsupported_form(stderr):
+    """(the first error in what subc wrote to stderr, as a reason to record, None) if all of it is
+    errors about forms of GNU C that subc does not support yet; (None, the first line that is not a
+    part of one) if not. A sanitizer's report or a warning among them is no such part."""
+    lines = stderr.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    first = None
+    in_error = False  # whether notes may follow
+    i = 0
+    while i < len(lines):
+        m = form_error(lines[i])
+        if m:
+            first = first or m
+            in_error = True
+        elif INCLUDED_RE.fullmatch(lines[i]):
+            in_error = False
+            i += 1
+            continue
+        elif not in_error or not NOTE_RE.fullmatch(lines[i]):
+            return None, lines[i]
+        # Its source line and the marker, if they are shown.
+        i += 3 if i + 2 < len(lines) and MARKER_RE.fullmatch(lines[i + 2]) else 1
+    if not in_error:
+        return None, lines[-1] if lines else ""
+    return " ".join(without_directory(first).split()), None
 
 
 class HeaderCheck:
@@ -226,6 +313,8 @@ class HeaderCheck:
                     self.add("disagreement", reason, c)
         self.take_inventory(next(c for c in self.context.compilers if c.family == "clang"),
                             asserts, bit_fields)
+        if self.context.reader is not None and self.verdict.kind() == "clean":
+            self.check_own_reading(self.context.reader, asserts)
         return self.verdict
 
     def compile_alone(self, c):
@@ -253,6 +342,11 @@ class HeaderCheck:
             elif status not in (0, 1) or not lines:
                 how = [f"exit status {status}"]
             shown = [l for l in lines if rc.DIAG_RE.match(l)] or lines
+            if status == 1 and lines:
+                self.verdict.refusal, other = unsupported_form(err)
+                # A known form is not what makes it a failure.
+                if other is not None and form_error(shown[0]):
+                    shown = [other]
             self.add("refused", ": ".join(how + shown[:1]))
             return None
         asserts, bit_fields, wrong = rc.parse_output(out)
@@ -274,6 +368,38 @@ class HeaderCheck:
         for w in wrong:
             self.add("oracle", w, c)
         return [(m, f"assertion failed: {m}") for m in failed] + elsewhere
+
+    def check_own_reading(self, c, asserts):
+        """Compile the assertions, but those of declared types, after the text that c itself makes
+        of the header."""
+        self.write("own.c", f"#include <{self.verdict.name}>\n")
+        status, text, err = self.runner.run(
+            c.cmd + ["-std=gnu11", "-E", os.path.join(self.directory, "own.c")])
+        if status != 0:
+            said = next((l for l in err.splitlines() if "error" in l), err.strip())
+            self.add("oracle", f"its own reading: {said or f'exit status {status}'}", c)
+            return
+        mine = [(line, message) for line, message in asserts
+                if c.gets(message) and not DECLARED_TYPE_RE.match(message)]
+        failed, others, broken = rc.TextCompiler(
+            self.runner, c, text, os.path.join(self.directory, c.family)
+        ).compile_assertions(mine, "own")
+        not_there = {}  # {the index of an assertion: its first error}
+        for e in others:
+            if os.path.basename(e.group(1)) != rc.ASSERT_FILE:
+                broken = broken or without_directory(e)
+            else:
+                not_there.setdefault(int(e.group(2)) - 1, e)
+        strange = next((e for e in not_there.values() if not NOT_THERE_RE.search(e.group(4))), None)
+        if broken is not None or strange is not None:
+            self.add("oracle", f"its own reading: {broken or without_directory(strange)}", c)
+            return
+        absent = {mine[i][1] for i in not_there}
+        # GCC reports an undeclared name once, for its size; its alignment then only fails.
+        absent.update(m for m in failed if m.replace("_Alignof ", "sizeof ", 1) in absent)
+        self.verdict.differences = [m for m in failed if m not in absent]
+        self.verdict.not_there = sorted(absent)
+        self.verdict.own_assertions = len(mine) - len(absent)
 
     def take_inventory(self, clang, asserts, bit_fields):
         """Compare subc's output with Clang's AST of the text."""
@@ -337,12 +463,14 @@ def check_task(task):
 
 
 # ---------------------------------------------------------------------------------------------
-# The recorded rejections
+# The recorded rejections and refusals
 
 
-def read_rejected(path):
-    """({(target, compiler, header): reason}, [comment lines]) of a file of rejections. The totals
-    are among them, as in the file."""
+def read_records(path, kind):
+    """({key: reason}, [comment lines]) of a file of records of a kind, REJECTIONS or REFUSALS; a
+    key is the fields before the reason. The totals of a run are among the rejections, as in the
+    file."""
+    what, fields = kind
     records, comments = {}, []
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
@@ -351,22 +479,24 @@ def read_rejected(path):
                 comments.append(line)
             elif line.strip():
                 parts = [p.strip() for p in line.split("\t")]
-                if len(parts) != 4 or not all(parts):
-                    raise SetupError(f"{path}:{n}: expected "
-                                     "`TARGET<TAB>COMPILER<TAB>HEADER<TAB>REASON`",
-                                     "bad list of rejections")
-                if parts[2] == TOTALS_HEADER and not TOTALS_RE.fullmatch(parts[3]):
+                if len(parts) != len(fields) or not all(parts):
+                    raise SetupError(f"{path}:{n}: expected `{'<TAB>'.join(fields)}`",
+                                     f"bad list of {what}")
+                if kind is REJECTIONS and parts[2] == TOTALS_HEADER and \
+                        not TOTALS_RE.fullmatch(parts[3]):
                     raise SetupError(f"{path}:{n}: expected the totals as `"
-                                     + " ".join(f"{name}=N" for name in TOTALS) + "`",
-                                     "bad list of rejections")
-                records[tuple(parts[:3])] = parts[3]
+                                     + " ".join(f"{name}=N" for name in TOTALS)
+                                     + "`, then, or not, `"
+                                     + " ".join(f"{name}=N" for name in OWN_TOTALS) + "`",
+                                     f"bad list of {what}")
+                records[tuple(parts[:-1])] = parts[-1]
     return records, comments
 
 
-def write_rejected(path, records, replaces):
-    """Write records, {(target, compiler, header): reason}, to a file of rejections, in the place
-    of those for whose key replaces(key) is true; keep the others and the comments."""
-    old, comments = read_rejected(path) if os.path.exists(path) else ({}, [])
+def write_records(path, kind, records, replaces):
+    """Write records, {key: reason}, to a file of a kind, in the place of those for whose key
+    replaces(key) is true; keep the others and the comments."""
+    old, comments = read_records(path, kind) if os.path.exists(path) else ({}, [])
     records = {**{k: r for k, r in old.items() if not replaces(k)}, **records}
     lines = comments + ["\t".join(k + (r,)) for k, r in sorted(records.items())]
     with open(path + ".new", "w", encoding="utf-8", errors="replace") as f:
@@ -374,12 +504,22 @@ def write_rejected(path, records, replaces):
     os.replace(path + ".new", path)
 
 
+def same_reason(recorded, reason):
+    """Whether two reasons, first errors, are the same but for the line and the column."""
+    return PLACE_RE.sub(r"\1: ", recorded) == PLACE_RE.sub(r"\1: ", reason)
+
+
+def parse_totals(line):
+    """The totals {name: number} of the text of their line."""
+    numbers = zip([*TOTALS, *OWN_TOTALS], TOTALS_RE.fullmatch(line).groups())
+    return {name: int(n) for name, n in numbers if n is not None}
+
+
 def compare_totals(recorded, totals):
     """[(name, new, old, whether that is worse)] of the totals, {name: number}, that are not the
-    recorded ones, the text of their line."""
-    olds = map(int, TOTALS_RE.fullmatch(recorded).groups())
-    return [(name, totals[name], old, (totals[name] < old) == fewer_is_worse)
-            for (name, fewer_is_worse), old in zip(TOTALS.items(), olds) if totals[name] != old]
+    recorded ones, {name: number} too, for the names that both have."""
+    return [(name, totals[name], old, (totals[name] < old) == {**TOTALS, **OWN_TOTALS}[name])
+            for name, old in recorded.items() if totals.get(name, old) != old]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -393,12 +533,14 @@ class Outcome:
         self.lines = []  # to print
         self.failed = set()  # the headers that fail the run
         self.totals_failed = False  # whether the totals do
+        self.differences_failed = False  # whether a recorded difference is none any more
         self.empty = None  # why the run checked nothing, or None
         self.summary = ""
 
 
 class ParseSweep:
-    """The mode, set up for one run: the reference compilers and the recorded rejections."""
+    """The mode, set up for one run: the reference compilers, and the recorded rejections and
+    refusals."""
 
     def __init__(self, args, subc_base, empty, work):
         """args are the options of the run, subc_base subc and the arguments of its every run,
@@ -418,17 +560,35 @@ class ParseSweep:
         self.recorded = {}
         self.recorded_totals = None
         if args.rejected:
-            try:
-                records = read_rejected(args.rejected)[0]
-                self.recorded = {k[1:]: r for k, r in records.items() if self.is_mine(k)}
-                self.recorded_totals = records.get(self.totals_key)
-            except OSError as e:
-                raise SetupError(
-                    f"--rejected: cannot read {args.rejected}: {e.strerror}; "
-                    f"--write-rejected {args.rejected} records the rejections of a run",
-                    "no list of rejections")
-        if args.write_rejected and os.path.exists(args.write_rejected):
-            read_rejected(args.write_rejected)  # stop now, not at the end, if it is malformed
+            records = self.read_list("rejected", REJECTIONS)
+            self.recorded = {k[1:]: r for k, r in records.items() if self.is_mine(k)}
+            self.recorded_totals = records.get(self.totals_key)
+        # The refusals recorded for the target, {header: reason}.
+        self.recorded_refusals = {}
+        if args.refused:
+            self.recorded_refusals = {header: r for (target, header), r in
+                                      self.read_list("refused", REFUSALS).items()
+                                      if target == self.target}
+        # The differences recorded for the target, {assertion: reason}.
+        self.recorded_differences = {}
+        if args.differing:
+            self.recorded_differences = {message: r for (target, message), r in
+                                         self.read_list("differing", DIFFERENCES).items()
+                                         if target == self.target}
+        for path, kind in ((args.write_rejected, REJECTIONS), (args.write_refused, REFUSALS)):
+            if path and os.path.exists(path):
+                read_records(path, kind)  # stop now, not at the end, if it is malformed
+
+    def read_list(self, name, kind):
+        """The records of a kind in the file that the option --name gives."""
+        path = getattr(self.args, name)
+        try:
+            return read_records(path, kind)[0]
+        except OSError as e:
+            hint = "" if kind is DIFFERENCES else \
+                f"; --write-{name} {path} records the {kind[0]} of a run"
+            raise SetupError(f"--{name}: cannot read {path}: {e.strerror}{hint}",
+                             f"no list of {kind[0]}")
 
     def is_mine(self, key):
         """Whether the key of a file of rejections is of a rejection by one of these compilers
@@ -487,13 +647,17 @@ class ParseSweep:
             for c in self.compilers)
 
     def recorded_headers(self):
-        """The headers with a recorded rejection, which are swept as well."""
-        return set() if self.args.write_rejected else {header for _, header in self.recorded}
+        """The headers with a recorded rejection or refusal, which are swept as well."""
+        rejected = set() if self.args.write_rejected else {header for _, header in self.recorded}
+        return rejected if self.args.write_refused else rejected | set(self.recorded_refusals)
 
     def run(self, headers):
         """Check the headers, [(name, preprocessed text, command of subc)]; return their
         Verdicts."""
-        context = Context(self.runner, self.compilers, self.work, self.args.keep, self.limit_subc)
+        # The first one is the reference of the target.
+        reader = self.compilers[0] if self.args.native else None
+        context = Context(self.runner, self.compilers, self.work, self.args.keep, self.limit_subc,
+                          reader)
         tasks = [(context, i) + tuple(h) for i, h in enumerate(headers)]
         return rc.run_tasks(check_task, tasks, self.args.jobs)
 
@@ -504,7 +668,8 @@ class ParseSweep:
 
     def judge(self, verdicts, promised, failed_before, swept):
         """Judge the Verdicts of a run that swept the headers swept, of which failed_before have
-        failed already; write the rejections if that is asked for. Return the Outcome."""
+        failed already; write the rejections and the refusals if that is asked for. Return the
+        Outcome."""
         out = Outcome()
         counts = {k: 0 for k in KINDS + ["clean"]}
         for v in verdicts:
@@ -517,15 +682,19 @@ class ParseSweep:
                     out.lines.append(f"unnameable in {v.name}: {', '.join(names)}")
             if kind == "disagreement":
                 out.lines += [f"DISAGREE {v.name}: {r}" for r in v.reasons()]
-            elif kind not in ("clean", "rejected"):
+            elif kind not in ("clean", "rejected") and v.refusal is None:
                 self.fail(out, v.name, kind, v.reasons())
             elif kind == "rejected" and v.name in promised:
                 self.fail(out, v.name, "promised, but rejected", v.reasons())
+        # The refusals of forms not supported yet, {header: reason}.
+        refusals = {v.name: v.refusal for v in verdicts if v.refusal is not None}
         assertions = sum(v.assertions for v in verdicts)
         if counts["clean"] == 0:
             out.empty = "no header is clean"
         elif assertions == 0:
             out.empty = "no assertion was checked"
+        elif self.args.native and not any(v.own_assertions for v in verdicts):
+            out.empty = "no assertion was checked after the reference's own reading"
         members, bits = (sum(len(v.unnameable[i]) for v in verdicts) for i in (0, 1))
         if members or bits:
             out.lines.append(f"unnameable: {members} members and {bits} bit-fields are in records "
@@ -533,11 +702,25 @@ class ParseSweep:
         bit_fields = sum(v.bit_fields for v in verdicts)
         totals = dict(zip(TOTALS, (counts["clean"], assertions, bit_fields,
                                    counts["disagreement"], members + bits)))
-        if self.args.write_rejected:
-            self.write(out, verdicts, totals, bool(failed_before), set(swept))
-        else:
+        if self.args.native:
+            totals.update(zip(OWN_TOTALS, (sum(v.own_assertions for v in verdicts),
+                                           sum(len(v.not_there) for v in verdicts))))
+            self.judge_differences(out, verdicts, *(totals[name] for name in OWN_TOTALS))
+        # What is not written is judged, and all of it before anything is written.
+        if not self.args.write_rejected:
             self.judge_rejections(out, verdicts, promised)
             self.judge_totals(out, totals)
+        if not self.args.write_refused:
+            self.judge_refusals(out, refusals)
+        failed = failed_before or out.failed or out.empty or out.totals_failed or \
+            out.differences_failed
+        for path in (self.args.write_rejected, self.args.write_refused):
+            if path and failed:
+                out.lines.append(f"nothing written to {path}: the run failed")
+        if self.args.write_rejected and not failed:
+            self.write_rejections(out, verdicts, totals, set(swept))
+        if self.args.write_refused and not failed:
+            self.write_refusals(refusals, set(swept))
         others = sum(v.other_assertions for v in verdicts)
         out.summary = (
             f"parsed: {counts['clean']} clean, {counts['rejected']} rejected, "
@@ -561,24 +744,69 @@ class ParseSweep:
         return {(version, v.name): reason for v in verdicts
                 for version, reason in v.rejections.items()}
 
-    def write(self, out, verdicts, totals, failed_before, swept):
-        """Record the rejections and, unless the run is partial, the totals, if nothing failed."""
+    def write_rejections(self, out, verdicts, totals, swept):
+        """Record the rejections and, unless the run is partial, the totals."""
         path = self.args.write_rejected
-        if failed_before or out.failed or out.empty:
-            out.lines.append(f"nothing written to {path}: the run failed")
-            return
         records = {(self.target,) + k: r for k, r in self.rejections(verdicts).items()}
         if self.args.partial:
             out.lines.append(PARTIAL_LINE)
         else:
             records[self.totals_key] = " ".join(f"{name}={n}" for name, n in totals.items())
-            old = read_rejected(path)[0].get(self.totals_key) if os.path.exists(path) else None
-            if old and any(worse for _, _, _, worse in compare_totals(old, totals)):
+            old = read_records(path, REJECTIONS)[0].get(self.totals_key) \
+                if os.path.exists(path) else None
+            before = parse_totals(old) if old else {}
+            if before.keys() - totals.keys() or \
+                    any(worse for _, _, _, worse in compare_totals(before, totals)):
                 out.lines.append(f"note totals: written though worse than those recorded: {old} "
                                  f"-> {records[self.totals_key]}")
         # The rejections of headers that were not swept stay, unless the header is gone.
-        write_rejected(path, records, lambda key: self.is_mine(key) and
-                       (key[2] in swept or not self.exists(key[2])))
+        write_records(path, REJECTIONS, records, lambda key: self.is_mine(key) and
+                      (key[2] in swept or not self.exists(key[2])))
+
+    def write_refusals(self, refusals, swept):
+        """Record the refusals, {header: reason}; those of headers that were not swept stay, as the
+        rejections do."""
+        write_records(self.args.write_refused, REFUSALS,
+                      {(self.target, header): reason for header, reason in refusals.items()},
+                      lambda key: key[0] == self.target and
+                      (key[1] in swept or not self.exists(key[1])))
+
+    def judge_differences(self, out, verdicts, checked, left_out):
+        """Compare the assertions that failed after the reference's own reading with the recorded
+        ones, and say how many were checked and left out."""
+        found, known = set(), 0
+        for v in verdicts:
+            new = [m for m in v.differences if m not in self.recorded_differences]
+            found.update(v.differences)
+            known += bool(v.differences) and not new
+            if new:
+                self.fail(out, v.name, "not so in the reference's own reading", new)
+            if v.not_there and self.args.verbose:
+                out.lines.append(f"not in the reference's own reading of {v.name}: "
+                                 + ", ".join(v.not_there))
+        for message, reason in self.recorded_differences.items():
+            if message not in found and not self.args.partial:
+                out.differences_failed = True
+                out.lines.append(f"FAIL {message}: recorded as a difference, but there is none: "
+                                 + reason)
+        out.lines.append(f"own reading: {checked} assertions, {left_out} left out as what they are "
+                         f"about is not there; {known} headers with known differences")
+
+    def judge_refusals(self, out, refusals):
+        """Compare the refusals, {header: reason}, with the recorded ones."""
+        for name, reason in refusals.items():
+            recorded = self.recorded_refusals.get(name)
+            if recorded is None:
+                self.fail(out, name, "refused, but not recorded", [reason])
+            elif not same_reason(recorded, reason):
+                self.fail(out, name, "refused for another reason than recorded",
+                          [f"{reason}; recorded: {recorded}"])
+        for name, reason in self.recorded_refusals.items():
+            if name not in refusals:
+                self.fail(out, name, "recorded as refused, but not refused", [reason])
+        if refusals and not self.recorded_refusals:
+            out.lines.append(f"no refusal for {self.target} is recorded: record them with "
+                             "--write-refused FILE, and give FILE with --refused")
 
     def judge_rejections(self, out, verdicts, promised):
         """Compare the rejections with the recorded ones."""
@@ -589,7 +817,7 @@ class ParseSweep:
                 continue  # it has failed for that
             if recorded is None:
                 self.fail(out, name, "rejected, but not recorded", [f"{version}: {reason}"])
-            elif PLACE_RE.sub(r"\1: ", recorded) != PLACE_RE.sub(r"\1: ", reason):
+            elif not same_reason(recorded, reason):
                 self.fail(out, name, "rejected for another reason than recorded",
                           [f"{version}: {reason}; recorded: {recorded}"])
         for version, name in self.recorded:
@@ -617,7 +845,13 @@ class ParseSweep:
             out.lines.append(f"FAIL totals: not recorded for {self.target} and "
                              f"{self.totals_key[1]}: record them with --write-rejected FILE")
             return
-        for name, new, old, worse in compare_totals(self.recorded_totals, totals):
+        recorded = parse_totals(self.recorded_totals)
+        if recorded.keys() != totals.keys():
+            why = "the run is without --native" if not self.args.native else \
+                f"not recorded for {self.target} and {self.totals_key[1]}: record them with " \
+                "--write-rejected FILE"
+            out.lines.append(f"totals: {' and '.join(OWN_TOTALS)} not judged: {why}")
+        for name, new, old, worse in compare_totals(recorded, totals):
             out.totals_failed |= worse
             out.lines.append(f"{'FAIL' if worse else 'note'} totals: {name} {new}, "
                              f"{'fewer' if new < old else 'more'} than the {old} recorded")

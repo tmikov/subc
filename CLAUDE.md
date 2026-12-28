@@ -2,11 +2,14 @@
 
 **subc** is a C11 compiler written in C, intended to eventually compile itself. So far its
 preprocessor reads the system headers of Linux and of macOS as a plain C11 compiler (on macOS it
-says it is GCC 4.2.1 and answers "no" to every `__has_feature`); its parser takes file-scope
-declarations (records, enumerations, atomic types, attributes, `_Static_assert`, initializers) and
-the whole expression grammar as typed trees (Clang's builtins, constant expressions, static
-initializers), with Clang's diagnostics and what it leaves of an expression with an error; it
-still skips function bodies.
+says it is GCC 4.2.1 and answers "no" to every `__has_feature`); its parser takes all of C11:
+declarations (records, enumerations, atomic types, attributes, `_Static_assert`, initializers, K&R
+definitions, arrays of variable length), statements and the whole expression grammar, as typed trees
+(Clang's builtins, constant expressions, static initializers), with Clang's diagnostics and what it
+leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
+of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
+`not supported yet` (an error); Clang's warnings about unused values, empty bodies and the flow of
+control are missing. No code is generated.
 
 ## Working directory
 
@@ -46,13 +49,14 @@ cmake --install cmake-build-debug --prefix <dir>
 # stream's diagnostics on bare tokens use it).
 # Test-only, hidden too: with -Xsubc-dump-decls, -c and -fsyntax-only write the dump of the
 # file-scope declarations (the format is in src/DeclDump.h) to stdout after the parse, even after
-# errors. With -Xsubc-layout-asserts, they write the layout assertions (src/LayoutAssert.h:
-# `_Static_assert`s on the layout of each type, the value and type of each enumeration constant
-# and the types of members and typedef names, and each object and function declared once more,
-# for a reference compiler to check after the preprocessed text) to stdout after the parse,
-# nothing after an error. With -Xsubc-bit-field-objects, they write the bit-field objects
-# (src/LayoutAssert.h too: constant objects of each named bit-field, with all its bits and with
-# each one set, for a reference compiler to compile), after the assertions if both are given.
+# errors, with the bodies of functions. With -Xsubc-layout-asserts, they write the layout
+# assertions (src/LayoutAssert.h: `_Static_assert`s on the layout of each type, the value and type
+# of each enumeration constant and the types of members and typedef names, and each object and
+# function declared once more, for a reference compiler to check after the preprocessed text) to
+# stdout after the parse, nothing after an error. With -Xsubc-bit-field-objects, they write the
+# bit-field objects (src/LayoutAssert.h too: constant objects of each named bit-field, with all its
+# bits and with each one set, for a reference compiler to compile), after the assertions if both
+# are given.
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`,
@@ -81,20 +85,34 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 # types it gives it, and that nothing is left out. A Linux target needs GCC (`--cc`) and Clang
 # (`--parse-cc`), a macOS one Clang alone. To each of the four sweeps above add:
 #   x86-64 Linux    --parse --parse-cc clang --rejected utils/sweep-rejected.txt
+#                   --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
 #   AArch64 Linux   --parse --parse-cc "clang --target=aarch64-linux-gnu"
-#                   --rejected utils/sweep-rejected.txt (with `--cc aarch64-linux-gnu-gcc`)
+#                   --rejected utils/sweep-rejected.txt --refused utils/sweep-refused.txt
+#                   --differing utils/sweep-differing.txt (with `--cc aarch64-linux-gnu-gcc`)
 #   macOS, both     --parse --rejected utils/sweep-rejected-macos.txt
-# The list has the headers that a reference rejects, with the first error, per target and compiler
-# version, and the totals of the run (the lines with `*`): fewer clean headers, assertions or
-# bit-fields fail. With `--write-rejected FILE` in the place of `--rejected FILE` a run in which
+#                   --refused utils/sweep-refused-macos.txt
+#                   --differing utils/sweep-differing-macos.txt
+# The first list has the headers that a reference rejects, with the first error, per target and
+# compiler version, and the totals of the run (the lines with `*`): fewer clean headers, assertions
+# or bit-fields fail. With `--write-rejected FILE` in the place of `--rejected FILE` a run in which
 # nothing else fails writes its lines of FILE anew, but for those of headers that exist and that
-# it did not sweep. A run of some of the headers (`--glob`, `--scan`) needs `--partial`: its totals
-# are neither judged nor written.
+# it did not sweep. The second list has the headers that subc refuses for a form of GNU C it does
+# not support yet, with its first error: one that is not in it fails, and so does one that is and
+# is not refused any more. `--write-refused FILE` in the place of `--refused FILE` writes it,
+# together with `--write-rejected`, as the totals change with it. With `--native` the reference
+# (GCC, Clang on macOS) also checks the sizes, offsets and constants after its own reading of each
+# clean header, with its own macros (`__GNUC__`): the third list has the assertions known to fail
+# there, each with its cause, written by hand; another one fails, and so does one that fails nowhere
+# any more. The totals have how many assertions that check covered, and how many it left out, as
+# what they are about is not there: fewer, or more left out, fail; a line without the two numbers
+# is not judged on them. A run of some of the headers (`--glob`, `--scan`) needs `--partial`: its
+# totals are neither judged nor written.
 # `--keep DIR` keeps what was compiled for a header that fails; `-v` also names the members that
 # nothing can name, which are not checked.
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
-    --parse --parse-cc clang --rejected utils/sweep-rejected.txt
+    --parse --parse-cc clang --rejected utils/sweep-rejected.txt \
+    --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
 
 # Measure the layout fixtures with GCC and Clang and regenerate their expectations (x86-64
 # Linux only: needs gcc, aarch64-linux-gnu-gcc and clang; not part of ctest; its tests, with a
@@ -169,7 +187,8 @@ cmake --build cmake-build-debug --target gen-templates
   proper's record of each identifier, and the keywords, listed in `c-kw.def`) and `TokenStream`
   (the C tokens between the preprocessor and the parser: keywords, converted constants, joined
   strings, `#pragma pack` as a token), `Type` (the `TypeTable` of a compilation: unique types,
-  typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
+  typedef sugar, sizes and alignments; `TypeCompat.c` compatible (also but for their qualifiers) and
+  composite types, and the type an argument is converted to,
   `TypeAtomic.c` the atomic types,
   `TypeSize.c` complete types, sizes and alignments,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
@@ -191,63 +210,100 @@ cmake --build cmake-build-debug --target gen-templates
   `FloatEnv` (a floating-point environment of subc's own around each host operation, the
   caller's and `errno` restored after it) and `ParseHostFloat` (floating literals in the target's
   format: hexadecimal ones exactly in integer code, decimal ones by the C library's `strto*_l`
-  where the host has the format), `Attr` (the GNU attribute names Clang 18 knows, extracted from
-  its `Attr.td`, what subc does with each, and the parsed attributes of a declaration), `Decl`,
-  `Scope` and `Sema` (the declarations, the scopes, and the semantic layer the parser calls:
-  `SemaType.c` the declaration specifiers and declarators to types, `SemaQual.c` (`SemaQual.h`)
-  qualified and atomic types as declarations make them, `SemaDecl.c` the
-  declarations declarators make and the constraints on their specifiers, `SemaRedecl.c` the
-  declarations in their scopes and the rules for redeclaring one (linkage, composite types,
-  overload sets), `SemaAttr.c` what
-  attributes give declarations, `SemaTag.c` tags, the members of structures and unions and their
+  where the host has the format), `Attr` (the GNU attribute names Clang 18 knows, listed in
+  `attrs.def` with what subc does with each, what it can be on and its arguments; the parsed
+  attributes of a declaration or a statement), `Decl` (with where the prototype of a function is
+  from, `PrototypeOrigin`), `Scope` and `Sema` (the declarations, the scopes, and the semantic layer
+  the parser calls. Two arenas: `Sema::alloc` is the compilation's; `Sema::cur` is where
+  expressions, initializers and statements go, during a translation unit one that is reset after
+  every external declaration: what a declaration, a type or an attribute keeps is parsed between two
+  `Sema_setArena()` calls, and a new allocation in sema must choose one. Only a sanitizer build
+  finds every use of what `BumpAlloc_reset()` gave back; `test_sema_arena.c` and
+  `decl-arena.check.c` test that. `SemaDeclSpec.c` (declared, as `SemaType.c`, in `SemaDeclSpec.h`)
+  the declaration specifiers and their types, `SemaType.c` the declarators to types, `SemaQual.c`
+  (`SemaQual.h`) qualified and atomic types as declarations make them, `SemaDecl.c` the
+  declarations declarators make, the constraints on their specifiers, and what a declaration makes
+  of a variably modified type (kept, folded, an error), `SemaRedecl.c` the
+  declarations in their scopes, at file scope and in blocks, and the rules for redeclaring one
+  (linkage, the declarations of closed blocks, composite types), `SemaRedeclFunction.c` those for
+  functions, K&R definitions after a prototype and overload sets, `SemaRedeclInternal.h` what the
+  two share, `SemaBlockDecl.c` the declaration of a `for`, and what is forgotten with a body,
+  `SemaFunction.c` (`SemaFunction.h`) the checks of `main` and of the parameters of a function
+  definition, and the start and the end of a body, `SemaUse.c` the uses of functions and objects,
+  and Clang's warnings about functions used and not defined, `SemaAttr.c` what attributes give
+  declarations, `SemaAttrCheck.c` what any of them can be on and the number of their arguments,
+  `SemaAttrEntity.c` those that say how an object or a function is linked, called or generated
+  (`alias`, `section`, `weak`, `cleanup`, `pure`), `SemaAttrTag.c` those of structures, unions and
+  enumerations, `SemaAttrStmt.c` those of statements, `SemaAttrInternal.h` what they share,
+  `SemaTag.c` tags, `SemaField.c` the members of structures and unions and their
   layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
   `SemaTagInternal.h` the frame of a definition that the parts of sema share,
-  `SemaStaticAssert.c` `_Static_assert`; the expressions, as typed trees of `Expr` (`Expr.h`,
+  `SemaStaticAssert.c` `_Static_assert`; the statements: `Stmt` (`Stmt.h`, `Stmt.c`: the statements
+  of a body, nodes sized by kind in the arena of expressions, and the walk over them without
+  recursion), `SemaStmt.c` (`SemaStmt.h`) the end of a full expression, conditions, `return`,
+  `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its `case`s
+  and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
+  (`Ident::label`); the expressions, as typed trees of `Expr` (`Expr.h`,
   `Expr.c`, nodes sized by kind in the arena, implicit conversions as nodes; `ExprPrint.c` prints
   them as Clang's StmtPrinter, for diagnostics and type spellings): `SemaExpr.c` (declared in
-  `SemaExpr.h`) literals, unary operators, `sizeof` and `_Alignof`, `SemaExprBinary.c` the binary
-  and conditional operators, `SemaExprRef.c` identifiers, string literals, subscripts, members,
-  `&`, `*`, `++`, `--`, `SemaExprCall.c` calls and `overloadable` sets, `SemaExprAssign.c` the one
-  assignment conversion of `=`, initializers and arguments, `SemaExprLvalue.c` modifiable
-  lvalues, `SemaConvert.c` casts and the conversions of operands, `SemaExprConv.c` Clang's
-  warnings about converted values and array bounds, `SemaExprWarn.c` Clang's warnings about
-  operators, `SemaRecovery.c` the nodes of expressions with an error (Clang's RecoveryExpr) and
-  operators over an operand that is not checked, `SemaTypo.c` Clang's typo correction,
-  `SemaBuiltin.c` the builtins sema folds or
-  checks, `_Generic`, `__builtin_choose_expr`, `__builtin_offsetof`, `SemaBuiltinTable.c` the
-  table of Clang 18's builtin functions (`builtins.def`, generated by `utils/gen-builtins.py`)
-  and their implicit declarations, `SemaBuiltinAtomic.c` the atomic and other type-checked
-  builtins, `SemaExprInternal.h` what they share; the constant evaluator: `SemaConst.c` the
-  walk (Clang's CheckICE() and values, no recursion), `SemaConstAddress.c` lvalues and
-  addresses, `SemaConstRead.c` the reads of constant objects, compound literals and strings,
-  `SemaConstBuiltin.c` the builtin calls the evaluator folds
+  `SemaExpr.h`) literals and unary operators, `SemaExprTrait.c` `sizeof` and `_Alignof`, and Clang's
+  warnings about the `sizeof` of an array that is a pointer, `SemaExprBinary.c` the binary
+  operators, `SemaExprCond.c` the conditional operator, `SemaExprRef.c` identifiers, string
+  literals, subscripts, members, `&`, `*`, `++`, `--`, `SemaExprCall.c` calls, `SemaOverload.c`
+  `overloadable` sets, `SemaExprAssign.c` the one assignment conversion of `=`, initializers and
+  arguments, `SemaExprLvalue.c` modifiable lvalues, `SemaConvert.c` casts and the conversions of
+  operands, `SemaExprConv.c` Clang's warnings about converted values and array bounds,
+  `SemaExprWarn.c` Clang's warnings about operators, `SemaWaiting.c` (`SemaContext.h`) how the
+  expression being parsed is evaluated, as Clang's evaluation contexts, the warnings about what a
+  function does when it runs, which wait for the closing brace of its body, and what Clang gives
+  when it builds the operand of a `sizeof` or `typeof` a second time, `SemaRecovery.c` the nodes of
+  expressions with an error (Clang's RecoveryExpr) and operators over an operand that is not
+  checked, `SemaTypo.c` Clang's typo correction, and that of the name a statement starts with,
+  `SemaBuiltin.c` the builtins sema folds or checks, `_Generic`, `__builtin_choose_expr`,
+  `__builtin_offsetof`, `SemaBuiltinTable.c` the table of Clang 18's builtin functions
+  (`builtins.def`, generated by `utils/gen-builtins.py`) and their implicit declarations,
+  `SemaBuiltinAtomic.c` the atomic and other type-checked builtins, `SemaExprInternal.h` what they
+  share, `SemaBuiltinInternal.h` the builtin functions, for the files that call, fold or declare
+  them; the constant evaluator: `SemaConst.c` the walk (Clang's CheckICE() and values, no
+  recursion), `SemaConstAddress.c` lvalues and addresses, `SemaConstRead.c` the reads of constant
+  objects, compound literals and strings, `SemaConstBuiltin.c` the builtin calls the evaluator folds
   (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
-  builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration context,
-  static initializers (Clang's isConstantInitializer()), `SemaConstInit.c` the values of the nodes
-  of an initializer, and what is left of an expression whose value later items with elided braces
-  update, `SemaConstType.c` alignments and variably modified types folded,
+  builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration context
+  and the overflow warnings, `SemaConstStatic.c` static initializers (Clang's
+  isConstantInitializer()) and the values of constant objects, `SemaConstInit.c` the values of the
+  nodes of an initializer, and what is left of an expression whose value later items with elided
+  braces update, `SemaConstType.c` alignments and variably modified types folded,
   `SemaConstInternal.h` what they share; the initializers: `Init` (`Init.h`, `Init.c`: the lists as
   written, and the typed initializer tree), `SemaInit.c` declarations' initializers, strings into
   arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
   InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
   `SemaInitUnion.c` the member a list initializes in a union, and what is gone when it changes,
   `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
-  with their layouts and initializers, a test output of the driver), `LayoutAssert` (the assertions
+  with their layouts and initializers and what their types evaluate (`bound`, `typeof`), a test
+  output of the driver; `InitDump.c` its initializers, `StmtDump` its function bodies,
+  `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `LayoutAssert` (the assertions
   on the layouts and the declared types of the translation unit, for a reference compiler, and its
   bit-field objects, two test outputs of the driver), `DiagRecorder` (a `SourceMgr` observer that
-  records diagnostics and reports them again, for the elements of a GNU range) and `Parser`
+  records diagnostics and reports them again, for the elements of a GNU range, with the warnings
+  that wait among them) and `Parser`
   (recursive descent over the token stream:
   `Parser.c` the one consumption function, `#pragma pack` applied where Clang applies it, the
-  bracket limit per kind and skipping, `ParseDecl.c` declaration specifiers and declarators,
+  bracket limit per kind and skipping, `ParseDecl.c` declaration specifiers, `ParseDeclarator.c`
+  declarators and type names, `ParseDeclarationList.c` the declaration list of a K&R definition,
   `ParseAttr.c` GNU attribute lists and asm labels, `ParseTag.c` structure, union and enumeration
-  specifiers and their bodies, `ParseExternal.c` external declarations (function bodies skipped)
-  and Clang's recovery after a declarator, `ParseInit.c` initializers and compound literals,
-  `ParseExpr.c` expressions by precedence climbing, `ParsePostfix.c` primary and postfix
-  expressions and the keyword builtins, `ParserInternal.h` what they share).
-  The rest of `c99core` is general: memory (`BumpAlloc`, `FixedSizePool`, `GrowableBuffer`),
-  containers (`RBTree`, `StringTable`, `VarSizeFifo`, `VarSizeVector`, the generated ones,
-  `TypedPtrVector.h`, the hash keys `StringRefKey` and `UintptrKey.h`), texts (`BufferZ`,
-  `FileReader`, `StringBuffer`, `StringRef`), `Algo` (binary search), `HostTypes.h` and
+  specifiers and their bodies, `ParseDeclaration.c` declarations at file scope, in blocks and in
+  `for`, and Clang's recovery after a declarator, `ParseExternal.c` external declarations, after
+  each of which the brackets an error left open are forgotten, `ParseBody.c` the loop over the
+  statements of a function body and the stack of those that wait for the one in them (only `{`
+  recurses), `ParseStmt.c` expression statements, `if`, loops and jumps, `ParseStmtDecl.c`
+  declarations and attributes in a body and the first name of a statement, `ParseLabel.c` `switch`,
+  `case`, `default`, labels and `goto`, `ParseStmtInternal.h` what these four share, `ParseInit.c`
+  initializers and compound literals, `ParseExpr.c` expressions by precedence climbing,
+  `ParsePostfix.c` primary and postfix expressions and the keyword builtins, `ParserInternal.h`
+  what they share). The rest of `c99core` is general: memory (`BumpAlloc`, `FixedSizePool`,
+  `GrowableBuffer`), containers (`RBTree`, `StringTable`, `VarSizeFifo`, `VarSizeVector`, the
+  generated ones, `TypedPtrVector.h`, the hash keys `StringRefKey` and `UintptrKey.h`), texts
+  (`BufferZ`, `FileReader`, `StringBuffer`, `StringRef`), `Algo` (binary search), `HostTypes.h` and
   `CompilerSupport.h`.
   Each `UniqString` of the string table has two user slots: slot
   0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
@@ -279,27 +335,37 @@ cmake --build cmake-build-debug --target gen-templates
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
   target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names; but for
-  `stdatomic.h`, whose `__c11_atomic_*` builtins only subc and Clang have. The build
-  copies them to `lib/subc/include/` next to the executable's directory. `tests/headers/probe.c`
-  checks them against the building compiler (the ctest test `own_headers_compile`; on macOS
-  `own_headers_compile_arm64` and `own_headers_compile_x86_64`), with `stdatomic.h` if that is
-  Clang. `tests/headers/check_probe_atomic.py` compiles what `subc -E` makes of
+  `stdatomic.h`, whose `__c11_atomic_*` builtins only subc and Clang have. `sys/cdefs.h` is not
+  standard: it includes the C library's (`#include_next`) and takes back glibc's definition of
+  `__attribute__` as nothing for a compiler that is neither GCC nor Clang. The build
+  copies them to `lib/subc/include/` next to the executable's directory (`cmake/SyncFiles.cmake`,
+  which removes everything else there; `cmake/SyncDestination.cmake` checks the directory first and
+  is tested alone: never run the script with a path that leads to `/`;
+  `tests/headers/test_header_copies.py` tests both and an installation, the ctest test
+  `own_headers_copied`). `tests/headers/probe.c` checks them against the building compiler (the
+  ctest test `own_headers_compile`; on macOS `own_headers_compile_arm64` and
+  `own_headers_compile_x86_64`), with `stdatomic.h` if that is Clang.
+  `tests/headers/check_probe_atomic.py` compiles what `subc -E` makes of
   `tests/headers/probe_atomic.c`, all of `stdatomic.h` in use, with the host's Clang, if it has one
   (`own_stdatomic_compiled`; on macOS with `_arm64` and `_x86_64` too).
+  `tests/headers/probe_cdefs.c` checks the attributes in and after the headers of the host's C
+  library, with subc (`own_cdefs_parse`) and with the building compiler, told on Linux not to define
+  `__GNUC__` (`own_cdefs_compile`; on macOS with `_arm64` and `_x86_64`).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics), `MemFileAccess` (a
   file system in memory), `LayoutFixture` (builds the layout fixtures of
   `tests/layout/expected.txt` with a `TypeTable` and compares them with their expectations),
-  `ConstCases` (reads the cases of `tests/consteval/expected.txt`) and `FloatFixture` (a
+  `ConstCases` (reads the cases of `tests/consteval/expected.txt`), `BodyReader` (reads each
+  function body of a parse while it is there) and `FloatFixture` (a
   `TypeTable` over one target, floating values written as their encodings, and a hostile
-  floating-point environment).
+  floating-point environment). `test_parse_body_errors.c` breaks a token at a time of 60 functions.
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
-- `tests/own_sources.py` - parses each `.c` file of `src/` but the templates with subc, on the
-  host's headers: to its end, and no diagnostic but Clang's warning on `INFINITY` in
-  `ConstFloatHost.c` (the ctest test `own_sources_parse`).
+- `tests/own_sources.py` - parses each `.c` file of `src/` but the templates with subc, function
+  bodies too, on the host's headers: to its end, and no diagnostic but Clang's warning on
+  `INFINITY` in `ConstFloatHost.c` (the ctest test `own_sources_parse`).
 - `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and those of
   its `--parse` mode: `test_sweep_parse.py`, how it runs and what it reports, and
   `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
@@ -331,8 +397,8 @@ cmake --build cmake-build-debug --target gen-templates
   problem and the undefined behaviour Clang 18 gives them on the four targets. `expected.txt` is
   the output of `utils/measure-consteval.py`: never edit it by hand.
 - `tests/runner/` - `test_filecheck_runner.py`, the tests of `utils/run-filecheck-tests.py`: what
-  happens to the processes of a test out of time or interrupted (the ctest test
-  `filecheck_runner_script`).
+  happens to the processes of a test that ends, is out of time or is interrupted, and what an
+  abnormal end of subc gives (the ctest test `filecheck_runner_script`).
 - `tests/measure/` - `test_measure.py`, the tests of `utils/measure-layout.py`, with
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
@@ -341,17 +407,20 @@ cmake --build cmake-build-debug --target gen-templates
   output, the compilation of the assertions and of the bit-field objects after a text),
   `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
   Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
-  `run-filecheck-tests.py` (each RUN line in a process group of its own, killed whole when its
-  time is out, `--timeout`), `format.sh`, `sweep-system-headers.py` (compares subc's
-  preprocessor with a reference compiler on the machine's system headers; the headers that must
-  match are in `sweep-promised.txt`, the known differences with their reasons in
+  `run-filecheck-tests.py` (each RUN line in a process group of its own, killed whole when it ends
+  or its time is out, `--timeout`; a crash or a sanitizer's report of subc fails the test, whatever
+  the RUN line says), `subc_status.py` (what the scripts that run subc share: the statuses that are
+  its own, and the one a sanitizer's report gets), `format.sh`, `sweep-system-headers.py` (compares
+  subc's preprocessor with a reference compiler on the machine's system headers; the headers that
+  must match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
-  results, the recorded rejections and totals), `sweep_inventory.py` (what subc must have asserted
-  of a header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures with GCC
-  and Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the constant
-  cases with Clang 18 and writes `tests/consteval/expected.txt`; its header lists the problem
-  names shared with the constant evaluator).
+  results, the recorded rejections, refusals, totals and differences), `sweep_inventory.py` (what
+  subc must have asserted of a header, from Clang's JSON AST), `measure-layout.py` (measures the
+  layout fixtures with GCC and Clang and writes `tests/layout/expected.txt`),
+  `measure-consteval.py` (measures the constant cases with Clang 18 and writes
+  `tests/consteval/expected.txt`; its header lists the problem names shared with the constant
+  evaluator).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
   instead of reading it; subc targets C11, so check where C11 differs). SourceMgr is documented
   in `src/SourceMgr.h`.
@@ -387,7 +456,18 @@ hand: edit the template and run the `gen-templates` target. The substitutions ar
 "\xZZ"; // CHECK: {{.*}}.c:[[@LINE]]:2: error: \x used with no following hex digits
 ```
 
-`%subc` is the compiler, `%filecheck` is `utils/file-check.py` (run by the runner's Python),
-`%s` is the test file, `%S` its directory as an absolute path. Supported directives: `RUN`,
+`%subc` is a small shell script, in the test's own temporary directory, that runs the compiler with
+the same arguments, input, output and status, and records an end that subc does not have: by a
+signal, with another status than 0 and 1, or with that of a sanitizer's report (the runner gives
+those one of their own, 86, through `ASAN_OPTIONS`, `LSAN_OPTIONS` and `UBSAN_OPTIONS`). A test
+fails if one of its RUN lines ends with another status than 0 or in time-out, and also, whatever its
+RUN lines say, after such an end of subc. An `XFAIL` covers neither that, nor a RUN line that is out
+of time or cannot be executed, nor a test without RUN lines. So a RUN line must read all that subc
+writes (`| grep error | sed -n 1p`, not `| grep -m 1 error`): SIGPIPE is such an end
+too. When a RUN line ends, all that it left running is killed.
+
+`%bin` is the directory of the compiler itself (for a test of how it is started), `%filecheck` is
+`utils/file-check.py` (run by the runner's Python), `%s` is the test file, `%S` its directory as an
+absolute path, `%t` a file name in the test's temporary directory. Supported directives: `RUN`,
 `REQUIRES`, `XFAIL`, `CHECK`, `CHECK-NEXT`, `CHECK-NOT`. Matching is literal except for
 `{{regex}}` and `[[@LINE]]` / `[[@LINE+n]]` / `[[@LINE-n]]`.

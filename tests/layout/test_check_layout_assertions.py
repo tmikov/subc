@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
 sys.dont_write_bytecode = True
@@ -52,28 +53,32 @@ def check(cond: bool, what: str, detail: str = "") -> None:
         print(f"FAIL: {what}" + (f"\n{detail}" if detail else ""))
 
 
-class Case:
-    """A temporary directory with the expectation file and the fake tools."""
-
-    def __init__(self, tmp: str):
-        self.tmp = tmp
-        self.bin = os.path.join(tmp, "bin")
-        os.mkdir(self.bin)
-        self.subc = self.install("subc")
-        for name in COMPILERS:
-            self.install(name)
-        self.expected = os.path.join(tmp, "expected.txt")
-        with open(self.expected, "w") as f:
-            f.write(EXPECTED)
-        self.log = os.path.join(tmp, "log.txt")
-
-    def install(self, name: str) -> str:
-        path = os.path.join(self.bin, name)
+def write_tools(tools: str) -> None:
+    """Write the fake tools, a program each, in the directory tools."""
+    for name in ["subc"] + COMPILERS:
+        path = os.path.join(tools, name)
         with open(path, "w") as f:
             f.write(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -B "
                     f"{shlex.quote(FAKE)} --fake-name={name} \"$@\"\n")
         os.chmod(path, 0o755)
-        return path
+
+
+class Case:
+    """A temporary directory with the expectation file and the fake tools, which are links to those
+    in the directory tools: a program just written could not run while a process that another case
+    starts still has it open."""
+
+    def __init__(self, tmp: str, tools: str):
+        self.tmp = tmp
+        self.bin = os.path.join(tmp, "bin")
+        os.mkdir(self.bin)
+        for name in os.listdir(tools):
+            os.symlink(os.path.join(tools, name), os.path.join(self.bin, name))
+        self.subc = os.path.join(self.bin, "subc")
+        self.expected = os.path.join(tmp, "expected.txt")
+        with open(self.expected, "w") as f:
+            f.write(EXPECTED)
+        self.log = os.path.join(tmp, "log.txt")
 
     def remove(self, *names: str) -> None:
         for name in names:
@@ -93,7 +98,7 @@ class Case:
         e["FAKE_LOG"] = self.log
         e.update(env or {})
         cmd = [sys.executable, "-B", SCRIPT, "--subc", self.subc, "--expected", self.expected,
-               "--host-os", host, "--inputs"] + (inputs or []) + (extra or [])
+               "--host-os", host, "--jobs", "2", "--inputs"] + (inputs or []) + (extra or [])
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                               env=e) as proc:
             out, err = proc.communicate()
@@ -372,8 +377,8 @@ def case_crash(c: Case) -> None:
 
 
 def case_hang(c: Case) -> None:
-    p = c.run({"FAKE_MODE": "hang"}, extra=["--timeout", "2"])
-    expect_failed(c, "a compiler out of time", p, "ran out of time (2.0 s)")
+    p = c.run({"FAKE_MODE": "hang"}, extra=["--timeout", "6"])
+    expect_failed(c, "a compiler out of time", p, "ran out of time (6.0 s)")
 
 
 def case_malformed(c: Case) -> None:
@@ -560,11 +565,11 @@ def case_c23_enum_typing(c: Case) -> None:
                       "FAIL fixture good --target=x86_64-linux-gnu, clang "
                       f"--target=x86_64-linux-gnu: assertion failed: {msg}\n")
     # A Clang that cannot answer fails the check.
-    p = c.run({"FAKE_MODE": "hang-probe"}, extra=["--timeout", "2"])
+    p = c.run({"FAKE_MODE": "hang-probe"}, extra=["--timeout", "6"])
     expect_failed(c, "a Clang out of time on the question", p,
                   "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
                   "constants: `clang --target=x86_64-linux-gnu -x c -std=c11 -fsyntax-only -w ")
-    check("ran out of time (2.0 s)" in p.stdout and "inputs (" not in p.stdout and
+    check("ran out of time (6.0 s)" in p.stdout and "inputs (" not in p.stdout and
           "types enumeration constants as" not in p.stdout,
           "a Clang out of time on the question: nothing checked, no answer reported", detail(p))
     # A Clang whose probes both fail for another reason has not answered: a failure, with what
@@ -815,8 +820,8 @@ def case_session_killed(c: Case) -> None:
     # A compiler out of time is killed with the processes it started.
     pid_file = os.path.join(c.tmp, "child.pid")
     p = c.run({"FAKE_MODE": "hang-child", "FAKE_CHILD_PID": pid_file},
-              extra=["--timeout", "2"])
-    expect_failed(c, "a compiler out of time, with a child", p, "ran out of time (2.0 s)")
+              extra=["--timeout", "6"])
+    expect_failed(c, "a compiler out of time, with a child", p, "ran out of time (6.0 s)")
     with open(pid_file) as f:
         pid = int(f.read())
     alive = True
@@ -913,11 +918,22 @@ CASES = [
 def main(argv: List[str]) -> int:
     """Run the cases whose names contain the pattern given, or all of them."""
     pattern = argv[0] if argv else ""
-    for name, fn in CASES:
-        if pattern not in name:
-            continue
-        with tempfile.TemporaryDirectory(prefix="layout-asserts-test-") as tmp:
-            fn(Case(tmp))
+
+    cases = [fn for name, fn in CASES if pattern in name]
+    with tempfile.TemporaryDirectory(prefix="layout-asserts-test-") as top:
+        tools = os.path.join(top, "tools")
+        os.mkdir(tools)
+        write_tools(tools)
+
+        def run_case(k: int) -> None:
+            """Run a case in a directory of its own."""
+            tmp = os.path.join(top, f"case-{k}")
+            os.mkdir(tmp)
+            cases[k](Case(tmp, tools))
+
+        # Side by side: they mostly wait for the script and its processes.
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+            list(pool.map(run_case, range(len(cases))))
     if FAILED:
         print(f"{len(FAILED)} checks failed")
         return 1

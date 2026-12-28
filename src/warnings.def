@@ -69,6 +69,13 @@ WARNING_KIND(WARN_ZERO_VARIADIC_ARGS, EXTENSION)
 /// A function declared without a prototype and with one that has parameters (Clang's
 /// -Wdeprecated-non-prototype, on by default).
 WARNING_KIND(WARN_DEPRECATED_NON_PROTOTYPE, WARNING)
+/// A parameter of a function defined with an identifier list, of a type that the default argument
+/// promotions change, that an earlier prototype declares with its own type (Clang's
+/// -Wknr-promoted-parameter).
+WARNING_KIND(WARN_KNR_PROMOTED_PARAMETER, EXT_WARN)
+/// A call of a function defined without a prototype with fewer or more arguments than the
+/// definition has parameters (Clang's warn_call_wrong_number_of_arguments, without an option).
+WARNING_KIND(WARN_CALL_ARGUMENT_COUNT, WARNING)
 /// A qualifier, `inline` or `_Noreturn` written twice in one declaration, which C11 allows.
 WARNING_KIND(WARN_DUPLICATE_DECL_SPEC, WARNING)
 /// Another declaration specifier written twice (`signed signed`, `static static`).
@@ -91,6 +98,8 @@ WARNING_KIND(WARN_EMPTY_TRANSLATION_UNIT, EXTENSION)
 WARNING_KIND(WARN_ALIGNOF_EXPR, EXT_WARN)
 /// `sizeof` or `_Alignof` of `void` or of a function type (GNU).
 WARNING_KIND(WARN_POINTER_ARITH, EXTENSION)
+/// The difference of two pointers to a type of size zero.
+WARNING_KIND(WARN_SUB_PTR_ZERO_SIZE, WARNING)
 /// A comparison as an operand of `&`, `^` or `|` without parentheses.
 WARNING_KIND(WARN_PARENTHESES, WARNING)
 /// `+` or `-` as an operand of a shift without parentheses.
@@ -154,6 +163,8 @@ WARNING_KIND(WARN_MAIN_VARIABLE, WARNING)
 WARNING_KIND(WARN_UNKNOWN_ATTRIBUTE, WARNING)
 /// An attribute that has no effect where it is written (Clang's -Wignored-attributes).
 WARNING_KIND(WARN_IGNORED_ATTRIBUTE, WARNING)
+/// Two `section` attributes with different names on an entity (Clang's -Wsection).
+WARNING_KIND(WARN_SECTION, WARNING)
 /// An attribute on a redeclaration after the definition, which does not have it.
 WARNING_KIND(WARN_ATTRIBUTE_AFTER_DEFINITION, WARNING)
 /// An attribute after the declarator of a function definition, where GCC does not allow it.
@@ -206,6 +217,22 @@ WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_TYPE, EXT_WARN)
 /// `call to undeclared function 'f'; ISO C99 and later do not support implicit function
 /// declarations` (Clang's ext_implicit_function_decl_c99, an error by default).
 WARNING_KIND(WARN_IMPLICIT_FUNCTION_DECL, DEFAULT_ERROR)
+/// `non-variable declaration in 'for' loop`, beside an object (Clang says nothing there).
+WARNING_KIND(WARN_NON_VARIABLE_IN_FOR, EXTENSION)
+/// `ignored asm label 'x' on automatic variable`.
+WARNING_KIND(WARN_ASM_LABEL_ON_AUTOMATIC, WARNING)
+/// `non-constant static local variable in inline function may be different in different files`.
+WARNING_KIND(WARN_STATIC_LOCAL_IN_INLINE, WARNING)
+/// `static function 'g' is used in an inline function with external linkage`, in an included file.
+WARNING_KIND(WARN_INTERNAL_IN_INLINE, EXT_WARN)
+/// The same in the main file, or of a function that is `inline` or `const` itself.
+WARNING_KIND(WARN_INTERNAL_IN_INLINE_QUIET, EXTENSION)
+/// `function 'g' has internal linkage but is not defined`.
+WARNING_KIND(WARN_UNDEFINED_INTERNAL, WARNING)
+/// `inline function 'g' is not defined`.
+WARNING_KIND(WARN_UNDEFINED_INLINE, WARNING)
+/// `use of out-of-scope declaration of 'f'`.
+WARNING_KIND(WARN_OUT_OF_SCOPE_DECLARATION, EXT_WARN)
 /// `use of unknown builtin '__builtin_x'` (Clang's warn_builtin_unknown, an error by default).
 WARNING_KIND(WARN_UNKNOWN_BUILTIN, DEFAULT_ERROR)
 /// `use of GNU statement expression extension`.
@@ -274,6 +301,10 @@ WARNING_KIND(WARN_NOT_COMPOUND_ASSIGN, WARNING)
 WARNING_KIND(WARN_GNU_POINTER_ARITH, EXTENSION)
 /// `ISO C forbids taking the address of an expression of type 'void'`.
 WARNING_KIND(WARN_ADDRESS_OF_VOID, EXTENSION)
+/// `non-void function 'f' should return a value`, `void function 'f' should not return a value`.
+WARNING_KIND(WARN_RETURN_MISMATCH, DEFAULT_ERROR)
+/// `void function 'f' should not return void expression`.
+WARNING_KIND(WARN_RETURN_VOID_EXPRESSION, EXTENSION)
 /// `ISO C does not allow indirection on operand of type 'T'` (Clang's -Wvoid-ptr-dereference).
 WARNING_KIND(WARN_VOID_PTR_DEREFERENCE, EXT_WARN)
 /// `adding 'int' to a string does not append to the string`.
@@ -316,6 +347,8 @@ WARNING_KIND(WARN_INT_TO_POINTER_CAST, WARNING)
 WARNING_KIND(WARN_UNREACHABLE_GENERIC_ASSOC, WARNING)
 /// `expression with side effects has no effect in an unevaluated context`.
 WARNING_KIND(WARN_UNEVALUATED_EXPRESSION, WARNING)
+/// `sizeof on array function parameter will return size of 'int *' instead of 'int[3]'`.
+WARNING_KIND(WARN_SIZEOF_ARRAY_PARAM, WARNING)
 /// `sizeof on pointer operation will return size of 'int *' instead of 'int[3]'`.
 WARNING_KIND(WARN_SIZEOF_ARRAY_DECAY, WARNING)
 /// `implicit conversion from 'int' to 'char' changes value from 300 to 44`.
@@ -343,6 +376,10 @@ WARNING_KIND(WARN_SHIFT_NEGATIVE_VALUE, WARNING)
 /// `array index 5 is past the end of the array (that has type 'int[4]')` and `array index -1 is
 /// before the beginning of the array`.
 WARNING_KIND(WARN_ARRAY_BOUNDS, WARNING)
+
+/// `label at end of compound statement is a C23 extension` and `label followed by a declaration is
+/// a C23 extension`.
+WARNING_KIND(WARN_C23_FREE_LABEL, EXT_WARN)
 
 /// `use of an empty initializer is a C23 extension`.
 WARNING_KIND(WARN_C23_EMPTY_INITIALIZER, EXTENSION)

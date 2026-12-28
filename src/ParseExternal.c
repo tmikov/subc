@@ -1,143 +1,15 @@
 /// \file ParseExternal.c
-/// The parser of external declarations (C11 6.9): declarations and function definitions at file
-/// scope, whose bodies are skipped, initializers (an assignment-expression or a brace-enclosed
-/// list, see ParseInit.c), `_Static_assert`, and Clang 18's recovery after a declarator (its
-/// ParseDeclGroup()).
+/// The parser of external declarations (C11 6.9) at file scope: function definitions,
+/// `_Static_assert`, and the translation unit. Declarations are in ParseDeclaration.c, function
+/// bodies in ParseBody.c.
 
 #include "ParserInternal.h"
 
-#include "SemaTag.h"
+#include "SemaStmt.h"
 #include "StringBuffer.h"
 
 #include <assert.h>
 #include <string.h>
-
-// ---------------------------------------------------------------------------------------------
-// After a declarator
-
-/// \param tok A token.
-/// \return whether \p tok after a function declarator makes it a declaration rather than a
-///   definition (Clang's isDeclarationAfterDeclarator()): `=`, `,`, `;`, an asm label or GNU
-///   attributes.
-static bool isDeclarationAfterDeclarator(const CToken *tok) {
-  if (tok->kind == CTOK_KEYWORD) {
-    Keyword kw = tok->u.ident->canonical;
-    return kw == KW___asm__ || kw == KW___attribute__;
-  }
-  return tok->kind == TOK_EQ || tok->kind == TOK_COMMA || tok->kind == TOK_SEMI;
-}
-
-/// \param p The parser.
-/// \return whether the current token, after a comma, might start a declarator at file scope
-///   (Clang's MightBeDeclarator()): `*`, `(`, `^`, `...`, `__attribute__`, or an identifier
-///   followed by a token that can follow the name of a declarator.
-static bool mightBeDeclarator(Parser *p) {
-  switch (Parser_kind(p)) {
-  case TOK_STAR:
-  case TOK_LPAREN:
-  case TOK_CARET:
-  case TOK_DOTDOTDOT:
-    return true;
-  case CTOK_KEYWORD:
-    return Parser_keyword(p) == KW___attribute__;
-  case TOK_IDENT: {
-    const CToken *next = Parser_peekNext(p);
-    switch (next->kind) {
-    case TOK_COMMA:
-    case TOK_EQ:
-    case TOK_EQEQ:
-    case TOK_LBRACE:
-    case TOK_LPAREN:
-    case TOK_LBRACKET:
-    case TOK_LT:
-    case TOK_RBRACE:
-    case TOK_RPAREN:
-    case TOK_RBRACKET:
-    case TOK_SEMI:
-      return true;
-    case CTOK_KEYWORD:
-      return next->u.ident->canonical == KW___asm__ || next->u.ident->canonical == KW___attribute__;
-    default:
-      return false;
-    }
-  }
-  default:
-    return false;
-  }
-}
-
-/// Expect the `;` that ends a declaration, as Clang's ExpectAndConsumeSemi() does: a `)` or `]`
-/// right before it is `extraneous ')' before ';'` and both are consumed; a `:` or `,` instead of
-/// it, a common typo, is \p message at it, and it is consumed as the `;`; anything else is
-/// \p message at the end of the previous token, and nothing is consumed.
-///
-/// \param p The parser.
-/// \param message The error, without its location.
-/// \return false if the `;` is missing.
-static bool expectSemi(Parser *p, const char *message) {
-  if (Parser_tryConsume(p, TOK_SEMI))
-    return true;
-  int kind = Parser_kind(p);
-  if ((kind == TOK_RPAREN || kind == TOK_RBRACKET) && Parser_peekNext(p)->kind == TOK_SEMI) {
-    SourceMgr_reportError(
-        p->sm_, Parser_tokLoc(p), "extraneous '%c' before ';'", kind == TOK_RPAREN ? ')' : ']');
-    Parser_consume(p);
-    Parser_consume(p);
-    return true;
-  }
-  if (kind == TOK_COLON || kind == TOK_COMMA) {
-    SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "%s", message);
-    Parser_consume(p);
-    return true;
-  }
-  SourceMgr_reportError(p->sm_, p->prevEnd_, "%s", message);
-  return false;
-}
-
-/// Parse what may follow a declarator that is not a function definition, an asm label then GNU
-/// attributes (Clang's ParseAsmAttributesAfterDeclarator()); declare it, and parse its
-/// initializer if it has one (Clang's ParseDeclarationAfterDeclaratorAndAttributes()): after an
-/// error in it, or a form not supported yet, the tokens up to the next `,` or `;` are skipped.
-/// After an error in the asm label, nothing is declared (see Parser_parseAsmLabel()).
-///
-/// \param p The parser.
-/// \param ds The specifiers.
-/// \param d The declarator, named.
-/// \return false after an error in the asm label.
-static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Declarator *d) {
-  if (Parser_keyword(p) == KW___asm__ && !Parser_parseAsmLabel(p, d))
-    return false;
-  Parser_parseDeclaratorAttributes(p, d);
-  d->hasInitializer = Parser_kind(p) == TOK_EQ;
-  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
-  if (Parser_tryConsume(p, TOK_EQ)) {
-    UndeclaredMark open = Sema_openUndeclared(p->sema_);
-    // An initializer is evaluated, unlike the constant expressions of declarations; the compound
-    // literals in it belong to the object.
-    bool evaluated = Sema_setEvaluated(p->sema_, true);
-    Decl *owner = Sema_setInitOwner(p->sema_, decl);
-    Expr *init = NULL;
-    InitList *list = NULL;
-    if (Parser_kind(p) == TOK_LBRACE)
-      list = Parser_parseBraceInitializer(p);
-    else
-      init = Parser_parseAssignmentExpression(p);
-    // An initializer with an undeclared identifier is kept.
-    Sema_closeUndeclared(p->sema_, open, NULL);
-    if (init || list)
-      Sema_actOnInitializer(p->sema_, decl, init, list);
-    Sema_setInitOwner(p->sema_, owner);
-    Sema_setEvaluated(p->sema_, evaluated);
-    if (!init && !list) {
-      // As Clang: the rest of the initializer, up to the `,` or `;` after it.
-      Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-      Sema_actOnInitializerError(p->sema_, decl);
-    }
-  } else {
-    Sema_actOnUninitializedDecl(p->sema_, decl);
-  }
-  return true;
-}
 
 /// The attributes after the declarator of a function definition that GCC knows: Clang's
 /// warning `GCC does not allow 'x' attribute in this position on a function definition` at
@@ -160,166 +32,25 @@ static void warnAttributesOnDefinition(Parser *p, const Declarator *d) {
   }
 }
 
-/// Parse the rest of a function definition, the current token being the `{` of its body or,
-/// after an identifier list, the start of its declaration list: warn about the attributes after
-/// its declarator (see warnAttributesOnDefinition()), declare it as a definition and skip the
-/// body. A definition with an identifier list (a K&R definition) is reported once as
-/// not supported yet; its declaration list is skipped with the body, and the function is
-/// invalid.
-///
-/// \param p The parser.
-/// \param ds The specifiers.
-/// \param d The declarator, whose first derivation is a function.
-static void parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d) {
-  const DeclChunk *fn = &d->chunks[0];
-  if (fn->u.function.identList) {
-    SourceMgr_reportError(
-        p->sm_, fn->u.function.identLoc, "K&R-style function definitions are not supported yet");
-    d->invalid = true;
-    Parser_skipUntil(p, TOK_LBRACE, 0, PARSER_SKIP_STOP_BEFORE_MATCH | PARSER_SKIP_CONVERT_NUMBERS);
+void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d) {
+  if (ds->storageClass == SC_TYPEDEF)
+    SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "function definition declared 'typedef'");
+  if (d->chunks[0].u.function.identList) {
+    // The derivations are on a stack that the declarators of the list use too.
+    DeclChunk *chunks = BumpAlloc_alloc(p->sema_->cur, d->chunkCount * sizeof(DeclChunk));
+    memcpy(chunks, d->chunks, d->chunkCount * sizeof(DeclChunk));
+    d->chunks = chunks;
+    Parser_parseDeclarationList(p, &chunks[0]);
+  }
+  if (Parser_kind(p) != TOK_LBRACE) {
+    Parser_errorExpected(p, "function body after function declarator");
+    Parser_skipUntil(p, TOK_LBRACE, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+    if (Parser_kind(p) != TOK_LBRACE)
+      return;
   }
   warnAttributesOnDefinition(p, d);
-  SMLoc bodyLoc = Parser_tokLoc(p);
-  Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL, bodyLoc);
-  if (Parser_kind(p) == TOK_LBRACE)
-    Parser_skipFunctionBody(p);
-}
-
-/// After the declarator of a function, `_Noreturn` written there: Clang's error `'_Noreturn'
-/// keyword must precede function declarator`, after which the function is `_Noreturn` all the
-/// same. GNU attributes after it are the declarator's, parsed before the error is reported.
-///
-/// \param p The parser.
-/// \param ds The specifiers.
-/// \param d The declarator.
-static void misplacedNoreturn(Parser *p, DeclSpec *ds, Declarator *d) {
-  SMLoc loc = Parser_consume(p).start;
-  if (!ds->isNoreturn) {
-    ds->isNoreturn = true;
-    ds->noreturnLoc = loc;
-  }
-  Parser_parseDeclaratorAttributes(p, d);
-  SourceMgr_reportError(p->sm_, loc, "'_Noreturn' keyword must precede function declarator");
-}
-
-/// After the specifiers of a declaration that defines a structure, union or enumeration, the
-/// tokens that cannot be its declarator, as Clang's DiagnoseMissingSemiAfterTagDefinition()
-/// finds them: an identifier followed by an identifier or a `*` (`struct S {...}` then `foo
-/// y;`). That is `expected ';' after struct` (union, enum) at the end of its `}`, and the type
-/// specifier is forgotten, so that the tokens are parsed as the specifiers of the declaration.
-///
-/// \param p The parser.
-/// \param ds The specifiers, with a tag definition.
-/// \return whether the specifiers must be parsed on.
-static bool missingSemiAfterTagDefinition(Parser *p, DeclSpec *ds) {
-  if (Parser_kind(p) != TOK_IDENT)
-    return false;
-  int next = Parser_peekNext(p)->kind;
-  if (next != TOK_IDENT && next != TOK_STAR && next != TOK_AMP && next != TOK_AMPAMP)
-    return false;
-  SourceMgr_reportError(p->sm_, ds->tagEnd, "expected ';' after %s", TypeSpecType_name(ds->type));
-  DeclSpec_clearTypeSpec(ds);
-  return true;
-}
-
-/// Parse a declaration or a function definition at file scope (C11 6.7, 6.9.1) and declare each
-/// of its declarators through sema, with Clang's recovery (its ParseDeclGroup()):
-/// - a first declarator without a name gives up the declaration (Parser_skipMalformedDecl());
-/// - GNU attributes follow a function declarator (and a misplaced `_Noreturn`); then any
-///   declarator may have an asm label and GNU attributes (see parseDeclarationAfterDeclarator()),
-///   and a declarator after a comma GNU attributes before it, all its own; after an error in the
-///   asm label of the first declarator, the declaration ends there;
-/// - a function declarator that is followed neither by what ends a declarator nor by the start
-///   of a definition is `expected function body after function declarator`, unless a
-///   declaration specifier follows (a missing `;`): nothing is declared, and the rest is skipped
-///   to the next `;`;
-/// - a comma followed, on the next line, by a token that cannot start a declarator was meant
-///   for a `;`: `expected ';' at end of declaration` at the comma, and the declaration ends;
-/// - once a declarator is invalid (Declarator::invalid, set by the parser or by sema), every later
-///   one of the declaration is left out, as Clang's Declarator keeps its invalid flag from one
-///   declarator to the next; so is every later one after a type specifier reported as an error;
-/// - the `;` is expected as expectSemi() does, with `expected ';' after top level declarator`;
-///   when it is missing, the parse goes on if a declaration specifier follows, else the rest of
-///   the declaration is skipped (Parser_skipMalformedDecl()).
-///
-/// \param p The parser.
-/// \param leading The GNU attributes before the declaration, moved to its specifiers.
-/// \param leadingRange Where they are written.
-static void parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange) {
-  DeclSpec ds;
-  DeclSpec_init(&ds, Parser_tokLoc(p));
-  if (leading->first)
-    DeclSpec_addAttributes(&ds, leading, leadingRange);
-  Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_FILE);
-  if (ds.tagDefinition && missingSemiAfterTagDefinition(p, &ds))
-    Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_FILE);
-  Sema_finishDeclSpec(p->sema_, &ds);
-  if (Parser_kind(p) == TOK_SEMI) {
-    Parser_consume(p);
-    Sema_actOnNoDeclarators(p->sema_, &ds);
-    return;
-  }
-  Declarator d;
-  size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_FILE);
-  Parser_finishDeclarator(p, &d, base);
-  if (!d.ident) {
-    Parser_popChunks(p, base);
-    Parser_skipMalformedDecl(p);
-    return;
-  }
-  if (d.chunkCount && d.chunks[0].kind == CHUNK_FUNCTION) {
-    Parser_parseDeclaratorAttributes(p, &d);
-    if (Parser_keyword(p) == KW__Noreturn)
-      misplacedNoreturn(p, &ds, &d);
-    const CToken *tok = Parser_tok(p);
-    if (!isDeclarationAfterDeclarator(tok)) {
-      if (tok->kind == TOK_LBRACE ||
-          (d.chunks[0].u.function.identList && Parser_isDeclarationSpecifier(p, tok))) {
-        parseFunctionDefinition(p, &ds, &d);
-        Parser_popChunks(p, base);
-        return;
-      }
-      // A declaration specifier is a missing `;`, reported below.
-      if (!Parser_isDeclarationSpecifier(p, tok)) {
-        Parser_errorExpected(p, "function body after function declarator");
-        Parser_popChunks(p, base);
-        Parser_skipUntil(p, TOK_SEMI, 0, 0);
-        return;
-      }
-    }
-  }
-  bool declared = parseDeclarationAfterDeclarator(p, &ds, &d);
-  Parser_popChunks(p, base);
-  // After an error in its asm label, Clang gives up the declaration where it stands: the `;`
-  // is left for the next one.
-  if (!declared)
-    return;
-  bool spoiled = d.invalid || ds.type == TST_ERROR;
-  bool semiExpected = true;
-  while (Parser_kind(p) == TOK_COMMA) {
-    SMLoc commaLoc = Parser_consume(p).start;
-    if ((Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START) && !mightBeDeclarator(p)) {
-      SourceMgr_reportError(p->sm_, commaLoc, "expected ';' at end of declaration");
-      semiExpected = false;
-      break;
-    }
-    // Attributes before a later declarator are its own.
-    AttrList attrs;
-    AttrList_init(&attrs);
-    Parser_parseAttributes(p, &attrs, 0);
-    base = Parser_parseDeclarator(p, &d, DECLARATOR_FILE);
-    Parser_finishDeclarator(p, &d, base);
-    d.attrs = attrs;
-    d.attrBatches = d.leadingAttrs = attrs.first != NULL;
-    if (!spoiled && !d.invalid && d.ident)
-      parseDeclarationAfterDeclarator(p, &ds, &d);
-    spoiled = spoiled || d.invalid;
-    Parser_popChunks(p, base);
-  }
-  if (semiExpected && !expectSemi(p, "expected ';' after top level declarator") &&
-      !Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
-    Parser_skipMalformedDecl(p);
-  }
+  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL);
+  Parser_parseFunctionBody(p, decl, &d->chunks[0]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -455,33 +186,36 @@ bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out) {
   return ok;
 }
 
-/// Parse `_Static_assert ( constant-expression , string-literal ) ;`, at file scope or among the
-/// members of a record, the current token being `_Static_assert`, as Clang's
+/// Parse `_Static_assert ( constant-expression , string-literal ) ;`, at file scope, in a block or
+/// among the members of a record, the current token being `_Static_assert`, as Clang's
 /// ParseStaticAssertDeclaration() does, and act on it
 /// (see Sema_actOnStaticAssert()). Without its `(`, Clang's `expected '('` at the next token;
 /// without the message, the C23 extension `'_Static_assert' with no message is a C23 extension`
 /// at the `)`; without the comma, `expected ','` at the end of the condition, after which the
 /// rest is skipped to the `;`; with another message than a string literal, `expected string
 /// literal for diagnostic message in static_assert`; without the `;`, `expected ';' after
-/// '_Static_assert'` (see expectSemi()). After an error in the condition or the message, the
+/// '_Static_assert'` (see Parser_expectSemi()). After an error in the condition or the message, the
 /// rest of the declaration is skipped (Parser_skipMalformedDecl()) and nothing is checked.
 ///
 /// \param p The parser.
-void Parser_parseStaticAssert(Parser *p) {
+/// \return the declaration, or NULL.
+Decl *Parser_parseStaticAssert(Parser *p) {
   SMLoc kwLoc = Parser_consume(p).start;
   if (Parser_kind(p) != TOK_LPAREN) {
     Parser_errorExpected(p, "'('");
     Parser_skipMalformedDecl(p);
-    return;
+    return NULL;
   }
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
-    return;
+    return NULL;
+  // The declaration keeps it.
+  BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
   Expr *cond = Parser_parseConstantExpression(p);
+  Sema_setArena(p->sema_, saved);
   if (!cond) {
     Parser_skipMalformedDecl(p);
-    Parser_abandonBracket(p, &br);
-    return;
+    return NULL;
   }
   StringBuffer message;
   StringBuffer_init(&message);
@@ -495,30 +229,28 @@ void Parser_parseStaticAssert(Parser *p) {
   } else if (!Parser_tryConsume(p, TOK_COMMA)) {
     SourceMgr_reportError(p->sm_, p->prevEnd_, "expected ','");
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
-    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
-    return;
+    return NULL;
   } else if (Parser_kind(p) != TOK_STRING) {
     SourceMgr_reportError(
         p->sm_,
         Parser_tokLoc(p),
         "expected string literal for diagnostic message in static_assert");
     Parser_skipMalformedDecl(p);
-    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
-    return;
+    return NULL;
   } else if (!Parser_parseUnevaluatedString(p, &message)) {
     Parser_skipMalformedDecl(p);
-    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
-    return;
+    return NULL;
   } else {
     hasMessage = true;
   }
   Parser_closeBracket(p, &br);
-  expectSemi(p, "expected ';' after '_Static_assert'");
-  Sema_actOnStaticAssert(p->sema_, kwLoc, cond, hasMessage ? &message : NULL);
+  Parser_expectSemi(p, "expected ';' after '_Static_assert'");
+  Decl *d = Sema_actOnStaticAssert(p->sema_, kwLoc, cond, hasMessage ? &message : NULL);
   StringBuffer_done(&message);
+  return d;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -538,6 +270,8 @@ static void parseExternalDeclaration(Parser *p) {
   AttrList leading;
   AttrList_init(&leading);
   SMRange leadingRange = {Parser_tokLoc(p), NULL};
+  // Also lists without an attribute in them, which leave nothing in `leading`.
+  bool hasAttributes = Parser_keyword(p) == KW___attribute__;
   Parser_parseAttributes(p, &leading, 0);
   leadingRange.end = p->prevEnd_;
   unsigned silenced = 0;
@@ -548,9 +282,7 @@ static void parseExternalDeclaration(Parser *p) {
   }
   switch (Parser_kind(p)) {
   case TOK_SEMI:
-    SourceMgr_reportWarning(
-        p->sm_, Parser_tokLoc(p), WARN_EXTRA_SEMI, "extra ';' outside of a function");
-    Parser_consume(p);
+    Parser_parseExtraSemi(p, "outside of a function");
     break;
   case TOK_RBRACE:
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "extraneous closing brace ('}')");
@@ -563,7 +295,7 @@ static void parseExternalDeclaration(Parser *p) {
     break;
   case TOK_EOF:
     // Attributes or `__extension__` and nothing after them.
-    if (leading.first || silenced)
+    if (hasAttributes || silenced)
       Parser_errorExpected(p, "external declaration");
     break;
   case CTOK_PRAGMA_PACK:
@@ -571,10 +303,10 @@ static void parseExternalDeclaration(Parser *p) {
     break;
   default:
     if (Parser_keyword(p) != KW__Static_assert) {
-      parseDeclaration(p, &leading, leadingRange);
+      Parser_parseDeclaration(p, DECLARATOR_FILE, &leading, leadingRange, NULL);
       break;
     }
-    if (leading.first)
+    if (hasAttributes)
       SourceMgr_reportError(p->sm_, leadingRange.start, "an attribute list cannot appear here");
     Parser_parseStaticAssert(p);
     break;
@@ -587,6 +319,23 @@ static void parseExternalDeclaration(Parser *p) {
     SourceMgr_popExtensionsSilenced(p->sm_);
 }
 
+/// Give back the statements and the expressions of an external declaration that nothing keeps: what
+/// is read later is in the compilation's arena (see Sema_setArena()).
+///
+/// \param p The parser, after the declaration.
+static void resetDeclArena(Parser *p) {
+  assert(p->sema_->cur == &p->declArena_ && "each place that sets another arena sets it back");
+  assert(Sema_isBetweenDeclarations(p->sema_) && "nothing of the declaration is open in sema");
+  // The stacks whose items point to expressions.
+  assert(!p->chunks_.used && !p->operands_.used && !p->prefixes_.used && "nor in the parser");
+  assert(!p->callArgs_.used && !p->genericAssocs_.used && !p->offsetofParts_.used && "nor a call");
+  assert(!p->initItems_.used && !p->initDesigs_.used && "nor an initializer");
+  assert(!p->pendingStmts_.used && !p->stmtItems_.used && "nor a statement");
+  assert(!p->groupDecls_.used && "nor a declaration");
+  assert(!p->stmtContext_.breakTarget && !p->stmtContext_.continueTarget && "nor a loop");
+  BumpAlloc_reset(&p->declArena_);
+}
+
 void Parser_parseTranslationUnit(Parser *p) {
   // C11 6.9p1 asks for one external declaration at least. As in Clang, a pragma its parser
   // takes is one, and the warning is located at the end of the main file.
@@ -596,11 +345,15 @@ void Parser_parseTranslationUnit(Parser *p) {
         Parser_tokLoc(p),
         WARN_EMPTY_TRANSLATION_UNIT,
         "ISO C requires a translation unit to contain at least one declaration");
+  BumpAlloc *outer = Sema_setArena(p->sema_, &p->declArena_);
   while (Parser_kind(p) != TOK_EOF) {
+    // As in Clang, brackets that an error leaves open stop the skipping up to the end of the
+    // declaration (see Parser_skipUntil()).
+    BracketDepths depths = Parser_bracketDepths(p);
     parseExternalDeclaration(p);
-    UndeclaredMark open = Sema_openUndeclared(p->sema_);
-    assert(!open.count && !open.waiting && "each place has taken its undeclared identifiers");
-    (void)open;
+    Parser_restoreDepths(p, depths);
+    resetDeclArena(p);
   }
+  Sema_setArena(p->sema_, outer);
   Sema_actOnEndOfTranslationUnit(p->sema_);
 }

@@ -102,6 +102,12 @@ QualType TypeTable_promote(TypeTable *tt, QualType t) {
   return t;
 }
 
+QualType TypeTable_promoteParam(TypeTable *tt, QualType t) {
+  if (QualType_kind(t) == TY_FLOAT)
+    return TypeTable_builtin(tt, TY_DOUBLE);
+  return QualType_isComplete(t) ? TypeTable_promote(tt, t) : t;
+}
+
 QualType TypeTable_promoteBitField(TypeTable *tt, QualType t, unsigned width) {
   assert(QualType_isIntegerType(t) && "an integer type or a complete enumeration");
 #ifndef NDEBUG

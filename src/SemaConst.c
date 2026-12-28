@@ -59,14 +59,16 @@ static BuiltinId calledBuiltin(const Expr *e) {
   return d ? Sema_builtinId(d) : BUILTIN_NONE;
 }
 
+/// \param ev The evaluation.
 /// \param e A node.
 /// \return the number of its children that the walk visits: none for `sizeof` and `_Alignof`,
 ///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
 ///   only the selected association of `_Generic` and the chosen operand of `__builtin_choose_expr`;
 ///   the indexes of `__builtin_offsetof`; the arguments of the builtins that fold among calls
 ///   (see SemaConst_builtinChildCount()); the operand of `&`, `*` and of a member access and the
-///   operands of a subscript, which give addresses.
-static unsigned childCount(const Expr *e) {
+///   operands of a subscript, which give addresses; none for an assignment, unless
+///   Evaluation::walksAssignments.
+static unsigned childCount(const Evaluation *ev, const Expr *e) {
   switch (e->kind) {
   case EXPR_UNARY:
     return isIncDec(e) ? 0 : 1;
@@ -92,6 +94,11 @@ static unsigned childCount(const Expr *e) {
   }
   case EXPR_CALL:
     return SemaConst_builtinChildCount(e, calledBuiltin(e));
+  case EXPR_ASSIGN:
+    return ev->walksAssignments && QualType_isIntegerType(e->u.assign.lhs->type) &&
+            QualType_isIntegerType(e->u.assign.rhs->type)
+        ? 2
+        : 0;
   default:
     return 0;
   }
@@ -132,6 +139,8 @@ static const Expr *childAt(const Expr *e, unsigned i) {
     return e->u.cast.operand;
   case EXPR_BINARY:
     return (i == 0) != evaluatesRightFirst(e) ? e->u.binary.lhs : e->u.binary.rhs;
+  case EXPR_ASSIGN:
+    return i == 0 ? e->u.assign.lhs : e->u.assign.rhs;
   case EXPR_SUBSCRIPT:
     return i == 0 ? e->u.subscript.lhs : e->u.subscript.rhs;
   case EXPR_MEMBER:
@@ -231,6 +240,22 @@ void SemaConst_record(
     OverflowWarning w = {loc, *result, d->type};
     GrowableBuffer_append(&ev->s->evalOverflows_, &w, sizeof(w));
   }
+}
+
+void SemaConst_recordProblem(Evaluation *ev, bool evaluated, const ConstInitProblem *p) {
+  if (!evaluated)
+    return;
+  if (p->state.failed && p->state.problem == CONST_PROBLEM_NONE) {
+    SemaConst_recordFailure(ev, evaluated, p->loc);
+    return;
+  }
+  ConstProblem before = ev->state.problem;
+  bool failedBefore = ev->state.failed;
+  ConstEvalState_record(&ev->state, p->state.problem, &p->state.detail);
+  if (ev->state.problem != before || ev->state.failed != failedBefore)
+    ev->noteLoc = p->loc;
+  // A failure after a problem that keeps a value, which is all there is to say.
+  ev->state.failed = ev->state.failed || p->state.failed;
 }
 
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc) {
@@ -543,7 +568,8 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
   }
   if (e->kind == EXPR_CAST && QualType_isIntegerType(e->type)) {
     // A floating literal cast to an integer type that can represent it is one (C11 6.6p6),
-    // through parentheses, conversions and `__extension__`, as Clang looks through them.
+    // through parentheses, conversions, `__extension__` and what `_Generic` or
+    // `__builtin_choose_expr` selects, as Clang looks through them.
     const Expr *lit = e->u.cast.operand;
     for (;;) {
       if (lit->kind == EXPR_PAREN)
@@ -552,6 +578,10 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
         lit = lit->u.cast.operand;
       else if (lit->kind == EXPR_UNARY && lit->u.unary.op == EXPR_OP_EXTENSION)
         lit = lit->u.unary.operand;
+      else if (lit->kind == EXPR_GENERIC)
+        lit = lit->u.generic.assocs[lit->u.generic.selected].expr;
+      else if (lit->kind == EXPR_CHOOSE)
+        lit = lit->u.choose.chooseLhs ? lit->u.choose.lhs : lit->u.choose.rhs;
       else
         break;
     }
@@ -650,7 +680,7 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
 static void
 callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   BuiltinId id = calledBuiltin(e);
-  unsigned count = childCount(e);
+  unsigned count = childCount(ev, e);
   if (SemaConst_addressBuiltin(ev, e, evaluated, id, kids, r) ||
       SemaConst_foldBuiltin(ev, e, evaluated, id, kids, r))
     return;
@@ -846,13 +876,14 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
 static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   GrowableBuffer *frames = &ev->s->evalFrames_, *results = &ev->s->evalResults_;
   assert(!frames->used && !results->used && "evaluations do not nest");
-  EvalFrame first = {root, true, false, 0};
+  EvalFrame first = {root, true, false, ev->state.undefined, 0};
+  ev->state.undefined = false;
   SemaConst_enter(ev, root);
   GrowableBuffer_append(frames, &first, sizeof(first));
   while (frames->used) {
     EvalFrame *f = (EvalFrame *)(frames->data + frames->used) - 1;
     bool voidValue = isVoidValue(f);
-    unsigned count = voidValue ? 0 : childCount(f->e);
+    unsigned count = voidValue ? 0 : childCount(ev, f->e);
     const NodeResult *top = (const NodeResult *)(results->data + results->used);
     if (f->next < count) {
       const Expr *e = f->e;
@@ -862,7 +893,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       const NodeResult *done = top - f->next;
       if (f->next == 1 && ignoresLeft(ev, f, done))
         ev->sideEffects = true;
-      EvalFrame child = {childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, 0};
+      EvalFrame child = {
+          childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, false, 0};
       ++f->next;
       if (ev->quiet && child.evaluated && !child.addressed &&
           Expr_hasFlag(child.e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED)) {
@@ -873,6 +905,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
         GrowableBuffer_append(results, &none, sizeof(none));
         continue;
       }
+      child.undefinedBefore = ev->state.undefined;
+      ev->state.undefined = false;
       if (child.evaluated)
         SemaConst_enter(ev, child.e);
       GrowableBuffer_append(frames, &child, sizeof(child));
@@ -886,7 +920,12 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       SemaConst_recordFailure(ev, f->evaluated, SemaConst_exprLoc(f->e));
     } else {
       nodeResult(ev, f->e, f->evaluated, top - count, &r);
+      // Clang's CheckEvalInICE(), which stops at undefined behaviour, unlike the evaluation of the
+      // whole expression.
+      if ((f->e->kind == EXPR_CALL || f->e->kind == EXPR_OFFSETOF) && ev->state.undefined)
+        r.ice = ICE_NO;
     }
+    ev->state.undefined = ev->state.undefined || f->undefinedBefore;
     results->used -= count * sizeof(NodeResult);
     frames->used -= sizeof(EvalFrame);
     GrowableBuffer_append(results, &r, sizeof(r));
@@ -923,6 +962,7 @@ void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->quiet = false;
   ev->ignoreSideEffects = false;
   ev->sideEffects = false;
+  ev->walksAssignments = false;
   ConstEvalState_init(&ev->state);
   ev->noteLoc = NULL;
   s->evalOverflows_.used = 0;

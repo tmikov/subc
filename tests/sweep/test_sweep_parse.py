@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 test_sweep_parse.py - tests of the --parse mode of utils/sweep-system-headers.py: how it runs subc
-and the compilers, what it reports and the list of rejections. The ones of what it wants from
-subc's output are in test_sweep_inventory.py; parse_case.py says how a case works.
+and the compilers, what it reports and the lists of rejections and of refusals. The ones of what it
+wants from subc's output are in test_sweep_inventory.py; parse_case.py says how a case works.
 
 Usage: test_sweep_parse.py [PATTERN]   (runs the cases whose names contain PATTERN)
 """
@@ -10,7 +10,7 @@ Usage: test_sweep_parse.py [PATTERN]   (runs the cases whose names contain PATTE
 import os
 import re
 import sys
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import parse_case
 from parse_case import (A, APPLE, ARM_LINUX, A_ASSERTS, B, B_H, C23, CLANG, CLEAN, Case, GCC, LINUX,
@@ -40,6 +40,9 @@ def case_clean(c: Case) -> None:
           and "gcc 13.3.0 (`" in out.split(", which types")[0], out)
     argv = c.compiled("argv").splitlines()
     check("clean: subc runs once", sum(l.startswith("subc") for l in argv) == 1, "\n".join(argv))
+    check("clean: subc runs without warnings and with all its errors",
+          any(l.startswith("subc") and " -w -ferror-limit=0 " in l for l in argv),
+          "\n".join(argv))
     alone = [l for l in argv if " alone " in l]
     options = "-x cpp-output -std=gnu11 -w {} -fsyntax-only"
     check("clean: the options of GCC", any(options.format("-fmax-errors=0") in l for l in alone),
@@ -78,9 +81,13 @@ def case_no_parse(c: Case) -> None:
     expect("without --parse", (st, out), 0, absent=("parse",))
     check("without --parse: nothing is compiled", os.listdir(c.kept) == [],
           repr(os.listdir(c.kept)))
-    for option in (["--rejected", "x"], ["--write-rejected", "x"], ["--parse-cc", "x"]):
+    for option in (["--rejected", "x"], ["--write-rejected", "x"], ["--parse-cc", "x"],
+                   ["--refused", "x"], ["--write-refused", "x"], ["--differing", "x"]):
         st, out = c.run(parse=False, extra=option)
         check(f"without --parse: {option[0]} is an error", st == 2 and "--parse" in out, out)
+    st, out = c.run(extra=["--differing", c.file("known", "")])
+    check("without --native: --differing is an error",
+          st == 2 and "--differing is allowed with --native only" in out, out)
 
 
 def case_only_same(c: Case) -> None:
@@ -245,6 +252,182 @@ def case_refused(c: Case) -> None:
                     "refused")
 
 
+ASM = "a.h:3:2: error: 'asm' is not supported yet"
+
+
+def refusing(c: Case, *errors: str, **own) -> Dict[str, dict]:
+    """Add a header f.h that subc refuses with the errors, or one of `asm`; return what the fakes
+    say of a.h and f.h."""
+    c.header("f.h", "int h_f;\n")
+    stderr = "".join(f"In file included from x.c:1:\n/x/{e}\n  asm;\n  ^\n"
+                     for e in errors or (ASM,))
+    return {"h_a": A, "h_f": {"subc": {"status": 1, "stderr": stderr, "stdout": "", **own}}}
+
+
+def saying(says: Dict[str, dict], lines: List[str]) -> Dict[str, dict]:
+    """What refusing() returned, with the lines that subc writes about f.h."""
+    return {**says, "h_f": {"subc": {**says["h_f"]["subc"],
+                                     "stderr": "".join(l + "\n" for l in lines)}}}
+
+
+def case_refused_forms(c: Case) -> None:
+    """The recorded refusals: headers with forms of GNU C that subc does not support yet."""
+    both = refusing(c)
+    line = f"{X86}\tf.h\t{ASM}\n"
+    summary = CLEAN.replace("0 refused", "1 refused")
+
+    def run(says: Dict[str, dict], text: str, *extra: str) -> Tuple[int, str]:
+        return c.run(says, extra=["--partial", "--refused", c.file("r.txt", text)] + list(extra))
+
+    expect("refused and recorded", run(both, "# why\n\n" + line), 0, summary, absent=("FAIL ",))
+    says = f"FAIL f.h: refused, but not recorded: {ASM}"
+    hint = (f"no refusal for {X86} is recorded: record them with --write-refused FILE, and give "
+            "FILE with --refused")
+    expect("no list", c.run(both), 1, says, hint, summary)
+    expect("refused, not in the list", run(both, line.replace("f.h", "a.h", 1)), 1, says,
+           f"FAIL a.h: recorded as refused, but not refused: {ASM}", summary,
+           absent=("no refusal for",))
+    expect("recorded for another target", run(both, line.replace("x86_64", "aarch64")), 1, says,
+           hint)
+    expect("another target's line is not judged",
+           run(both, line + f"aarch64-linux-gnu\ta.h\t{ASM}\n"), 0, summary)
+    expect("recorded, but accepted", run({"h_a": A}, f"{X86}\ta.h\t{ASM}\n"), 1,
+           f"FAIL a.h: recorded as refused, but not refused: {ASM}",
+           CLEAN.replace("1 clean", "2 clean"))
+    expect("recorded, but absent", run(both, line + line.replace("f.h", "gone.h")), 1,
+           f"FAIL gone.h: recorded as refused, but not refused: {ASM}")
+    expect("recorded, but rejected by a reference",
+           run({"h_a": A, "h_f": {**both["h_f"], "gcc": {"alone": "reject"}}}, line, "--rejected",
+               c.file("j.txt", f"{X86}\tgcc 13.3.0\tf.h\t{OOPS}\n")), 1,
+           f"FAIL f.h: recorded as refused, but not refused: {ASM}",
+           CLEAN.replace("0 rejected", "1 rejected"))
+    for old, new, status in (("a.h:3:2:", "a.h:77:12:", 0), ("a.h:3:2:", "b.h:3:2:", 1),
+                             ("'asm' is", "statement expressions are", 1)):
+        st, out = run(both, line.replace(old, new))
+        expect(f"recorded with `{new}` for `{old}`", (st, out), status, summary)
+        check(f"recorded with `{new}` for `{old}`: said to be another reason or not",
+              (f"FAIL f.h: refused for another reason than recorded: {ASM}; recorded: "
+               + ASM.replace(old, new) in out) == bool(status), out)
+    expect("recorded and outside the patterns", run(both, line, "--glob", "a.h"), 0, summary)
+    expect("recorded and promised: only the preprocessing is",
+           run(both, line, "--promised", c.file("p", "f.h\na.h\n")), 0, summary)
+    # The other forms, and what is no such form: that is never known, whatever the list says.
+    forms = ("statement expressions are", "ranges of 'case' are", "'naked' attribute is",
+             "'goto' to a computed address is", "addresses of labels are", "'__label__' is")
+    for form in forms:
+        error = ASM.replace("'asm' is", form)
+        expect(f"the form `{form}`", run(refusing(c, error), line.replace(ASM, error)), 0, summary)
+    expect("two forms, the first recorded",
+           run(refusing(c, ASM, ASM.replace("'asm' is", forms[0])), line), 0, summary)
+    other = "a.h:9:2: error: expected expression"
+    kind = "a.h:9:2: error: expressions of this kind are not supported yet"
+    fatal = "a.h:9:2: fatal error: 'asm' is not supported yet"
+    for what, errors, own in (
+            ("another error after a form", (ASM, other), {}),
+            ("another error before a form", (other, ASM), {}),
+            ("another error alone", (other,), {}),
+            ("the text of Clang about another expression", (kind,), {}),
+            ("a fatal error", (ASM, fatal), {}),
+            ("a text after that of a form", (ASM + " here",), {}),
+            ("a crash after a form", (ASM,), {"do": "kill"}),
+            ("another status", (ASM,), {"status": 3}),
+            ("no failure", (ASM,), {"status": 0})):
+        path = c.file("w.txt", "")
+        for option in ("--refused", "--write-refused"):
+            st, out = c.run(refusing(c, *errors, **own), extra=[
+                "--partial", option, c.file("r.txt", line) if option == "--refused" else path])
+            expect(f"{what}, {option}", (st, out), 1, summary)
+            check(f"{what}, {option}: a failure", "FAIL f.h: refused: " in out, out)
+        check(f"{what}: not recorded", open_text(path) == "", open_text(path))
+    # What subc writes with such an error belongs to it; anything else is a failure, and is shown.
+    error, source, marker = f"/x/{ASM}", "  asm;", "  ^~~"
+    included = "In file included from x.c:1:"
+    parts = [included, included, error, source, marker]
+    note = ["/x/a.h:2:9: note: expanded from macro 'A'", "#define A asm;", "        ^",
+            "note: (skipping 3 expansions in backtrace)"]
+    for what, lines in (
+            ("notes", parts + note),
+            ("a line that is not shown", [included, error, error, source, marker] + note[:1]),
+            ("a source line like an error", [error, "// x.c:1:1: error: bad", marker]),
+            ("a source line of nothing", [error, "", "^"])):
+        expect(f"an error with {what}", run(saying(both, lines), line), 0, summary,
+               absent=("FAIL ",))
+    ubsan = "/x/Sema.c:12:3: runtime error: signed integer overflow"
+    warning = "/x/a.h:5:1: warning: unused"
+    for what, lines, shown in (
+            ("undefined behaviour after a form", parts + [ubsan], ubsan),
+            ("undefined behaviour before a form", [ubsan] + parts, ubsan),
+            ("undefined behaviour between an error and its line",
+             [error, ubsan, source, marker], ubsan),
+            ("undefined behaviour with a line of its own", [error, ubsan, source, marker, error],
+             ubsan),
+            ("a report of a sanitizer", parts + ["=" * 65, "==9==ERROR: AddressSanitizer: leaks"],
+             "=" * 65),
+            ("a warning", parts + [warning, source, marker], warning),
+            ("no memory", parts + ["subc: error: out of memory"], "subc: error: out of memory"),
+            ("an error at no place", parts + ["<unknown>: error: 'asm' is not supported yet"],
+             "<unknown>: error: 'asm' is not supported yet"),
+            ("a source line without an error", parts + [source, marker], source),
+            ("a blank line", parts + [""], ""),
+            ("a note without an error", parts + [included] + note, note[0]),
+            ("files included for nothing", parts + [included], included)):
+        path = c.file("w.txt", "")
+        for option in ("--refused", "--write-refused"):
+            st, out = c.run(saying(both, lines), extra=[
+                "--partial", option, c.file("r.txt", line) if option == "--refused" else path])
+            expect(f"{what}, {option}", (st, out), 1, summary, f"FAIL f.h: refused: {shown}")
+        check(f"{what}: not recorded", open_text(path) == "", open_text(path))
+    st, out = run(both, f"{X86} f.h {ASM}\n")
+    expect("a malformed list", (st, out), 1, "SWEEP: FAILED (bad list of refusals)",
+           f"{os.path.join(c.tmp, 'r.txt')}:1: expected `TARGET<TAB>HEADER<TAB>REASON`")
+    gone = os.path.join(c.tmp, "none.txt")
+    expect("no such list", c.run(both, extra=["--refused", gone]), 1,
+           "SWEEP: FAILED (no list of refusals)",
+           f"--refused: cannot read {gone}: No such file or directory; --write-refused {gone} "
+           "records the refusals of a run", absent=("Traceback",))
+
+
+def case_write_refused(c: Case) -> None:
+    """Recording the refusals."""
+    both = refusing(c)
+    line = f"{X86}\tf.h\t{ASM}\n"
+    path = os.path.join(c.tmp, "new.txt")
+    extra = ["--write-refused", path]
+    expect("a list created", c.run(both, extra=extra), 0, absent=("FAIL ",))
+    check("a list created: its lines", open_text(path) == line, open_text(path))
+    expect("a list created: the next run", c.run(both, extra=["--refused", path]), 0)
+    # The lines of other targets, of headers not swept and the comments stay.
+    c.header("q.h", "int h_q;\n")
+    arm = line.replace("x86_64", "aarch64")
+    kept = line.replace("f.h", "q.h")
+    c.file("new.txt", "# why\n" + arm + kept + line.replace("f.h", "gone.h")
+           + line.replace("f.h", "a.h", 1))
+    expect("a list replaced", c.run(both, extra=extra + ["--partial", "--glob", "a.h", "--glob",
+                                                         "f.h"]), 0)
+    check("a list replaced: its lines", open_text(path) == "# why\n" + "".join(
+        sorted([arm, kept, line])), open_text(path))
+    os.remove(os.path.join(c.tmp, "inc", "q.h"))
+    before = open_text(path)
+    # Nothing is written, to neither list, if the run fails: also if the totals fall short.
+    says = {**both, "h_a": config(A, gcc={"refutes": ["sizeof T"]})}
+    rejected = c.file("rejected.txt", totals_line(clean=2))
+    for what, headers, more in (("a header fails", says, ["--write-rejected", rejected]),
+                                ("fewer clean headers", both, ["--rejected", rejected])):
+        st, out = c.run(headers, extra=extra + more)
+        expect(what, (st, out), 1, f"nothing written to {path}: the run failed")
+        check(f"{what}: the lists are as they were", open_text(path) == before
+              and open_text(rejected) == totals_line(clean=2), open_text(path))
+    expect("both lists written", c.run(both, extra=extra + ["--write-rejected", rejected]), 0,
+           "note totals: written though worse than those recorded: "
+           + totals_line(clean=2).split("\t")[3].strip() + " -> "
+           + totals_line().split("\t")[3].strip())
+    check("both lists written: the totals", open_text(rejected) == totals_line(),
+          open_text(rejected))
+    c.file("new.txt", "x\n")
+    expect("a malformed list to replace", c.run(both, extra=extra), 1,
+           "SWEEP: FAILED (bad list of refusals)", absent=("same: ",))
+
+
 def case_nothing(c: Case) -> None:
     """A run that checks nothing fails."""
     c.header("a.h", "int h_e;\n")
@@ -264,12 +447,21 @@ def case_nothing(c: Case) -> None:
            "no header is clean", absent=("FAIL ",))
 
 
+def open_text(path: str) -> str:
+    """Return the text of a file."""
+    with open(path) as f:
+        return f.read()
+
+
 def totals_line(clean: int = 1, assertions: int = A_ASSERTS, bit_fields: int = 2,
                 disagreements: int = 0, unnameable: int = 0, target: str = X86,
-                compilers: str = "gcc 13.3.0 + clang 18.1.3") -> str:
-    """Return the line of the totals of a run, by default of one of a.h."""
+                compilers: str = "gcc 13.3.0 + clang 18.1.3",
+                own: Optional[Tuple[int, int]] = None) -> str:
+    """Return the line of the totals of a run, by default of one of a.h; own is the two numbers of
+    a run with --native."""
     return (f"{target}\t{compilers}\t*\tclean={clean} assertions={assertions} "
-            f"bit-fields={bit_fields} disagreements={disagreements} unnameable={unnameable}\n")
+            f"bit-fields={bit_fields} disagreements={disagreements} unnameable={unnameable}"
+            + (f" own-assertions={own[0]} own-left-out={own[1]}" if own else "") + "\n")
 
 
 def rejecting(c: Case, *families: str) -> Dict[str, dict]:
@@ -472,7 +664,9 @@ def case_totals(c: Case) -> None:
                c.run(says, extra=["--write-rejected", path]), 0, absent=("totals",))
     for line in (totals_line().replace("clean=1 ", ""), totals_line().replace("clean=1", "clean=x"),
                  totals_line().replace("clean=1", "cleaner=1"),
-                 totals_line().replace("unnameable=0", "unnameable=0 unnameable=0")):
+                 totals_line().replace("unnameable=0", "unnameable=0 unnameable=0"),
+                 totals_line().replace("\n", " own-assertions=1\n"),
+                 totals_line().replace("\n", " own-left-out=1\n")):
         expect(f"malformed: {line.split(chr(9))[3].strip()}", run(line), 1,
                "SWEEP: FAILED (bad list of rejections)", absent=("Traceback",))
     # With one compiler, whose rejections have the same second field.
@@ -568,6 +762,159 @@ def case_float_keywords(c: Case) -> None:
           == "a_Float32 _Float32x subc_renamed_Float32 '_Float32' \"\\\"_Float32\"")
 
 
+# a.h for the macros of subc; a compiler by itself has __GNUC__.
+OWN_H = "#ifdef __GNUC__\nint h_own;\n#else\n" + parse_case.A_H + "#endif\n"
+# The assertions of a.h that GCC checks after its own reading: all but those of declared types.
+OWN_CHECKED = [a for a in A["asserts"] if not re.search('"(clang: |(c23: )?type |name )', a)]
+NOT_SO = "FAIL a.h: not so in the reference's own reading: "
+
+
+def own_line(n: int, left_out: int = 0, known: int = 0) -> str:
+    """Return the line that a run prints about the references' own readings."""
+    return (f"own reading: {n} assertions, {left_out} left out as what they are about is not "
+            f"there; {known} headers with known differences")
+
+
+def run_own(c: Case, own: dict, *extra: str, **how) -> Tuple[int, str]:
+    """Run the script with --native on OWN_H; own is what the fakes do with GCC's own reading."""
+    c.header("a.h", OWN_H)
+    return c.run({"h_own": own, "h_a": A}, extra=list(extra), **{"native": True, **how})
+
+
+def case_own_reading(c: Case) -> None:
+    """The assertions after what the reference makes of a header with its own macros."""
+    expect("own reading", run_own(c, {}), 0, CLEAN, own_line(len(OWN_CHECKED)), absent=("FAIL ",))
+    gcc = c.compiled("gcc-assertions-h_own.i")
+    check("own reading: sizes, offsets, values, no declared types",
+          all(m in gcc for m in ("sizeof struct S", "offsetof T e", "value W1",
+                                 "signedness enum E"))
+          and "type " not in gcc and "name T" not in gcc and "struct S {" not in gcc, gcc)
+    check("own reading: not by Clang on Linux", not c.compiled("clang-assertions-h_own.i"))
+    refutes = {"refutes": ["sizeof struct S"]}
+    expect("without --native there is none", run_own(c, {"gcc": refutes}, native=False), 0, CLEAN,
+           absent=("own reading",))
+    expect("Clang's own reading for macOS",
+           run_own(c, {"clang": refutes}, subc=MACOS, cc=MACOS + APPLE, parse_cc=[]), 1,
+           NOT_SO + "sizeof struct S")
+    st, out = run_own(c, {"gcc": {
+        "unknown": {"sizeof(T)": "'T' undeclared here (not in a function)",
+                    "offsetof(T,": "expected specifier-qualifier-list before 'T'",
+                    "struct S, a": "'struct S' has no member named 'a'"},
+        "refutes": ["_Alignof T"]}}, "-v")
+    expect("something that is not there", (st, out), 0, own_line(len(OWN_CHECKED) - 4, 4),
+           "not in the reference's own reading of a.h: _Alignof T, offsetof T e, "
+           "offsetof struct S a, sizeof T")
+    everything = {"unknown": {"_Static_assert((": "'K' undeclared"}}
+    c.header("a.h", "#ifdef __GNUC__\nint h_own;\n#else\n" + B_H + "#endif\n")
+    expect("nothing is there", c.run({"h_own": {"gcc": everything}, "h_b": B}, native=True), 1,
+           own_line(0, 1), "no assertion was checked after the reference's own reading",
+           absent=("FAIL ",))
+    expect("an alignment alone is a difference", run_own(c, {"gcc": {"refutes": ["_Alignof T"]}}),
+           1, NOT_SO + "_Alignof T")
+
+
+def case_own_reading_fails(c: Case) -> None:
+    """A reading of the reference's own that it cannot check, and headers that it does not read."""
+    oracle = "FAIL a.h: oracle: gcc 13.3.0: its own reading: "
+    line = next(n for n, a in enumerate(OWN_CHECKED, 1) if "sizeof(T)" in a)
+    expect_kind("another error", run_own(c, {"gcc": {"unknown": {"sizeof(T)": "poisoned"}}}),
+                "oracle", oracle + f"subc-assertions:{line}:16: error: poisoned")
+    expect_kind("an error in the text", run_own(c, {"gcc": {"assertions": "reject"}}), "oracle",
+                oracle + OOPS)
+    expect_kind("a compiler that is killed", run_own(c, {"gcc": {"assertions": "kill"}}), "oracle")
+    expect_kind("a compiler that stops early", run_own(c, {"gcc": {"assertions": "early"}}),
+                "oracle", oracle + "it did not get to the end of the assertions")
+    c.header("a.h", "#ifdef __GNUC__\n#error not for you\n#endif\n" + parse_case.A_H)
+    st, out = c.run(native=True)
+    expect_kind("a header that is not for it", (st, out), "oracle")
+    check("a header that is not for it: says why", oracle in out and "not for you" in out, out)
+    st, out = c.run({"h_a": config(A, gcc={"refutes": ["sizeof T"]})}, native=True)
+    expect_kind("one that is not clean is not read again", (st, out), "layout")
+    check("one that is not clean: no second reason", own_line(0) in out and oracle not in out, out)
+
+
+def case_differing(c: Case) -> None:
+    """The differences, and the list of the known ones."""
+    both = {"gcc": {"refutes": ["sizeof struct S", "offsetof T e"]}}
+    fewer = {"gcc": {"refutes": ["sizeof struct S"]}}
+    expect("a difference", run_own(c, both), 1, NOT_SO + "sizeof struct S", NOT_SO + "offsetof T e",
+           CLEAN, "SWEEP: FAILED (1 headers)")
+    size_line = f"{X86}\tsizeof struct S\tan attribute\n"
+    offset_line = f"{X86}\toffsetof T e\tanother\n"
+    known = c.file("known", "# comment\n" + size_line + offset_line)
+    expect("known differences", run_own(c, both, "--differing", known), 0,
+           own_line(len(OWN_CHECKED), known=1), absent=("FAIL ",))
+    one = c.file("one", size_line + offset_line.replace(X86, "aarch64-linux-gnu"))
+    expect("one known difference of two, the other of another target",
+           run_own(c, both, "--differing", one), 1, NOT_SO + "offsetof T e",
+           absent=(NOT_SO + "sizeof struct S",))
+    expect("a known difference that is gone", run_own(c, fewer, "--differing", known), 1,
+           "FAIL offsetof T e: recorded as a difference, but there is none: another",
+           "SWEEP: FAILED (differences)")
+    expect("one that is not met in a run of some headers",
+           run_own(c, fewer, "--differing", known, "--partial"), 0, absent=("FAIL ",))
+    written = os.path.join(c.tmp, "written")
+    expect("nothing is written then",
+           run_own(c, fewer, "--differing", known, "--write-rejected", written), 1,
+           f"nothing written to {written}: the run failed")
+    expect("a list of another form",
+           run_own(c, {}, "--differing", c.file("bad", f"{X86}\tsizeof T\n")), 1,
+           "SWEEP: FAILED (bad list of differences)")
+    expect("no list", run_own(c, {}, "--differing", os.path.join(c.tmp, "none")), 1,
+           "SWEEP: FAILED (no list of differences)", absent=("--write-differing",))
+
+
+def case_own_totals(c: Case) -> None:
+    """The recorded totals of the assertions after the reference's own reading."""
+    n = len(OWN_CHECKED)
+    absent_a = {"gcc": {"unknown": {"struct S, a": "'struct S' has no member named 'a'"}}}
+
+    def run(own: Tuple[int, int], says: dict, **how) -> Tuple[int, str]:
+        path = c.file("r.txt", totals_line(own=own))
+        return run_own(c, says, "--rejected", path, **how)
+
+    expect("those recorded", run((n, 0), {}), 0, CLEAN, own_line(n), absent=("totals",))
+    expect("one is left out", run((n, 0), absent_a), 1, own_line(n - 1, 1),
+           f"FAIL totals: own-assertions {n - 1}, fewer than the {n} recorded",
+           "FAIL totals: own-left-out 1, more than the 0 recorded", "SWEEP: FAILED (totals)")
+    expect("fewer checked alone", run((n + 1, 0), {}), 1,
+           f"FAIL totals: own-assertions {n}, fewer than the {n + 1} recorded",
+           "SWEEP: FAILED (totals)", absent=("own-left-out",))
+    expect("more left out alone", run((n - 1, 0), absent_a), 1,
+           "FAIL totals: own-left-out 1, more than the 0 recorded", "SWEEP: FAILED (totals)",
+           absent=("own-assertions",))
+    expect("more checked, fewer left out", run((n - 1, 1), {}), 0,
+           f"note totals: own-assertions {n}, more than the {n - 1} recorded",
+           "note totals: own-left-out 0, fewer than the 1 recorded", absent=("FAIL",))
+    # A line without them, and a run without them.
+    line = c.file("old.txt", totals_line())
+    expect("recorded without them", run_own(c, absent_a, "--rejected", line), 0,
+           own_line(n - 1, 1), "totals: own-assertions and own-left-out not judged: not recorded "
+           f"for {X86} and gcc 13.3.0 + clang 18.1.3: record them with --write-rejected FILE",
+           absent=("FAIL",))
+    expect("the others are judged then",
+           run_own(c, {}, "--rejected", c.file("old3.txt", totals_line(clean=3))), 1,
+           "FAIL totals: clean 1, fewer than the 3 recorded")
+    expect("without --native", run((n, 0), {}, native=False), 0,
+           "totals: own-assertions and own-left-out not judged: the run is without --native",
+           absent=("FAIL",))
+    # Written.
+    expect("written over a line without them", run_own(c, absent_a, "--write-rejected", line), 0,
+           absent=("totals",))
+    new = totals_line(own=(n - 1, 1))
+    check("written over a line without them: the line", open_text(line) == new, open_text(line))
+    better = totals_line(own=(n, 0))
+    path = c.file("better.txt", better)
+    expect("written though worse", run_own(c, absent_a, "--write-rejected", path), 0,
+           "note totals: written though worse than those recorded: "
+           + better.split("\t")[3].strip() + " -> " + new.split("\t")[3].strip())
+    expect("written without --native",
+           run_own(c, {}, "--write-rejected", path, native=False), 0,
+           "note totals: written though worse than those recorded: "
+           + new.split("\t")[3].strip() + " -> " + totals_line().split("\t")[3].strip())
+    check("written without --native: the line", open_text(path) == totals_line(), open_text(path))
+
+
 def case_keep(c: Case) -> None:
     """--keep has the files of a header that fails."""
     kept = os.path.join(c.tmp, "keep")
@@ -588,6 +935,8 @@ CASES = [
     ("oracle", case_oracle),
     ("hang", case_hang),
     ("refused", case_refused),
+    ("refused_forms", case_refused_forms),
+    ("write_refused", case_write_refused),
     ("nothing", case_nothing),
     ("rejected", case_rejected),
     ("write_rejected", case_write_rejected),
@@ -595,6 +944,10 @@ CASES = [
     ("own_assertion", case_own_assertion),
     ("compilers", case_compilers),
     ("float_keywords", case_float_keywords),
+    ("own_reading", case_own_reading),
+    ("own_reading_fails", case_own_reading_fails),
+    ("differing", case_differing),
+    ("own_totals", case_own_totals),
     ("keep", case_keep),
 ]
 

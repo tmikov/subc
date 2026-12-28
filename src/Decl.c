@@ -3,6 +3,8 @@
 
 #include "Decl.h"
 
+#include "Attr.h"
+
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
@@ -24,6 +26,10 @@ Decl *Decl_create(
   d->first = d;
   if (kind == DECL_TYPEDEF)
     d->storage = SC_TYPEDEF;
+  else if (kind == DECL_VAR)
+    d->duration = STORAGE_STATIC;
+  else if (kind == DECL_PARAM)
+    d->duration = STORAGE_AUTOMATIC;
   return d;
 }
 
@@ -34,7 +40,6 @@ void Decl_setParams(
     size_t count,
     bool hasPrototype) {
   assert(fn->kind == DECL_FUNCTION && "not a function");
-  assert((hasPrototype || count == 0) && "parameters without a parameter type list");
   fn->u.function.params = NULL;
   if (count) {
     fn->u.function.params = BumpAlloc_alloc(alloc, count * sizeof(Decl *));
@@ -43,6 +48,9 @@ void Decl_setParams(
   assert(count <= UINT_MAX && "too many parameters");
   fn->u.function.paramCount = (unsigned)count;
   fn->u.function.hasPrototype = hasPrototype;
+  fn->u.function.prototypeOrigin = hasPrototype ? PROTOTYPE_WRITTEN
+      : count                                   ? PROTOTYPE_LISTED
+                                                : PROTOTYPE_NONE;
 }
 
 void Decl_setParamType(
@@ -66,8 +74,36 @@ const char *Decl_name(const Decl *d) {
 }
 
 const DeclExtra *Decl_extra(const Decl *d) {
-  static const DeclExtra kNone = {{NULL, 0}, {NULL, 0}, NULL, NULL, 0, NULL, 0, NULL, 0, 0, 0};
+  static const DeclExtra kNone = {.deprecatedMessage = {NULL, 0}};
   return d->extra ? d->extra : &kNone;
+}
+
+/// \param d An object or a function.
+/// \param a An attribute of its latest declaration.
+/// \return whether the attribute makes it weak (see Decl_isWeak()).
+static bool makesWeak(const Decl *d, const Attr *a) {
+  if (a->kind != ATTR_WEAK_IMPORT)
+    return a->kind == ATTR_WEAK || a->kind == ATTR_WEAKREF;
+  if (d->kind == DECL_VAR)
+    return d->definition == DEF_NONE;
+  const Decl *def = Decl_defs(d)->last;
+  return !def || def->isAlias;
+}
+
+bool Decl_isWeak(const Decl *d) {
+  if (d->kind != DECL_VAR && d->kind != DECL_FUNCTION)
+    return false;
+  const Decl *newest = Decl_defs(d)->newest;
+  const DeclExtra *extra = Decl_extra(newest ? newest : d);
+  for (size_t i = 0; i < extra->attrCount; ++i) {
+    if (makesWeak(d, extra->attrs[i]))
+      return true;
+  }
+  for (size_t i = 0; i < extra->inheritedCount; ++i) {
+    if (makesWeak(d, extra->inherited[i]))
+      return true;
+  }
+  return false;
 }
 
 DeclExtra *Decl_extraForWrite(Decl *d, BumpAlloc *alloc) {

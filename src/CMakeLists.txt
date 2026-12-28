@@ -65,6 +65,11 @@ add_library(c99core STATIC
     Scope.c
     Sema.c
     SemaAttr.c
+    SemaAttrCheck.c
+    SemaAttrEntity.c
+    SemaAttrStmt.c
+    SemaAttrTag.c
+    SemaBlockDecl.c
     SemaBuiltin.c
     SemaBuiltinTable.c
     SemaBuiltinAtomic.c
@@ -73,6 +78,7 @@ add_library(c99core STATIC
     SemaConstRead.c
     SemaConstBuiltin.c
     SemaConstCheck.c
+    SemaConstStatic.c
     SemaConstInit.c
     SemaConstType.c
     SemaConvert.c
@@ -80,33 +86,55 @@ add_library(c99core STATIC
     SemaExprAssign.c
     SemaExprBinary.c
     SemaExprCall.c
+    SemaExprCond.c
     SemaExprConv.c
     SemaExprLvalue.c
     SemaExprRef.c
+    SemaExprTrait.c
     SemaExprWarn.c
+    SemaField.c
+    SemaFunction.c
     SemaDecl.c
+    SemaDeclSpec.c
     SemaInit.c
     SemaInitList.c
     SemaInitDesig.c
     SemaInitUnion.c
+    SemaOverload.c
     SemaEnum.c
     SemaStaticAssert.c
+    SemaStmt.c
+    SemaSwitch.c
+    SemaLabel.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c
     SemaRedecl.c
+    SemaRedeclFunction.c
     SemaTypo.c
+    SemaUse.c
+    SemaWaiting.c
     SemaType.c
     Expr.c
+    Stmt.c
+    StmtDump.c
     ExprPrint.c
     Init.c
+    InitDump.c
     Parser.c
     ParseAttr.c
     ParseDecl.c
+    ParseDeclaration.c
+    ParseDeclarationList.c
+    ParseDeclarator.c
     ParseExternal.c
     ParseExpr.c
     ParseInit.c
     ParsePostfix.c
+    ParseBody.c
+    ParseStmt.c
+    ParseStmtDecl.c
+    ParseLabel.c
     ParseTag.c
 
 )
@@ -160,7 +188,8 @@ add_executable(subc
 target_link_libraries(subc incsearch c99core)
 
 # subc's own standard headers are copied to ../lib/subc/include relative to the directory of
-# the executable, as in an installation. A new header must be added to this list.
+# the executable, as in an installation. A new header must be added to this list, with its
+# directory if it is in one.
 set(SUBC_OWN_HEADERS
     float.h
     iso646.h
@@ -170,9 +199,8 @@ set(SUBC_OWN_HEADERS
     stdbool.h
     stddef.h
     stdnoreturn.h
+    sys/cdefs.h
 )
-list(TRANSFORM SUBC_OWN_HEADERS PREPEND ${PROJECT_SOURCE_DIR}/lib/include/
-    OUTPUT_VARIABLE SUBC_OWN_HEADERS_SOURCES)
 # The list, one name per line, for the script that copies the headers.
 set(SUBC_OWN_HEADERS_LIST ${CMAKE_CURRENT_BINARY_DIR}/subc_own_headers.list)
 string(JOIN "\n" SUBC_OWN_HEADERS_LINES ${SUBC_OWN_HEADERS})
@@ -192,6 +220,10 @@ add_custom_target(subc_own_headers
 add_dependencies(subc subc_own_headers)
 
 install(TARGETS subc RUNTIME DESTINATION bin)
-install(FILES ${SUBC_OWN_HEADERS_SOURCES} DESTINATION lib/subc/include)
+foreach(header IN LISTS SUBC_OWN_HEADERS)
+    get_filename_component(dir ${header} DIRECTORY)
+    install(FILES ${PROJECT_SOURCE_DIR}/lib/include/${header}
+        DESTINATION lib/subc/include/${dir})
+endforeach()
 
 # Template tool is now implemented in Python (utils/templ.py)

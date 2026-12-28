@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 /// \param id An identifier.
 /// \param ns A name space.
@@ -17,8 +18,6 @@ static Decl **chainOf(Ident *id, NameSpace ns) {
     return &id->ordinary;
   case NS_TAG:
     return &id->tag;
-  case NS_LABEL:
-    return &id->label;
   }
   assert(false && "unknown name space");
   return &id->ordinary;
@@ -88,6 +87,41 @@ void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns) {
     VoidVector_pushBack(&scopes->fileDecls_, d);
 }
 
+void Scope_declareAround(Scopes *scopes, Decl *d, NameSpace ns, ScopeKind kind) {
+  assert(scopes->depth_ && "no scope is open");
+  assert(d->ident && "an unnamed declaration cannot be visible");
+  assert(d->scopeDepth_ == 0 && "declared twice");
+  size_t depth = scopes->depth_;
+  while (depth > 1 && scopes->frames_[depth - 1].kind_ != kind)
+    --depth;
+  if (depth == scopes->depth_) {
+    Scope_declare(scopes, d, ns);
+    return;
+  }
+  // Under what the inner scopes have of the name.
+  Decl **at = chainOf(d->ident, ns);
+  while (*at && (*at)->scopeDepth_ > depth)
+    at = &(*at)->shadowed;
+  d->shadowed = *at;
+  *at = d;
+  d->ns_ = ns;
+  d->scopeDepth_ = (unsigned)depth;
+  // Last among the declarations of its scope: those of the inner ones move up.
+  size_t index = scopes->frames_[depth].start_;
+  VoidVector_pushBack(&scopes->visible_, NULL);
+  void **data = scopes->visible_.data;
+  memmove(data + index + 1, data + index, (scopes->visible_.size - 1 - index) * sizeof(*data));
+  data[index] = d;
+  for (size_t i = depth; i < scopes->depth_; ++i)
+    ++scopes->frames_[i].start_;
+  if (depth == 1)
+    VoidVector_pushBack(&scopes->fileDecls_, d);
+}
+
+void Scope_declareAgain(Scopes *scopes, Decl *d) {
+  Scope_declare(scopes, d, (NameSpace)d->ns_);
+}
+
 void Scope_recordHidden(Scopes *scopes, Decl *d) {
   assert(scopes->depth_ && "no scope is open");
   assert(d->scopeDepth_ == 0 && "a visible declaration");
@@ -101,8 +135,6 @@ Decl *Scope_lookup(const Ident *id, NameSpace ns) {
     return id->ordinary;
   case NS_TAG:
     return id->tag;
-  case NS_LABEL:
-    return id->label;
   }
   assert(false && "unknown name space");
   return NULL;
@@ -113,6 +145,13 @@ Decl *Scope_lookupCurrent(const Scopes *scopes, const Ident *id, NameSpace ns) {
   // current depth was made in the current scope.
   Decl *d = Scope_lookup(id, ns);
   return d && d->scopeDepth_ == scopes->depth_ ? d : NULL;
+}
+
+Decl *Scope_lookupFile(const Ident *id, NameSpace ns) {
+  Decl *d = Scope_lookup(id, ns);
+  while (d && d->scopeDepth_ > 1)
+    d = d->shadowed;
+  return d;
 }
 
 size_t Scope_fileDeclCount(const Scopes *scopes) {
@@ -126,6 +165,11 @@ Decl *Scope_fileDecl(const Scopes *scopes, size_t i) {
 
 size_t Scope_visibleCount(const Scopes *scopes) {
   return scopes->visible_.size;
+}
+
+size_t Scope_firstVisible(const Scopes *scopes) {
+  assert(scopes->depth_ && "no scope is open");
+  return scopes->frames_[scopes->depth_ - 1].start_;
 }
 
 Decl *Scope_visible(const Scopes *scopes, size_t i) {

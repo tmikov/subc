@@ -59,6 +59,7 @@ Ident *IdentTable_get(IdentTable *table, const UniqString *name) {
   ident->keyword = KW_NONE;
   ident->canonical = KW_NONE;
   ident->ordinary = NULL;
+  ident->linked = NULL;
   ident->tag = NULL;
   ident->label = NULL;
   ((UniqStringM *)name)->userData[IDENT_TABLE_SLOT] = ident;
