@@ -177,6 +177,8 @@ add_test(
     NAME own_cdefs_parse
     COMMAND subc -fsyntax-only ${PROJECT_SOURCE_DIR}/tests/headers/probe_cdefs.c
 )
+# An attribute that is lost there may be no more than a warning.
+set_tests_properties(own_cdefs_parse PROPERTIES FAIL_REGULAR_EXPRESSION ".")
 if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$" AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
         AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
     add_test(

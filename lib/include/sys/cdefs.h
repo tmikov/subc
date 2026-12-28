@@ -7,14 +7,15 @@
 
    One that the program has made itself stays, as with GCC and Clang. If it was made before the
    first header, glibc's has taken its place, which makes no difference where both are nothing.
-   The macOS SDK's sys/cdefs.h defines no __attribute__, and nothing changes there. */
+   The macOS SDK's sys/cdefs.h defines no __attribute__, and nothing changes there.
 
-#ifndef __SUBC_SYS_CDEFS_H
+   No include guard: with subc's headers in two directories, both files must pass on to the next
+   one. The library's has its own. */
+
 #define __SUBC_SYS_CDEFS_H
 #ifdef __attribute__
 #include_next <sys/cdefs.h>
 #else
 #include_next <sys/cdefs.h>
 #undef __attribute__
-#endif
 #endif

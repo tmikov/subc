@@ -1,10 +1,10 @@
-// RUN: { f() { echo "== $1"; shift; %subc --target=x86_64-linux-gnu --sysroot=%S/Inputs/attribute-away "$@" %s 2>&1; }; echo BEGIN; for w in NONE BEFORE BEFORE_OTHER AFTER BETWEEN; do f $w -fsyntax-only -D$w; %subc -E -dM --target=x86_64-linux-gnu --sysroot=%S/Inputs/attribute-away -D$w %s | grep 'define __attribute__'; done; echo END; } | %filecheck %s
+// RUN: { f() { %subc --target=x86_64-linux-gnu --sysroot=%S/Inputs/attribute-away "$@" %s 2>&1; }; g() { f -fsyntax-only "$@"; f -E -dM "$@" | grep 'define __attribute__'; }; echo BEGIN; for w in NONE BEFORE BEFORE_OTHER AFTER BETWEEN; do echo "== $w"; one=$(g -D$w); two=$(g -D$w -isystem %S/../../lib/include); if test -n "$one"; then echo "$one"; fi; if test "$one" != "$two"; then echo "TWO COPIES: $two"; fi; done; echo END; } | %filecheck %s
 
 // A program that defines __attribute__ itself keeps its definition, made before its first header or
 // after one, as with GCC and Clang: the attributes that follow it are gone, in the C library's
 // headers too (an assertion that fails is on a structure that is packed), and no redefinition is
-// reported. Only a definition that is not nothing, made before the first header, becomes nothing: the
-// C library's takes its place.
+// reported. Only a definition that is not nothing, made before the first header, becomes nothing:
+// the C library's takes its place. A second directory with subc's headers makes no difference.
 
 #ifdef BEFORE
 #define __attribute__(x)
