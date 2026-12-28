@@ -136,9 +136,11 @@ class Leader(subprocess.Popen):
 
     On macOS a signal to a group misses a process that is being forked. The whole group is killed
     only when a signal to it finds nothing any more. While the leader has not been waited for, the
-    id of the group is no other's."""
+    id of the group is no other's: a lock keeps one thread from waiting for it while another one
+    sends the signal."""
 
     def __init__(self, cmd: str, env: Dict[str, str], status_path: str):
+        self.wait_lock_ = threading.RLock()  # held to signal the group and to wait for the leader
         # A session of its own, which is a group too. Nothing in it can wait for the terminal,
         # nor does Ctrl-C there reach it.
         super().__init__(
@@ -154,14 +156,15 @@ class Leader(subprocess.Popen):
     def signal_group(self) -> bool:
         """Kill what is in the group now, unless the leader has been waited for; return whether
         there was anything"""
-        if self.returncode is not None:
-            return False
-        try:
-            os.killpg(self.pid, signal.SIGKILL)
-            return True
-        except (ProcessLookupError, PermissionError):
-            # All of it has ended (macOS: "not permitted" for a group of ended processes).
-            return False
+        with self.wait_lock_:
+            if self.returncode is not None:
+                return False
+            try:
+                os.killpg(self.pid, signal.SIGKILL)
+                return True
+            except (ProcessLookupError, PermissionError):
+                # All of it has ended (macOS: "not permitted" for a group of ended processes).
+                return False
 
     def kill_group(self):
         """Kill the whole group"""
@@ -173,8 +176,9 @@ class Leader(subprocess.Popen):
     def wait(self, timeout: Optional[float] = None) -> int:
         """Wait for the leader, after the whole group is killed. communicate() calls this when
         nobody has the output open any more: the leader, which has it to its end, is gone."""
-        self.kill_group()
-        return super().wait(timeout)
+        with self.wait_lock_:
+            self.kill_group()
+            return super().wait(timeout)
 
 
 class RunningProcesses:
