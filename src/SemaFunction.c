@@ -207,15 +207,12 @@ void Sema_enterBodyScope(Sema *s, const DeclChunk *fn) {
 void Sema_enterAttrScope(Sema *s, const DeclChunk *fn, const Declarator *d) {
   // A tag declared there is one of the parameters only before the declaration.
   Sema_pushScope(s, d ? SCOPE_BLOCK : SCOPE_PROTOTYPE);
-  bool isParam = false;
   for (size_t i = 0; i < fn->u.function.paramCount; ++i) {
     Decl *param = fn->u.function.params[i];
-    if (!param->ident)
-      continue;
-    Scope_declareAgain(&s->scopes, param);
-    isParam = isParam || (d && param->ident == d->ident);
+    if (param->ident)
+      Scope_declareAgain(&s->scopes, param);
   }
-  if (!d || isParam || !d->ident || Scope_lookup(d->ident, NS_ORDINARY))
+  if (!d || !d->ident || Scope_lookup(d->ident, NS_ORDINARY))
     return;
   Decl *self = Decl_create(
       s->cur,
