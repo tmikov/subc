@@ -889,7 +889,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       const Expr *e = f->e;
       bool addressed = (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_ADDR) ||
           (f->addressed &&
-           (e->kind == EXPR_PAREN || e->kind == EXPR_GENERIC || e->kind == EXPR_CHOOSE));
+           (e->kind == EXPR_PAREN || e->kind == EXPR_GENERIC || e->kind == EXPR_CHOOSE ||
+            (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)));
       const NodeResult *done = top - f->next;
       if (f->next == 1 && ignoresLeft(ev, f, done))
         ev->sideEffects = true;

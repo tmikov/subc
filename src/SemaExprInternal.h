@@ -245,7 +245,8 @@ AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, Cas
 /// \param to The type converted to (its qualifiers appear in the texts).
 /// \param from The value, not converted (must not be NULL).
 /// \param site Where the conversion is.
-/// \return the value converted to the unqualified \p to, or NULL after an error.
+/// \return the value converted to the unqualified \p to, a null pointer constant to \p to with its
+///   qualifiers, as in Clang; or NULL after an error.
 Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site);
 
 /// Check that \p e may be assigned to, as Clang's CheckForModifiableLvalue() does for `=`, the
@@ -841,7 +842,9 @@ const Expr *Sema_overloadPlaceholder(const Expr *e);
 /// object (`address of register variable requested`), of unqualified `void` with the extension
 /// `ISO C forbids taking the address of an expression of type 'void'`; anything else is `cannot
 /// take the address of an rvalue of type 'T'`. The type is the pointer to the operand's type; of
-/// `&*E`, E's type, nothing else checked (C11 6.5.3.2p3) (SemaExprRef.c).
+/// `&*E`, E's type, nothing else checked (C11 6.5.3.2p3). As in Clang the operand is what is under
+/// parentheses, `__extension__` and the selections of `_Generic` and `__builtin_choose_expr`
+/// (SemaExprRef.c).
 ///
 /// \param s The state.
 /// \param opLoc The `&`.
@@ -849,17 +852,11 @@ const Expr *Sema_overloadPlaceholder(const Expr *e);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 
-/// \param e An expression (must not be NULL).
-/// \return whether it is the unary `*` of a pointer to unqualified `void`, in parentheses, after
-///   `__extension__` or selected by a `_Generic` too. Clang's tree makes it a prvalue, but the
-///   checks of an assignment and of `&` still take it for an lvalue (SemaExprRef.c).
-bool Sema_isVoidDereference(const Expr *e);
-
 /// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to (a value if
-/// that is unqualified `void`, see Sema_isVoidDereference()), or a function designator. Another
-/// operand is `indirection requires pointer operand ('T' invalid)` (SemaExprRef.c). A pointer to
-/// `void` is Clang's extension warning `ISO C does not allow indirection on operand of type 'T'`,
-/// except in an unevaluated operand and as the operand of `&`.
+/// that is unqualified `void`), or a function designator. Another operand is `indirection requires
+/// pointer operand ('T' invalid)` (SemaExprRef.c). A pointer to `void` is Clang's extension warning
+/// `ISO C does not allow indirection on operand of type 'T'`, except in an unevaluated operand and
+/// as the operand of `&`.
 ///
 /// \param s The state.
 /// \param opLoc The `*`.

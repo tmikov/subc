@@ -284,12 +284,13 @@ static bool convertUnprototyped(
     }
   }
   size_t params = listed ? FunctionType_paramCount(fn->type) : 0;
+  VariadicPassing passing = Sema_variadicPassing(fn);
   for (unsigned i = 0; i < count; ++i) {
     QualType type = {NULL, 0};
     if (i < params)
       type = FunctionType_paramAsWritten(fn->type, i);
     if (i >= params) {
-      args[i] = promoteArgument(s, args[i], Sema_variadicPassing(fn));
+      args[i] = promoteArgument(s, args[i], passing);
     } else {
       AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
       const Decl *p = chosen && i < fn->u.function.paramCount ? fn->u.function.params[i] : NULL;

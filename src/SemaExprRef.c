@@ -834,12 +834,6 @@ static const Decl *primaryDecl(const Expr *e) {
   }
 }
 
-bool Sema_isVoidDereference(const Expr *e) {
-  e = Expr_ignoreParensAndSelections(e);
-  return e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_DEREF &&
-      QualType_kind(e->type) == TY_VOID && !QualType_quals(e->type);
-}
-
 Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
   if (Expr_isUnchecked(operand))
     return Sema_uncheckedUnary(s, EXPR_OP_ADDR, (SMRange){opLoc, opLoc}, operand);
@@ -851,7 +845,8 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
   }
-  const Expr *inner = Expr_ignoreParens(operand);
+  // As in Clang also through `__extension__` and what a `_Generic` selects.
+  const Expr *inner = Expr_ignoreParensAndSelections(operand);
   if (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF) {
     // C11 6.5.3.2p3: `&*E` is E, whatever E's operand is.
     Expr *e = Expr_create(s->cur, EXPR_UNARY, inner->u.unary.operand->type, range, opLoc);
@@ -859,8 +854,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
   }
-  bool lvalue = operand->category == VALUE_LVALUE || inner->kind == EXPR_SUBSCRIPT ||
-      Sema_isVoidDereference(operand);
+  bool lvalue = operand->category == VALUE_LVALUE || inner->kind == EXPR_SUBSCRIPT;
   if (operand->category == VALUE_FUNCTION) {
     if (!Sema_checkUnevaluatedOperand(s, operand))
       return NULL;
@@ -871,7 +865,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
     SourceMgr_reportError(s->sm, opLoc, "address of bit-field requested");
     return NULL;
   } else {
-    const Decl *primary = primaryDecl(operand);
+    const Decl *primary = primaryDecl(inner);
     if (primary && (primary->storage & SC_REGISTER)) {
       SourceMgr_reportError(s->sm, opLoc, "address of register variable requested");
       return NULL;

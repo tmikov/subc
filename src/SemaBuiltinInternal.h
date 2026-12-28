@@ -187,8 +187,9 @@ typedef struct TypecheckedCall {
 /// \param d A declaration (must not be NULL).
 /// \return whether it is a builtin whose calls Sema_checkTypecheckedBuiltinCall() checks: one
 ///   whose type Clang checks apart (see Sema_builtinChecksItsType()) that is atomic, `__sync_*`,
-///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down` or
-///   `__builtin_is_aligned`, or that has no type (see Sema_builtinHasNoType())
+///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down`,
+///   `__builtin_is_aligned`, a comparison (`__builtin_isless`), an operation with a check for
+///   overflow (`__builtin_add_overflow`), or that has no type (see Sema_builtinHasNoType())
 ///   (SemaBuiltinAtomic.c).
 bool Sema_isTypecheckedBuiltin(const Decl *d);
 
@@ -210,8 +211,10 @@ bool Sema_isAtomicOperation(const Decl *builtin);
 /// builtin of the value's size), the values, converted as arguments are, and the memory orders; of
 /// `__builtin_launder`, its pointer argument; of `__builtin_align_up` and
 /// `__builtin_align_down`, the operand and the alignment (the operand's type, `_Bool` for
-/// `__builtin_is_aligned`). Any other is Clang's `expressions of this kind are not supported yet`
-/// (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
+/// `__builtin_is_aligned`); of the comparisons, two floating values, converted to their common type
+/// (`int`); of the operations with a check for overflow, two integers, not promoted, and the
+/// address of an integer (`_Bool`). Any other is Clang's `expressions of this kind are not
+/// supported yet` (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
 ///
 /// \param s The state.
 /// \param builtin The builtin.
