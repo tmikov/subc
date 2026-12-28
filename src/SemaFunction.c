@@ -229,8 +229,9 @@ void Sema_warnNoPrototype(Sema *s, const Decl *fn) {
   const Decl *prev = fn->prev;
   while (prev && prev->inBlock)
     prev = prev->prev;
-  bool builtin =
-      !prev && !fn->invalid && !(fn->storage & SC_STATIC) && Sema_findBuiltin(Decl_name(fn)) >= 0;
+  // The definition of a builtin that has none is invalid, but declares it.
+  bool builtin = !prev && !(fn->storage & SC_STATIC) &&
+      (fn->invalid ? Sema_isBuiltinAlone(s, fn) : Sema_findBuiltin(Decl_name(fn)) >= 0);
   // As in Clang one that a call outside of a body made counts as a prototype.
   if (builtin || (prev && (prev->u.function.hasPrototype || prev->implicit)))
     return;
@@ -252,8 +253,7 @@ void Sema_warnNoPrototype(Sema *s, const Decl *fn) {
 
 /// \param st A statement of the body of a `naked` function.
 /// \return whether Clang accepts it there: a null statement, or the declaration of objects each
-/// with
-///   an asm label and no initializer (registers). (An `asm` statement too, which subc does not
+///   with an asm label and no initializer (registers). (An `asm` statement too, which subc does not
 ///   support.)
 static bool isAllowedInNaked(const Stmt *st) {
   if (st->kind == STMT_NULL)

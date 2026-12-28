@@ -413,6 +413,11 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     Sema_updateOverloadSet(decl);
   }
   if (def == DEF_FULL && kind == DECL_FUNCTION) {
+    if (!decl->invalid && Sema_isBuiltinAlone(s, decl)) {
+      SourceMgr_reportError(
+          s->sm, decl->nameRange.start, "definition of builtin function '%s'", Decl_name(decl));
+      Sema_invalidateDefinition(decl);
+    }
     // C11 6.9.1p3: not for a declaration invalid already, as in Clang.
     QualType ret = FunctionType_returnAsWritten(type);
     if (!decl->invalid && !Sema_isVoidObject(ret) && !QualType_isComplete(ret)) {

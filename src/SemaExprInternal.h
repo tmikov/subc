@@ -662,6 +662,12 @@ void Sema_useAgain(Sema *s, Decl *d, SMLoc loc, bool evaluated);
 ///   (SemaBuiltinTable.c).
 bool Sema_isBuiltinFunction(Sema *s, const Decl *d);
 
+/// \param s The state.
+/// \param d A function (must not be NULL).
+/// \return whether it is a builtin that is no library function, such as `__builtin_abs`, which no
+///   file can define (SemaBuiltinTable.c).
+bool Sema_isBuiltinAlone(Sema *s, const Decl *d);
+
 // ---------------------------------------------------------------------------------------------
 // Warnings that wait for the end of the function (SemaWaiting.c)
 

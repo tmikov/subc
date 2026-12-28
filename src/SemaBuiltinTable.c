@@ -326,6 +326,11 @@ bool Sema_isBuiltinFunction(Sema *s, const Decl *d) {
   return entryOf(d) >= 0 || Sema_declaresBuiltin(s, d);
 }
 
+bool Sema_isBuiltinAlone(Sema *s, const Decl *d) {
+  return Sema_isBuiltinFunction(s, d) &&
+      !strchr(kTable[Sema_findBuiltin(d->ident->name->str.data)].attrs, 'f');
+}
+
 void Sema_addBuiltinMarks(Sema *s, Decl *d) {
   int index = entryOf(d);
   if (index < 0) {
@@ -353,6 +358,23 @@ Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {
   return declareBuiltin(s, id, range, &isNew);
 }
 
+/// Append the type of a builtin as Clang spells it, in quotes: that of one that does not return has
+/// the attribute.
+///
+/// \param out Receives the text.
+/// \param name The builtin's name.
+/// \param type Its type.
+static void appendBuiltinType(StringBuffer *out, const char *name, QualType type) {
+  int index = Sema_findBuiltin(name);
+  if (index < 0 || !strchr(kTable[index].attrs, 'r')) {
+    QualType_printQuoted(type, out);
+    return;
+  }
+  StringBuffer_append(out, "'");
+  QualType_print(type, out);
+  StringBuffer_append(out, " __attribute__((noreturn))'");
+}
+
 Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
   bool isNew;
   Decl *d = declareBuiltin(s, id, range, &isNew);
@@ -365,7 +387,7 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
     StringBuffer_init(&noteText);
     StringBuffer_appendSprintf(
         &text, "call to undeclared library function '%s' with type ", entry->name);
-    QualType_printQuoted(d->type, &text);
+    appendBuiltinType(&text, entry->name, d->type);
     StringBuffer_append(&text, "; ISO C99 and later do not support implicit function declarations");
     DiagnosticInfo info = {
         .kind = DIAG_KIND_WARNING,
@@ -395,7 +417,11 @@ bool Sema_isUndeclared(const Ident *id) {
 }
 
 void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type) {
-  Sema_note(s, loc, "'%s' is a builtin with type %T", name, type);
+  StringBuffer text;
+  StringBuffer_init(&text);
+  appendBuiltinType(&text, name, type);
+  Sema_note(s, loc, "'%s' is a builtin with type %s", name, text.data);
+  StringBuffer_done(&text);
 }
 
 void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
