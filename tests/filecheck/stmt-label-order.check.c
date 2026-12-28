@@ -82,4 +82,9 @@ to m4; goto m5; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: error: use of undeclared label 'm5'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:21: error: use of undeclared label 'm2'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:37: error: use of undeclared label 'm3'{{$}}
+void a09(void) { go\
+to m6;
+goto m7; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:4: error: use of undeclared label 'm6'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:6: error: use of undeclared label 'm7'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
