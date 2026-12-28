@@ -12,7 +12,8 @@ Usage:
       (--native | (--predef FILE | --predef-from-cc | --predef-from-subc) --dir DIR ...)
       [--scan DIR ...] [--glob PATTERN ...] [--exclude PATTERN ...]
       [--promised FILE] [--expected FILE] [--jobs N] [--keep DIR] [-v]
-      [--parse [--parse-cc COMMAND ...] [--rejected FILE] [--write-rejected FILE] [--partial]]
+      [--parse [--parse-cc COMMAND ...] [--rejected FILE] [--write-rejected FILE]
+               [--refused FILE] [--write-refused FILE] [--partial]]
 
 subc run natively:
   --native            subc preprocesses each header with its own macros and its own
@@ -82,16 +83,26 @@ The parser (utils/sweep_parse.py says how a header is checked and what its resul
                       the lines of its target and compilers, unless anything else failed. The
                       lines of headers that this run did not sweep stay, unless the header is
                       gone;
+  --refused FILE      the headers that subc refuses for a form of GNU C that it does not support
+                      yet (`'asm' is not supported yet`), one per line:
+                      TARGET<TAB>HEADER<TAB>REASON. The headers of subc's target are swept,
+                      whatever the patterns. The reason is subc's first error; its line and its
+                      column do not count. A header with an error of another kind is never known;
+  --write-refused FILE  write the refusals of this run to FILE, as --write-rejected does the
+                      rejections. A header that is refused for the first time takes its assertions
+                      from the totals: give --write-rejected too then;
   --partial           the run is of some of the headers by intent (a --glob or a --scan of a few):
                       its totals are neither judged nor written.
 After the summary, one more line has the numbers of headers by result, of assertions and of
 bit-fields; assertions that are for none of the compilers are apart. With -v the members that
 nothing can name, and so no assertion, are listed. The run fails also on a header that a reference
 rejects and that is promised, not recorded or recorded for another reason, on one recorded that is
-not rejected, on every other result but `clean` and `disagreement`, and if no header is clean or
-there was no assertion. With --rejected it fails if there are fewer clean headers, assertions or
-bit-fields than recorded, or more disagreements or members that nothing can name, or if no totals
-are recorded for its target and compilers; a difference the other way is a note.
+not rejected, on a header that subc refuses and that is not recorded or recorded for another reason,
+on one recorded that is not refused, on every other result but `clean` and `disagreement`, and if no
+header is clean or there was no assertion. With --rejected it fails if there are fewer clean
+headers, assertions or bit-fields than recorded, or more disagreements or members that nothing can
+name, or if no totals are recorded for its target and compilers; a difference the other way is a
+note.
 
 It needs Python 3.8 or later.
 """
@@ -223,8 +234,10 @@ def first_difference(ref: List[str], subc: List[str]) -> str:
 # --------------------------------------------------------------------------------------------
 # The two command lines.
 
-# The options with which subc parses a header for --parse.
-PARSE_ACTION = ("-fsyntax-only", "-Xsubc-layout-asserts", "-Xsubc-bit-field-objects")
+# The options with which subc parses a header for --parse: without warnings, as the references, and
+# with all its errors.
+PARSE_ACTION = ("-fsyntax-only", "-w", "-ferror-limit=0", "-Xsubc-layout-asserts",
+                "-Xsubc-bit-field-objects")
 
 
 def subc_base(args) -> List[str]:
@@ -668,6 +681,11 @@ def parse_args(argv):
                          "target<TAB>compiler<TAB>header<TAB>reason lines")
     ap.add_argument("--write-rejected", metavar="FILE",
                     help="record the rejections and the totals of this run in FILE")
+    ap.add_argument("--refused", metavar="FILE",
+                    help="the headers that subc refuses for a form of GNU C not supported yet, as "
+                         "target<TAB>header<TAB>reason lines")
+    ap.add_argument("--write-refused", metavar="FILE",
+                    help="record the refusals of this run in FILE")
     ap.add_argument("--partial", action="store_true",
                     help="the run is of some of the headers: neither judge nor record its totals")
     ap.add_argument("-v", "--verbose", action="store_true", help="list every header")
@@ -688,6 +706,7 @@ def parse_args(argv):
     if not args.parse:
         for name, given in (("--parse-cc", args.parse_cc), ("--rejected", args.rejected),
                             ("--write-rejected", args.write_rejected),
+                            ("--refused", args.refused), ("--write-refused", args.write_refused),
                             ("--partial", args.partial)):
             if given:
                 ap.error(f"{name} is allowed with --parse only")
