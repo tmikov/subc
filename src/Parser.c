@@ -207,15 +207,23 @@ static int openerOf(int kind) {
   return kind == TOK_RPAREN ? TOK_LPAREN : kind == TOK_RBRACKET ? TOK_LBRACKET : TOK_LBRACE;
 }
 
+/// \param tok A token.
+/// \return the end of its text: for joined string literals, of the last one.
+static SMLoc endOf(const CToken *tok) {
+  size_t pieces = tok->kind == TOK_STRING ? tok->u.string.pieceCount : 0;
+  return pieces ? tok->u.string.pieces[pieces - 1].end : tok->range.end;
+}
+
 SMRange Parser_consume(Parser *p) {
   const CToken *tok = Parser_tok(p);
   SMRange range = tok->range;
+  SMLoc end = endOf(tok);
   if (tok->kind == TOK_EOF)
     return range;
   if (p->synthCount_) {
     if (--p->synthCount_)
       p->synth_ = p->synthNext_;
-    p->prevEnd_ = range.end;
+    p->prevEnd_ = end;
     return range;
   }
   int kind = consumeRaw(p)->kind;
@@ -225,7 +233,7 @@ SMRange Parser_consume(Parser *p) {
     if (TokenStream_depth(p->ts_, opener) < 0)
       TokenStream_setDepth(p->ts_, opener, 0);
   }
-  p->prevEnd_ = range.end;
+  p->prevEnd_ = end;
   return range;
 }
 

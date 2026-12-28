@@ -89,7 +89,8 @@ typedef struct Parser {
   Sema *sema_;
   /// Sema's source manager.
   SourceMgr *sm_;
-  /// The end of the last token consumed: where Clang puts the caret of a missing `;`.
+  /// The end of the last token consumed, for joined string literals that of the last one: where
+  /// Clang puts the caret of a missing `;`.
   SMLoc prevEnd_;
   /// Whether a fatal error cut the parse off: every token is then \c eof_.
   bool cutOff_;
