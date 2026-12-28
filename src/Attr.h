@@ -155,7 +155,7 @@ enum {
 enum {
   /// A function.
   ATTR_ON_FUNCTION = 1,
-  /// What has a function type with a prototype, or a type pointer to one.
+  /// What has a function type with a prototype, or a type pointer (or block pointer) to one.
   ATTR_ON_PROTOTYPED = 2,
   /// An `inline` function.
   ATTR_ON_INLINE = 4,

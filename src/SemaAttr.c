@@ -287,6 +287,16 @@ static const Attr *firstOfDecl(const AttrOrder *o, size_t i) {
   return o->items[first < o->count ? first : i];
 }
 
+/// Warn about a calling convention the target does not have.
+///
+/// \param s The state.
+/// \param a The attribute.
+static void checkCallingConvention(Sema *s, const Attr *a) {
+  bool x86 = TypeTable_target(s->types)->arch == TARGET_ARCH_X86_64;
+  if (!(a->info->flags & (x86 ? ATTR_FLAG_CALL_X86_64 : ATTR_FLAG_CALL_AARCH64)))
+    Sema_warnIgnoredAttr(s, a, "'%s' calling convention is not supported for this target");
+}
+
 /// Act on an attribute of function types, which is not kept on the declaration (see
 /// Sema_processDeclAttrs()).
 ///
@@ -308,9 +318,7 @@ actOnFunctionTypeAttr(Sema *s, DeclKind kind, const Attr *a, QualType type, Decl
   } else if (a->kind == ATTR_NORETURN) {
     out->noreturn = kind == DECL_FUNCTION || out->noreturn;
   } else {
-    bool x86 = TypeTable_target(s->types)->arch == TARGET_ARCH_X86_64;
-    if (!(a->info->flags & (x86 ? ATTR_FLAG_CALL_X86_64 : ATTR_FLAG_CALL_AARCH64)))
-      Sema_warnIgnoredAttr(s, a, "'%s' calling convention is not supported for this target");
+    checkCallingConvention(s, a);
   }
 }
 
@@ -658,9 +666,15 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
   const AttrList *lists[3] = {&ds->attrs, &d->attrs, &d->chunkAttrs};
   for (size_t i = 0; i < 3; ++i) {
     for (const Attr *a = lists[i]->first; a; a = a->next) {
-      if (isFunctionTypeAttr(a) && !hasFunctionType(type) &&
-          (a->kind != ATTR_NORETURN || !a->argCount))
+      if (!isFunctionTypeAttr(a))
+        continue;
+      bool isOnFunction = hasFunctionType(type);
+      if ((isOnFunction || a->kind == ATTR_NORETURN) && !Sema_checkAttrArgCount(s, a))
+        continue;
+      if (!isOnFunction)
         checkFunctionTypeAttr(s, a, type);
+      else if (a->kind != ATTR_NORETURN)
+        checkCallingConvention(s, a);
     }
   }
   checkUnusedAttrs(s, &ds->attrs);

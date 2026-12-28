@@ -30,11 +30,16 @@ unsigned Sema_attrOn(DeclKind kind, QualType type) {
   default:
     return 0;
   }
+  bool isBlock = QualType_kind(type) == TY_BLOCK_POINTER;
   if (QualType_kind(type) == TY_POINTER)
     type = PointerType_pointee(type);
+  else if (isBlock)
+    type = BlockPointerType_pointee(type);
   if (QualType_kind(type) != TY_FUNCTION)
     return on;
-  return on | ATTR_ON_FUNCTION_LIKE | (FunctionType_isPrototyped(type) ? ATTR_ON_PROTOTYPED : 0);
+  if (!isBlock)
+    on |= ATTR_ON_FUNCTION_LIKE;
+  return on | (FunctionType_isPrototyped(type) ? ATTR_ON_PROTOTYPED : 0);
 }
 
 bool Sema_checkAttrArgCount(Sema *s, const Attr *a) {

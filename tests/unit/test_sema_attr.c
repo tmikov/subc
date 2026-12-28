@@ -6,6 +6,7 @@
 #include "BodyReader.h"
 #include "CompilerSupport.h"
 #include "ParserFixture.h"
+#include "SemaAttr.h"
 #include "StringBuffer.h"
 #include "test_common.h"
 
@@ -252,6 +253,7 @@ static void testAliasDefinition(void) {
       {"int f(void) __attribute__((weakref(\"g\")));", DEF_NONE, false},
       {"int f(void) __attribute__((weakref(\"g\"))); int f(void) { return 0; }", DEF_FULL, false},
       {"__attribute__((alias(\"g\"))) int f(void) { return 0; }", DEF_FULL, true},
+      {"__attribute__((weakref(\"g\"))) static int f(void) { return 0; }", DEF_FULL, true},
       {"extern int f __attribute__((weakref(\"g\")));", DEF_NONE, false},
       // The first one stays in force.
       {"int f; extern int f __attribute__((alias(\"g\")));", DEF_TENTATIVE, false},
@@ -265,6 +267,100 @@ static void testAliasDefinition(void) {
       printf("  definition %d, invalid %d\n", (int)d->definition, d->invalid);
     TEST_ASSERT(d->definition == kCases[i].definition, kCases[i].src);
     TEST_ASSERT(d->invalid == kCases[i].invalid, kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// Which attributes a declaration has in the end: one in error is not kept.
+static void testKeptAttrs(void) {
+  static const struct {
+    const char *src;
+    AttrKind kind;
+    bool kept;
+  } kCases[] = {
+      {"int f(void) __attribute__((pure));", ATTR_PURE, true},
+      {"int f(void) __attribute__((const));", ATTR_CONST, true},
+      {"int f(void) __attribute__((pure, const));", ATTR_PURE, false},
+      {"int f(void) __attribute__((pure, const));", ATTR_CONST, true},
+      {"void f(void) __attribute__((pure));", ATTR_PURE, false},
+      {"void f(void) __attribute__((const));", ATTR_CONST, false},
+      {"int f(void) __attribute__((pure)); int f(void);", ATTR_PURE, true},
+      {"int f(void) { return 0; } int f(void) __attribute__((pure));", ATTR_PURE, false},
+      {"int f = 1; extern int f __attribute__((weak));", ATTR_WEAK, false},
+      {"static int f __attribute__((weak));", ATTR_WEAK, false},
+      {"static int f(void) __attribute__((weakref(\"g\")));", ATTR_WEAKREF, true},
+      {"static int f(void) __attribute__((weakref));", ATTR_WEAKREF, false},
+      {"static int f(void) __attribute__((weakref, pure));", ATTR_PURE, true},
+      {"int f(void) __attribute__((weakref(\"g\")));", ATTR_WEAKREF, false},
+      {"int f(void) __attribute__((alias(\"g\"), weakref));", ATTR_ALIAS, false},
+      {"int f(void) __attribute__((alias(\"g\")));", ATTR_ALIAS, true},
+      {"int f(void) __attribute__((alias(\"g\"))); int f(void);", ATTR_ALIAS, false},
+      {"static int f = 1; extern int f __attribute__((weak, unused));", ATTR_WEAK, false},
+      {"extern int f __attribute__((weak_import));", ATTR_WEAK_IMPORT, true},
+      {"int f __attribute__((weak_import));", ATTR_WEAK_IMPORT, false},
+      {"_Thread_local int f __attribute__((tls_model(\"local-exec\")));", ATTR_TLS_MODEL, true},
+      {"_Thread_local int f __attribute__((tls_model(\"none\")));", ATTR_TLS_MODEL, false},
+      {"int f __attribute__((nomerge));", ATTR_NOMERGE, false},
+      {"int *f __attribute__((nomerge));", ATTR_NOMERGE, false},
+      {"int (*f)(void) __attribute__((nomerge));", ATTR_NOMERGE, true},
+      {"void f(void) __attribute__((warn_unused_result));", ATTR_WARN_UNUSED_RESULT, false},
+      {"int f(void) __attribute__((malloc));", ATTR_POINTER_RESULT, false},
+      {"int *f(void) __attribute__((malloc));", ATTR_POINTER_RESULT, true},
+      {"int (^f)(void) __attribute__((assume_aligned(8)));", ATTR_POINTER_RESULT, false},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    const Decl *d = ParserFixture_lookup(&f, "f");
+    TEST_ASSERT((Decl_findAttr(d, kCases[i].kind) != NULL) == kCases[i].kept, kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// A declaration with an attribute subc rejects is invalid.
+static void testRejected(void) {
+  static const struct {
+    const char *src;
+    bool invalid;
+  } kCases[] = {
+      {"int f __attribute__((vector_size(16)));", true},
+      {"int f(void) __attribute__((unknown_name));", false},
+      {"int f(void) __attribute__((musttail));", false},
+      {"__attribute__((naked)) void f(void) { }", true},
+      {"__attribute__((naked)) void f(void) { undeclared; }", true},
+      {"__attribute__((naked)) void f(void) { return; }", true},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    TEST_ASSERT(ParserFixture_lookup(&f, "f")->invalid == kCases[i].invalid, kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// The name of the section a declaration is in: the first one of a list, not the others.
+static void testKeptSection(void) {
+  static const struct {
+    const char *target;
+    const char *src;
+    const char *section;
+  } kCases[] = {
+      {"x86_64-linux-gnu", "int f __attribute__((section(\"a\"), section(\"b\")));", "a"},
+      {"x86_64-linux-gnu", "int f __attribute__((section(\"a\"))); int f;", "a"},
+      {"arm64-apple-macos14", "int f __attribute__((section(\"__DATA,a\")));", "__DATA,a"},
+      {"arm64-apple-macos14", "int f __attribute__((section(\"a\")));", NULL},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, kCases[i].target, kCases[i].src, true);
+    const Attr *a = Decl_findAttr(ParserFixture_lookup(&f, "f"), ATTR_SECTION);
+    TEST_ASSERT((a != NULL) == (kCases[i].section != NULL), kCases[i].src);
+    if (a)
+      TEST_ASSERT(
+          StringRef_equals(a->arg.string, StringRef_fromCString(kCases[i].section)), kCases[i].src);
     ParserFixture_done(&f);
   }
   TEST_PASS();
@@ -335,6 +431,9 @@ int test_sema_attr_main(void) {
   testCleanup();
   testUsed();
   testAliasDefinition();
+  testKeptAttrs();
+  testKeptSection();
+  testRejected();
   testMany();
   return 0;
 }
