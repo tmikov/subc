@@ -333,8 +333,9 @@ static IceKind binaryIce(Sema *s, ExprOp op, const NodeResult *a, const NodeResu
   case EXPR_OP_LOR:
     // The right operand is one only where it is not evaluated: it depends on the left one.
     if (a->ice == ICE_YES && b->ice == ICE_IF_UNEVALUATED) {
+      // Or on a value this host cannot compute (see conditionalNode()).
       if (!SemaConst_truth(a, &truth))
-        return ICE_NO;
+        return ICE_IF_UNEVALUATED;
       return truth == (op == EXPR_OP_LAND) ? ICE_IF_UNEVALUATED : ICE_YES;
     }
     break;
@@ -548,9 +549,13 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
         break;
     }
     if (lit->kind == EXPR_FLOAT_LITERAL) {
+      // A literal whose value this host cannot compute is taken for one that fits: where it is
+      // evaluated that is an error, and elsewhere only the warning of -pedantic about
+      // `0 && (int)1e300L` is missing.
       const ConstValue *v = lit->u.floatLiteral.value;
-      r->ice = ConstValue_isKnown(v) && ConstValue_floatLiteralFitsInteger(tt, v, e->type) ? ICE_YES
-                                                                                           : ICE_NO;
+      r->ice = !ConstValue_isKnown(v) || ConstValue_floatLiteralFitsInteger(tt, v, e->type)
+          ? ICE_YES
+          : ICE_NO;
     }
   }
   r->hasValue = a->hasValue;

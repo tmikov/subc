@@ -688,6 +688,9 @@ static void testNotEvaluable(void) {
        "",
        "warning 1:1 expression is not an integer constant expression; folding it to a constant "
        "is a GNU extension"},
+      // Clang has the warning here too: the literal is out of the range of `int`, which this host
+      // cannot tell.
+      {CONST_ENUMERATOR, "0 && (int)1e300L", CONST_STATUS_ICE, "0", "", "", ""},
   };
   checkConstRows(target, rows, sizeof(rows) / sizeof(rows[0]));
 
@@ -733,6 +736,20 @@ static void testNotEvaluable(void) {
   ParserFixture_done(&f);
 }
 
+/// The memory order of an atomic operation that this host cannot compute is not checked.
+static void testUnknownMemoryOrder(void) {
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "aarch64-linux-gnu",
+      "int x;\n"
+      "int f(void) { return __atomic_load_n(&x, __builtin_isnan(1.0L)); }\n"
+      "int g(void) { return __atomic_load_n(&x, (int)5.0L); }\n");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(&f, "");
+  ParserFixture_done(&f);
+}
+
 /// Where Clang takes only an integer constant expression without a word, an operand that is not
 /// evaluated and is one only there, as it depends on a `long double` that hosts other than AArch64
 /// Linux cannot compute: an enumerator, the width of a bit-field, a `case` and `_Static_assert`
@@ -745,6 +762,11 @@ static void testUnknownNotEvaluated(void) {
       "0 && __extension__(__builtin_isnan(1.0L) ?: 1 / 0)",
       "0 && (__builtin_isnan(1.0L) ? 1 : 1 / 0)",
       "0 && (__builtin_isfinite(1.0L) ? 1 / 0 : 1)",
+      "0 && (__builtin_isnan(1.0L) && 1 / 0)",
+      "0 && (__builtin_isnan(1.0L) || 1 / 0)",
+      "0 && (int)1.5L",
+      "0 && (_Bool)__extension__(1.5L)",
+      "0 && ((int)1.5L ? 1 / 0 : 1)",
   };
   StringBuffer src, diags;
   StringBuffer_init(&src);
@@ -787,6 +809,7 @@ int test_sema_const_main(void) {
   testArrayDeclarations();
   testAlignAs();
   testNotEvaluable();
+  testUnknownMemoryOrder();
   testUnknownNotEvaluated();
   return 0;
 }

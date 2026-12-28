@@ -562,7 +562,7 @@ enum {
 /// \param arg The argument, converted.
 static void checkOrder(Sema *s, char param, const Expr *arg) {
   ConstValue v;
-  if (!Sema_isIntegerConstantExpr(s, arg, &v))
+  if (!Sema_isIntegerConstantExpr(s, arg, &v) || !ConstValue_isKnown(&v))
     return;
   Int128 order = ConstValue_int(&v);
   bool valid = Int128_ucmp(order, Int128_fromU64(ORDER_SEQ_CST)) <= 0;
