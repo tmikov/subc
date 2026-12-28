@@ -24,91 +24,91 @@ void a03(void) { switch (i) { case 1: i = 1; break; default: ; } }
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          expr i = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}        expr i = 1 'int'{{$}}
 // CHECK-NEXT: {{^}}        break -> switch [[@LINE-7]]:18{{$}}
 // CHECK-NEXT: {{^}}        default -> switch [[@LINE-8]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a04(void) { switch (c) { case 'a': case 'b' + 1: ; case 353: ; } }
 // CHECK-NEXT: {{^}}function a04{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch c 'char' <LValueToRValue 'char'> <IntegralCast 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 'a' 'int' = 97 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          case 'b' + 1 'int' = 99 -> switch [[@LINE-6]]:18{{$}}
-// CHECK-NEXT: {{^}}            null{{$}}
+// CHECK-NEXT: {{^}}        case 'b' + 1 'int' = 99 -> switch [[@LINE-6]]:18{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 // CHECK-NEXT: {{^}}        case 353 'int' = 353 -> switch [[@LINE-8]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a05(void) { switch (l) { case -1: ; case 1u: ; } }
 // CHECK-NEXT: {{^}}function a05{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch l 'long' <LValueToRValue 'long'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case -1 'int' <IntegralCast 'long'> = -1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 // CHECK-NEXT: {{^}}        case 1U 'unsigned int' <IntegralCast 'long'> = 1 -> switch [[@LINE-7]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a06(void) { switch (i) { case 0xffffffff: ; case 1LL << 40 | 3: ; } }
 // CHECK-NEXT: {{^}}function a06{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 4294967295U 'unsigned int' <IntegralCast 'int'> = -1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 // CHECK-NEXT: {{^}}        case 1LL << 40 | 3 'long long' <IntegralCast 'int'> = 3 -> switch [[@LINE-7]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a07(void) { switch (e) { case EA: case EC: ; default: ; } }
 // CHECK-NEXT: {{^}}function a07{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch e 'enum E' <LValueToRValue 'enum E'> <IntegralCast 'unsigned int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case EA 'int' <IntegralCast 'unsigned int'> = 0 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          case EC 'int' <IntegralCast 'unsigned int'> = 5 -> switch [[@LINE-6]]:18{{$}}
-// CHECK-NEXT: {{^}}            null{{$}}
+// CHECK-NEXT: {{^}}        case EC 'int' <IntegralCast 'unsigned int'> = 5 -> switch [[@LINE-6]]:18{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 // CHECK-NEXT: {{^}}        default -> switch [[@LINE-8]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a08(void) { switch (b) { case 2: ; } }
 // CHECK-NEXT: {{^}}function a08{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch b '_Bool' <LValueToRValue '_Bool'> <IntegralCast 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 2 'int' = 2 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a09(void) { switch (i) case 1: switch (j) { case 1: case 2: ; default: ; } }
 // CHECK-NEXT: {{^}}function a09{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      case 1 'int' = 1 -> switch [[@LINE-4]]:18{{$}}
-// CHECK-NEXT: {{^}}        switch j 'int' <LValueToRValue 'int'>{{$}}
-// CHECK-NEXT: {{^}}          compound{{$}}
-// CHECK-NEXT: {{^}}            case 1 'int' = 1 -> switch [[@LINE-7]]:37{{$}}
-// CHECK-NEXT: {{^}}              case 2 'int' = 2 -> switch [[@LINE-8]]:37{{$}}
-// CHECK-NEXT: {{^}}                null{{$}}
-// CHECK-NEXT: {{^}}            default -> switch [[@LINE-10]]:37{{$}}
-// CHECK-NEXT: {{^}}              null{{$}}
+// CHECK-NEXT: {{^}}      switch j 'int' <LValueToRValue 'int'>{{$}}
+// CHECK-NEXT: {{^}}        compound{{$}}
+// CHECK-NEXT: {{^}}          case 1 'int' = 1 -> switch [[@LINE-7]]:37{{$}}
+// CHECK-NEXT: {{^}}          case 2 'int' = 2 -> switch [[@LINE-8]]:37{{$}}
+// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}          default -> switch [[@LINE-10]]:37{{$}}
+// CHECK-NEXT: {{^}}          null{{$}}
 void a10(void) { switch (i) { case 0: do { j = 1; case 1: j = 2; } while (k); } }
 // CHECK-NEXT: {{^}}function a10{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 0 'int' = 0 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          do{{$}}
-// CHECK-NEXT: {{^}}            compound{{$}}
-// CHECK-NEXT: {{^}}              expr j = 1 'int'{{$}}
-// CHECK-NEXT: {{^}}              case 1 'int' = 1 -> switch [[@LINE-9]]:18{{$}}
-// CHECK-NEXT: {{^}}                expr j = 2 'int'{{$}}
-// CHECK-NEXT: {{^}}          while k 'int' <LValueToRValue 'int'>{{$}}
+// CHECK-NEXT: {{^}}        do{{$}}
+// CHECK-NEXT: {{^}}          compound{{$}}
+// CHECK-NEXT: {{^}}            expr j = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}            case 1 'int' = 1 -> switch [[@LINE-9]]:18{{$}}
+// CHECK-NEXT: {{^}}            expr j = 2 'int'{{$}}
+// CHECK-NEXT: {{^}}        while k 'int' <LValueToRValue 'int'>{{$}}
 void a11(void) { switch (i) { default: if (j) case 1: ; else case 2: ; } }
 // CHECK-NEXT: {{^}}function a11{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        default -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          if j 'int' <LValueToRValue 'int'>{{$}}
-// CHECK-NEXT: {{^}}            case 1 'int' = 1 -> switch [[@LINE-7]]:18{{$}}
-// CHECK-NEXT: {{^}}              null{{$}}
-// CHECK-NEXT: {{^}}          else{{$}}
-// CHECK-NEXT: {{^}}            case 2 'int' = 2 -> switch [[@LINE-10]]:18{{$}}
-// CHECK-NEXT: {{^}}              null{{$}}
+// CHECK-NEXT: {{^}}        if j 'int' <LValueToRValue 'int'>{{$}}
+// CHECK-NEXT: {{^}}          case 1 'int' = 1 -> switch [[@LINE-7]]:18{{$}}
+// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        else{{$}}
+// CHECK-NEXT: {{^}}          case 2 'int' = 2 -> switch [[@LINE-10]]:18{{$}}
+// CHECK-NEXT: {{^}}          null{{$}}
 void a12(void) { while (i) switch (j) { case 1: continue; default: break; } }
 // CHECK-NEXT: {{^}}function a12{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
@@ -116,36 +116,36 @@ void a12(void) { while (i) switch (j) { case 1: continue; default: break; } }
 // CHECK-NEXT: {{^}}      switch j 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}        compound{{$}}
 // CHECK-NEXT: {{^}}          case 1 'int' = 1 -> switch [[@LINE-6]]:28{{$}}
-// CHECK-NEXT: {{^}}            continue -> while [[@LINE-7]]:18{{$}}
+// CHECK-NEXT: {{^}}          continue -> while [[@LINE-7]]:18{{$}}
 // CHECK-NEXT: {{^}}          default -> switch [[@LINE-8]]:28{{$}}
-// CHECK-NEXT: {{^}}            break -> switch [[@LINE-9]]:28{{$}}
+// CHECK-NEXT: {{^}}          break -> switch [[@LINE-9]]:28{{$}}
 void a13(void) { switch (i) { case 1: L: default: M: ; } }
 // CHECK-NEXT: {{^}}function a13{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          label L{{$}}
-// CHECK-NEXT: {{^}}            default -> switch [[@LINE-7]]:18{{$}}
-// CHECK-NEXT: {{^}}              label M{{$}}
-// CHECK-NEXT: {{^}}                null{{$}}
+// CHECK-NEXT: {{^}}        label L{{$}}
+// CHECK-NEXT: {{^}}        default -> switch [[@LINE-7]]:18{{$}}
+// CHECK-NEXT: {{^}}        label M{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a14(void) { switch (i) { L: case 1: ; } }
 // CHECK-NEXT: {{^}}function a14{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        label L{{$}}
-// CHECK-NEXT: {{^}}          case 1 'int' = 1 -> switch [[@LINE-6]]:18{{$}}
-// CHECK-NEXT: {{^}}            null{{$}}
+// CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-6]]:18{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a15(void) { switch (i) { case 1: int x = 2; x = 3; } }
 // CHECK-NEXT: {{^}}function a15{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          decl{{$}}
-// CHECK-NEXT: {{^}}            var x 'int' none definition [[@LINE-7]]:43 size=4 align=4{{$}}
-// CHECK-NEXT: {{^}}              init 2{{$}}
+// CHECK-NEXT: {{^}}        decl{{$}}
+// CHECK-NEXT: {{^}}          var x 'int' none definition [[@LINE-7]]:43 size=4 align=4{{$}}
+// CHECK-NEXT: {{^}}            init 2{{$}}
 // CHECK-NEXT: {{^}}        expr x = 3 'int'{{$}}
 void a16(void) { switch (i) { case 1: } }
 // CHECK-NEXT: {{^}}function a16{{$}}
@@ -153,12 +153,12 @@ void a16(void) { switch (i) { case 1: } }
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a17(void) { L: i = 1; goto L; }
 // CHECK-NEXT: {{^}}function a17{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    label L{{$}}
-// CHECK-NEXT: {{^}}      expr i = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}    expr i = 1 'int'{{$}}
 // CHECK-NEXT: {{^}}    goto L -> label [[@LINE-5]]:18{{$}}
 void a18(void) { goto L; { L: M: ; } goto M; }
 // CHECK-NEXT: {{^}}function a18{{$}}
@@ -166,22 +166,22 @@ void a18(void) { goto L; { L: M: ; } goto M; }
 // CHECK-NEXT: {{^}}    goto L -> label [[@LINE-3]]:28{{$}}
 // CHECK-NEXT: {{^}}    compound{{$}}
 // CHECK-NEXT: {{^}}      label L{{$}}
-// CHECK-NEXT: {{^}}        label M{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}      label M{{$}}
+// CHECK-NEXT: {{^}}      null{{$}}
 // CHECK-NEXT: {{^}}    goto M -> label [[@LINE-8]]:31{{$}}
 void a19(void) { L: int x; x = 1; }
 // CHECK-NEXT: {{^}}function a19{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    label L{{$}}
-// CHECK-NEXT: {{^}}      decl{{$}}
-// CHECK-NEXT: {{^}}        var x 'int' none definition [[@LINE-5]]:25 size=4 align=4{{$}}
+// CHECK-NEXT: {{^}}    decl{{$}}
+// CHECK-NEXT: {{^}}      var x 'int' none definition [[@LINE-5]]:25 size=4 align=4{{$}}
 // CHECK-NEXT: {{^}}    expr x = 1 'int'{{$}}
 void a20(void) { if (i) L: ; else goto L; }
 // CHECK-NEXT: {{^}}function a20{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    if i 'int' <LValueToRValue 'int'>{{$}}
 // CHECK-NEXT: {{^}}      label L{{$}}
-// CHECK-NEXT: {{^}}        null{{$}}
+// CHECK-NEXT: {{^}}      null{{$}}
 // CHECK-NEXT: {{^}}    else{{$}}
 // CHECK-NEXT: {{^}}      goto L -> label [[@LINE-7]]:25{{$}}
 void a21(void) { int L; L: L = 1; goto L; }
@@ -190,7 +190,7 @@ void a21(void) { int L; L: L = 1; goto L; }
 // CHECK-NEXT: {{^}}    decl{{$}}
 // CHECK-NEXT: {{^}}      var L 'int' none definition [[@LINE-4]]:22 size=4 align=4{{$}}
 // CHECK-NEXT: {{^}}    label L{{$}}
-// CHECK-NEXT: {{^}}      expr L = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}    expr L = 1 'int'{{$}}
 // CHECK-NEXT: {{^}}    goto L -> label [[@LINE-7]]:25{{$}}
 // Errors: what is left.
 void a22(void) { goto L; i = 1; }
@@ -204,19 +204,19 @@ void a23(void) { switch (nope) { case 1: ; case 1.0: i = 1; default: ; } }
 // CHECK-NEXT: {{^}}    switch <recovery-expr>() unchecked error{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 // CHECK-NEXT: {{^}}        case 1. 'double' -> switch [[@LINE-7]]:18{{$}}
-// CHECK-NEXT: {{^}}          expr i = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}        expr i = 1 'int'{{$}}
 // CHECK-NEXT: {{^}}        default -> switch [[@LINE-9]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a24(void) { switch (s) { case 1: case 1: ; } }
 // CHECK-NEXT: {{^}}function a24{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
 // CHECK-NEXT: {{^}}    switch <recovery-expr>(s) 'int' error{{$}}
 // CHECK-NEXT: {{^}}      compound{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18{{$}}
-// CHECK-NEXT: {{^}}          case 1 'int' = 1 -> switch [[@LINE-6]]:18{{$}}
-// CHECK-NEXT: {{^}}            null{{$}}
+// CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-6]]:18{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a25(void) { switch (i) { case nope: i = 1; case 2: ; } }
 // CHECK-NEXT: {{^}}function a25{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
@@ -224,14 +224,14 @@ void a25(void) { switch (i) { case nope: i = 1; case 2: ; } }
 // CHECK-NEXT: {{^}}      compound error{{$}}
 // CHECK-NEXT: {{^}}        expr i = 1 'int' error{{$}}
 // CHECK-NEXT: {{^}}        case 2 'int' = 2 -> switch [[@LINE-6]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a26(void) { switch (i) { case 1: case nope: i = 1; } }
 // CHECK-NEXT: {{^}}function a26{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'> error{{$}}
 // CHECK-NEXT: {{^}}      compound error{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18 error{{$}}
-// CHECK-NEXT: {{^}}          expr i = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}        expr i = 1 'int'{{$}}
 void a27(void) { switch (i) { case 1.0: i = 1; } }
 // CHECK-NEXT: {{^}}function a27{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
@@ -262,29 +262,29 @@ void a33(void) { L: ; L: i = 1; }
 // CHECK-NEXT: {{^}}function a33{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
 // CHECK-NEXT: {{^}}    label L{{$}}
-// CHECK-NEXT: {{^}}      null{{$}}
+// CHECK-NEXT: {{^}}    null{{$}}
 // CHECK-NEXT: {{^}}    expr i = 1 'int' error{{$}}
 void a34(void) { L: 1 = 2; }
 // CHECK-NEXT: {{^}}function a34{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
 // CHECK-NEXT: {{^}}    label L error{{$}}
-// CHECK-NEXT: {{^}}      expr <recovery-expr>(1, 2) unchecked error{{$}}
+// CHECK-NEXT: {{^}}    expr <recovery-expr>(1, 2) unchecked error{{$}}
 void a35(void) { switch (i) { 1: i = 1; case 2: ; } }
 // CHECK-NEXT: {{^}}function a35{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'> error{{$}}
 // CHECK-NEXT: {{^}}      compound error{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18 error{{$}}
-// CHECK-NEXT: {{^}}          expr i = 1 'int'{{$}}
+// CHECK-NEXT: {{^}}        expr i = 1 'int'{{$}}
 // CHECK-NEXT: {{^}}        case 2 'int' = 2 -> switch [[@LINE-7]]:18{{$}}
-// CHECK-NEXT: {{^}}          null{{$}}
+// CHECK-NEXT: {{^}}        null{{$}}
 void a36(void) { switch (i) { case 1: 1 = 2; } }
 // CHECK-NEXT: {{^}}function a36{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'> error{{$}}
 // CHECK-NEXT: {{^}}      compound error{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18 error{{$}}
-// CHECK-NEXT: {{^}}          expr <recovery-expr>(1, 2) unchecked error{{$}}
+// CHECK-NEXT: {{^}}        expr <recovery-expr>(1, 2) unchecked error{{$}}
 void a37(void) { switch (i) { case 1 ... 2: i = 1; } }
 // CHECK-NEXT: {{^}}function a37{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}
@@ -301,7 +301,7 @@ void a39(void) { switch (i) { case 1 = 2: i = 1; } }
 // CHECK-NEXT: {{^}}    switch i 'int' <LValueToRValue 'int'> error{{$}}
 // CHECK-NEXT: {{^}}      compound error{{$}}
 // CHECK-NEXT: {{^}}        case 1 'int' = 1 -> switch [[@LINE-5]]:18 error{{$}}
-// CHECK-NEXT: {{^}}          null error{{$}}
+// CHECK-NEXT: {{^}}        null error{{$}}
 void a40(void) { goto; }
 // CHECK-NEXT: {{^}}function a40{{$}}
 // CHECK-NEXT: {{^}}  compound error{{$}}

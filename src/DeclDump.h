@@ -73,8 +73,8 @@
 /// differs from an earlier one in a few places costs a few lines, not one for each subobject.
 ///
 /// The body of a function, if it was parsed (see Parser_setParseBodies()), is under its parameters:
-/// a line for each statement, those in it indented under it, ending in `error` if something in it
-/// was lost to an error (Stmt::hasError):
+/// a line for each statement, those in it (but for a label's) indented under it, ending in `error`
+/// if something in it was lost to an error (Stmt::hasError):
 ///
 ///     compound
 ///     null
@@ -86,10 +86,10 @@
 ///                            there, and its body; the declarations are under `init`
 ///     switch <expr>          its body under it
 ///     case <expr> [= <value>] -> switch <line>:<col>
-///                            the value converted, then its `switch`; the statement it is on under
-///                            it
+///                            the value converted, then its `switch`; the statement it is on is
+///                            the next line, not indented under it: labels may be many
 ///     default -> switch <line>:<col>
-///     label <name>           the statement it is on under it
+///     label <name>           the statement it is on is the next line too
 ///     goto <name> [-> label <line>:<col>]
 ///     break -> <stmt> <line>:<col>
 ///     continue -> <stmt> <line>:<col>

@@ -105,12 +105,19 @@ static const char *kindWord(const Stmt *stmt) {
   return "";
 }
 
+/// \param stmt A statement.
+/// \return the levels of indentation it adds for what is in it: none if it is a label, of which any
+///   number may be on one statement.
+static unsigned addedDepth(const Stmt *stmt) {
+  return stmt->kind != STMT_CASE && stmt->kind != STMT_DEFAULT && stmt->kind != STMT_LABEL;
+}
+
 /// Write what belongs before a statement that is a part of another one.
 ///
 /// \param d The dump.
 /// \param stmt The part.
 /// \param parent The statement it is in.
-/// \param depth The levels of indentation of \p parent.
+/// \param depth The levels of indentation of \p parent, if it is not a label.
 static void beforePart(Dump *d, const Stmt *stmt, const Stmt *parent, unsigned depth) {
   if (parent->kind == STMT_IF && stmt == parent->u.ifElse.otherwise) {
     startLine(d, depth, "else\n");
@@ -204,7 +211,7 @@ void StmtDump_print(Sema *s, Stmt *stmt, unsigned depth, StringBuffer *out) {
   bool entering;
   while (StmtWalk_next(&w, &stmt, &entering)) {
     if (!entering) {
-      --depth;
+      depth -= addedDepth(stmt);
       if (stmt->kind == STMT_DO)
         exprLine(&d, depth, "while", stmt->u.loop.cond);
       continue;
@@ -213,7 +220,7 @@ void StmtDump_print(Sema *s, Stmt *stmt, unsigned depth, StringBuffer *out) {
     if (parent)
       beforePart(&d, stmt, parent, depth - 1);
     stmtLine(&d, stmt, parent, depth);
-    ++depth;
+    depth += addedDepth(stmt);
   }
   StmtWalk_done(&w);
   Dump_done(&d);

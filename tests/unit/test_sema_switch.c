@@ -7,6 +7,7 @@
 
 #include "CompilerSupport.h"
 #include "ConstValue.h"
+#include "StmtDump.h"
 #include "test_common.h"
 
 #include <time.h>
@@ -194,6 +195,33 @@ static void testManyLabels(void) {
   TEST_PASS();
 }
 
+/// A BodyReader::read: write the dump of the body.
+static void dumpBody(BodyReader *r, Stmt *body) {
+  StmtDump_print(r->sema, body, 0, &r->text);
+}
+
+/// The dump of 200,000 labels on one statement has a line for each, of the same indentation.
+static void testDumpManyLabels(void) {
+  enum { COUNT = 100000 };
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "void f(int i) { switch (i)\n");
+  for (int k = 0; k < COUNT; ++k)
+    StringBuffer_appendSprintf(&src, "case %d: L%d:\n", k, k);
+  StringBuffer_append(&src, "default: ; }\n");
+  ParserFixture f;
+  BodyReader r;
+  parseInTime("the dump of 200,000 labels", &f, src.data, &r, dumpBody, "");
+  TEST_ASSERT(r.text.length < COUNT * (size_t)80, "the dump is linear");
+  const char *end = r.text.data + r.text.length;
+  const char *last = "\n    label L99999\n    default -> switch 1:17\n    null\n";
+  TEST_ASSERT(strcmp(end - strlen(last), last) == 0, "the last lines");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+  TEST_PASS();
+}
+
 // ---------------------------------------------------------------------------------------------
 // Labels and `goto`
 
@@ -308,6 +336,7 @@ static void testReleased(void) {
 int test_sema_switch_main(void) {
   testLabelLists();
   testManyLabels();
+  testDumpManyLabels();
   testManyGotos();
   testFunctionsApart();
   testReleased();
