@@ -85,12 +85,13 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 # types it gives it, and that nothing is left out. A Linux target needs GCC (`--cc`) and Clang
 # (`--parse-cc`), a macOS one Clang alone. To each of the four sweeps above add:
 #   x86-64 Linux    --parse --parse-cc clang --rejected utils/sweep-rejected.txt
-#                   --refused utils/sweep-refused.txt
+#                   --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
 #   AArch64 Linux   --parse --parse-cc "clang --target=aarch64-linux-gnu"
 #                   --rejected utils/sweep-rejected.txt --refused utils/sweep-refused.txt
-#                   (with `--cc aarch64-linux-gnu-gcc`)
+#                   --differing utils/sweep-differing.txt (with `--cc aarch64-linux-gnu-gcc`)
 #   macOS, both     --parse --rejected utils/sweep-rejected-macos.txt
 #                   --refused utils/sweep-refused-macos.txt
+#                   --differing utils/sweep-differing-macos.txt
 # The first list has the headers that a reference rejects, with the first error, per target and
 # compiler version, and the totals of the run (the lines with `*`): fewer clean headers, assertions
 # or bit-fields fail. With `--write-rejected FILE` in the place of `--rejected FILE` a run in which
@@ -98,14 +99,18 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 # it did not sweep. The second list has the headers that subc refuses for a form of GNU C it does
 # not support yet, with its first error: one that is not in it fails, and so does one that is and
 # is not refused any more. `--write-refused FILE` in the place of `--refused FILE` writes it,
-# together with `--write-rejected`, as the totals change with it. A run of some of the headers
+# together with `--write-rejected`, as the totals change with it. With `--native` the reference
+# (GCC, Clang on macOS) also checks the sizes, offsets and constants after its own reading of each
+# clean header, with its own macros (`__GNUC__`): the third list has the assertions known to fail
+# there, each with its cause, written by hand; another one fails, and so does one that fails nowhere
+# any more. A run of some of the headers
 # (`--glob`, `--scan`) needs `--partial`: its totals are neither judged nor written.
 # `--keep DIR` keeps what was compiled for a header that fails; `-v` also names the members that
 # nothing can name, which are not checked.
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
     --parse --parse-cc clang --rejected utils/sweep-rejected.txt \
-    --refused utils/sweep-refused.txt
+    --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
 
 # Measure the layout fixtures with GCC and Clang and regenerate their expectations (x86-64
 # Linux only: needs gcc, aarch64-linux-gnu-gcc and clang; not part of ctest; its tests, with a
@@ -328,13 +333,20 @@ cmake --build cmake-build-debug --target gen-templates
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
   target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names; but for
-  `stdatomic.h`, whose `__c11_atomic_*` builtins only subc and Clang have. The build
-  copies them to `lib/subc/include/` next to the executable's directory. `tests/headers/probe.c`
+  `stdatomic.h`, whose `__c11_atomic_*` builtins only subc and Clang have. `sys/cdefs.h` is not
+  standard: it includes the C library's (`#include_next`) and takes back glibc's definition of
+  `__attribute__` as nothing for a compiler that is neither GCC nor Clang. The build
+  copies them to `lib/subc/include/` next to the executable's directory (`cmake/SyncFiles.cmake`,
+  which removes everything else there; `tests/headers/test_header_copies.py` tests it and an
+  installation, the ctest test `own_headers_copied`). `tests/headers/probe.c`
   checks them against the building compiler (the ctest test `own_headers_compile`; on macOS
   `own_headers_compile_arm64` and `own_headers_compile_x86_64`), with `stdatomic.h` if that is
   Clang. `tests/headers/check_probe_atomic.py` compiles what `subc -E` makes of
   `tests/headers/probe_atomic.c`, all of `stdatomic.h` in use, with the host's Clang, if it has one
   (`own_stdatomic_compiled`; on macOS with `_arm64` and `_x86_64` too).
+  `tests/headers/probe_cdefs.c` checks the attributes in and after the headers of the host's C
+  library, with subc (`own_cdefs_parse`) and with the building compiler, told on Linux not to define
+  `__GNUC__` (`own_cdefs_compile`; on macOS with `_arm64` and `_x86_64`).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics), `MemFileAccess` (a
   file system in memory), `LayoutFixture` (builds the layout fixtures of
@@ -399,11 +411,12 @@ cmake --build cmake-build-debug --target gen-templates
   must match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
-  results, the recorded rejections, refusals and totals), `sweep_inventory.py` (what subc must have
-  asserted of a header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures
-  with GCC and Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the
-  constant cases with Clang 18 and writes `tests/consteval/expected.txt`; its header lists the
-  problem names shared with the constant evaluator).
+  results, the recorded rejections, refusals, totals and differences), `sweep_inventory.py` (what
+  subc must have asserted of a header, from Clang's JSON AST), `measure-layout.py` (measures the
+  layout fixtures with GCC and Clang and writes `tests/layout/expected.txt`),
+  `measure-consteval.py` (measures the constant cases with Clang 18 and writes
+  `tests/consteval/expected.txt`; its header lists the problem names shared with the constant
+  evaluator).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
   instead of reading it; subc targets C11, so check where C11 differs). SourceMgr is documented
   in `src/SourceMgr.h`.
