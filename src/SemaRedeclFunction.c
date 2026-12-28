@@ -4,6 +4,7 @@
 /// What they share with the other redeclarations is SemaRedecl.c's.
 
 #include "SemaExprInternal.h"
+#include "SemaFunction.h"
 #include "SemaRedeclInternal.h"
 #include "xmalloc.h"
 
@@ -232,6 +233,7 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
     // composite type, and what the definition says counts alone, as in Clang.
     d->u.function.prototypeOrigin = old->u.function.prototypeOrigin;
   }
+  Sema_redeclareUsed(s, d, old);
   Sema_mergeAttrs(s, d, old);
   Sema_linkRedeclaration(s, d, old, type);
 }

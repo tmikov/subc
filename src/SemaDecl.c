@@ -768,4 +768,5 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
     Sema_errorIncomplete(
         s, d->nameRange.start, t, "tentative definition has type %T that is never completed", t);
   }
+  Sema_reportUndefined(s);
 }

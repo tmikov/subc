@@ -147,6 +147,12 @@ typedef struct DeclDefs {
   struct Decl *newest;
   /// The function body \c newest is in, as Sema::bodyCount_ numbers them; 0 at file scope.
   unsigned newestBody;
+  /// Whether a declaration so far, of any scope, is `inline`: the later ones are then too, as in
+  /// Clang.
+  bool anyInline;
+  /// Whether the function is used and must be defined in this translation unit, as far as is known
+  /// (see Sema_reportUndefined()).
+  bool needed;
 } DeclDefs;
 
 /// What the evaluation of the initializer of an object of a constant type gave (see
@@ -563,12 +569,13 @@ static inline bool Decl_isUnprototyped(const Decl *d) {
 }
 
 /// Record \p d among the definitions of its entity (see DeclDefs) as what it is now: a
-/// definition, a tentative definition, or neither.
+/// definition, a tentative definition, or neither; and whether it is `inline`.
 ///
 /// \param d A DECL_VAR or DECL_FUNCTION declaration linked to the earlier declarations of its
 ///   entity, if any (must not be NULL).
 static inline void Decl_recordDefinition(Decl *d) {
   DeclDefs *defs = Decl_defs(d);
+  defs->anyInline = defs->anyInline || d->isInline;
   if (d->definition == DEF_FULL) {
     defs->last = d;
     if (!d->invalid)

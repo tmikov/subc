@@ -369,6 +369,7 @@ static Expr *checkedCall(
       return NULL;
     callee = Sema_makeDeclRef(s, chosen, named->range);
     callee->kind = EXPR_DECL_REF;
+    Sema_useDecl(s, chosen, named->range.start);
   }
   const Decl *noted = calleeDecl(callee);
   named = Expr_ignoreParens(callee);

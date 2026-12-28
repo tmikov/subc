@@ -1,0 +1,322 @@
+/// \file test_sema_attr.c
+/// Unit tests of what attributes and uses leave on declarations and statements (SemaAttr.c,
+/// SemaAttrEntity.c, SemaAttrTag.c, SemaUse.c). The diagnostics are those of the FileCheck tests
+/// `attr-*` and `functions-used-undefined`.
+
+#include "BodyReader.h"
+#include "CompilerSupport.h"
+#include "ParserFixture.h"
+#include "StringBuffer.h"
+#include "test_common.h"
+
+#include <string.h>
+#include <time.h>
+
+/// Parse a source with its function bodies and forget the diagnostics.
+///
+/// \param f The fixture to initialize; the caller frees it.
+/// \param target The target.
+/// \param src The source.
+/// \param bodies Whether the bodies are parsed.
+static void parse(ParserFixture *f, const char *target, const char *src, bool bodies) {
+  ParserFixture_init(f, target, src);
+  Parser_setParseBodies(&f->parser, bodies);
+  ParserFixture_parse(f);
+  TestSourceMgr_clearDiagnostics(&f->pp.tsm);
+}
+
+/// The marks of functions, which a later declaration inherits and one after the definition does
+/// not give.
+static void testFunctionMarks(void) {
+  static const struct {
+    const char *src;
+    bool isPure;
+    bool isConst;
+    bool warnUnusedResult;
+  } kCases[] = {
+      {"int f(void);", false, false, false},
+      {"int f(void) __attribute__((pure));", true, false, false},
+      {"int f(void) __attribute__((const));", false, true, false},
+      {"int f(void) __attribute__((pure, const));", false, true, false},
+      {"int f(void) __attribute__((pure)); int f(void) __attribute__((const));",
+       false,
+       true,
+       false},
+      {"int f(void) __attribute__((const)); int f(void) __attribute__((pure));",
+       false,
+       true,
+       false},
+      {"int f(void) __attribute__((pure)); int f(void); int f(void);", true, false, false},
+      {"void f(void) __attribute__((pure));", false, false, false},
+      {"void f(void) __attribute__((const, warn_unused_result));", false, false, false},
+      {"int f(void) __attribute__((warn_unused_result));", false, false, true},
+      {"int f(void) __attribute__((warn_unused_result)); int f(void) { return 0; }",
+       false,
+       false,
+       true},
+      {"int f(void) { return 0; } int f(void) __attribute__((pure, warn_unused_result));",
+       false,
+       false,
+       false},
+      {"int f(void) { return 0; } int f(void) __attribute__((const));", false, false, false},
+      {"int (*f)(void) __attribute__((warn_unused_result));", false, false, true},
+      {"typedef int f __attribute__((warn_unused_result));", false, false, true},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    const Decl *d = ParserFixture_lookup(&f, "f");
+    TEST_ASSERT(d->isPure == kCases[i].isPure, kCases[i].src);
+    TEST_ASSERT(d->isConst == kCases[i].isConst, kCases[i].src);
+    TEST_ASSERT(d->warnUnusedResult == kCases[i].warnUnusedResult, kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// The mark of a structure, union or enumeration is on its first declaration, which the type of a
+/// function's result leads to.
+static void testTagMark(void) {
+  static const struct {
+    const char *src;
+    bool marked;
+  } kCases[] = {
+      {"struct s { int m; }; struct s f(void);", false},
+      {"struct s { int m; } __attribute__((warn_unused_result)); struct s f(void);", true},
+      {"struct s; struct __attribute__((warn_unused_result)) s { int m; }; struct s f(void);",
+       true},
+      {"union __attribute__((warn_unused_result)) s { int m; }; union s f(void);", true},
+      {"enum __attribute__((warn_unused_result)) s { A }; enum s f(void);", true},
+      {"struct s { int m; }; struct __attribute__((warn_unused_result)) s; struct s f(void);",
+       false},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    const Decl *d = ParserFixture_lookup(&f, "f");
+    const Decl *tag = TagType_decl(FunctionType_return(d->type));
+    TEST_ASSERT(tag->warnUnusedResult == kCases[i].marked, kCases[i].src);
+    TEST_ASSERT(!d->warnUnusedResult, "the function has none of its own");
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// The builtins that depend on nothing but their arguments: `sqrt` only where it sets no `errno`.
+static void testBuiltinMarks(void) {
+  static const char kSrc[] =
+      "double sqrt(double); double fabs(double); double fma(double, "
+      "double, double); int abs(int); unsigned long strlen(const char *);";
+  static const struct {
+    const char *target;
+    bool sqrtConst;
+  } kTargets[] = {{"x86_64-linux-gnu", false}, {"arm64-apple-macos", true}};
+  for (size_t i = 0; i < 2; ++i) {
+    ParserFixture f;
+    parse(&f, kTargets[i].target, kSrc, true);
+    TEST_ASSERT(ParserFixture_lookup(&f, "fabs")->isConst, "fabs");
+    TEST_ASSERT(ParserFixture_lookup(&f, "abs")->isConst, "abs");
+    TEST_ASSERT(ParserFixture_lookup(&f, "fma")->isConst, "fma");
+    TEST_ASSERT(!ParserFixture_lookup(&f, "strlen")->isConst, "strlen reads memory");
+    TEST_ASSERT(ParserFixture_lookup(&f, "sqrt")->isConst == kTargets[i].sqrtConst, "sqrt");
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// A BodyReader::read: write each declared name with the function of its `cleanup`, and each
+/// statement with attributes with their names.
+static void readBody(BodyReader *r, Stmt *body) {
+  for (size_t i = 0; i < body->u.compound.count; ++i) {
+    const Stmt *item = body->u.compound.items[i];
+    if (item->kind == STMT_DECL) {
+      for (size_t k = 0; k < item->u.decl.count; ++k) {
+        const Decl *cleanup = Decl_extra(item->u.decl.decls[k])->cleanup;
+        StringBuffer_appendSprintf(
+            &r->text,
+            "%s=%s ",
+            Decl_name(item->u.decl.decls[k]),
+            cleanup ? Decl_name(cleanup) : "none");
+      }
+    } else if (item->kind == STMT_ATTRIBUTED) {
+      StringBuffer_append(&r->text, "attributed ");
+      TEST_ASSERT(item->u.attributed.body, "the statement under it");
+    }
+  }
+}
+
+/// `cleanup` on the objects of a block: the function it names, but on one that is not automatic
+/// or with a bad argument.
+static void testCleanup(void) {
+  static const char kSrc[] =
+      "void done(int *); int object;\n"
+      "void f(void) {\n"
+      "  int a __attribute__((cleanup(done))), b;\n"
+      "  int __attribute__((cleanup(done))) c, d;\n"
+      "  static int e __attribute__((cleanup(done)));\n"
+      "  int g __attribute__((cleanup(object))), h __attribute__((cleanup(missing)));\n"
+      "  char *i __attribute__((cleanup(done)));\n"
+      "  __attribute__((nomerge)) done(&a);\n"
+      "  __attribute__((unknown)) done(&b);\n"
+      "}\n";
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parse(&f, kSrc, &r, readBody);
+  static const char kExpected[] =
+      "a=done b=none c=done d=done e=none g=none h=none i=none "
+      "attributed ";
+  if (strcmp(r.text.data, kExpected) != 0)
+    printf("  got: %s\n", r.text.data);
+  TEST_ASSERT(strcmp(r.text.data, kExpected) == 0, "the functions");
+  TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+  TEST_ASSERT(ParserFixture_lookup(&f, "done")->first->used, "`done` is used");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  TEST_PASS();
+}
+
+/// Whether a function counts as used, and where its first use is if it needs a definition then.
+static void testUsed(void) {
+  static const struct {
+    const char *src;
+    bool used;
+    size_t col;
+  } kCases[] = {
+      {"static int g(void);", false, 0},
+      {"static int g(void); int f(void) { return g(); }", true, 42},
+      {"static int g(void); int f(void) { return sizeof(g()); }", false, 0},
+      {"static int g(void); int f(void) { return sizeof(int[g()]); }", true, 53},
+      {"static int g(void); int f(int n, int (*p)[n]) { return sizeof(p[g()]); }", true, 65},
+      {"static int g(void); int f(int n, int (*p)[2]) { return sizeof(p[g()]); }", false, 0},
+      {"static int g(void); int f(void) { return g() + g(); }", true, 42},
+      {"static int g(void); int (*p)(void) = g;", true, 38},
+      {"static int g(void); int n[sizeof(g())];", false, 0},
+      {"int g(void); int f(void) { return g(); }", true, 0},
+      {"static int g(void) { return 1; } int f(void) { return g(); }", true, 0},
+      {"inline int g(void); int f(void) { return g(); }", true, 42},
+      {"int f(void) { extern int g(void); return g(); } int g(void);", true, 0},
+      {"int g(void); extern int h(void) __attribute__((alias(\"g\")));", true, 0},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    const Decl *first = ParserFixture_lookup(&f, "g")->first;
+    TEST_ASSERT(first->used == kCases[i].used, kCases[i].src);
+    SMLoc loc = Decl_extra(first)->usedLoc;
+    TEST_ASSERT((loc != NULL) == (kCases[i].col != 0), kCases[i].src);
+    if (loc) {
+      SourceBufferLineInfo info;
+      TEST_ASSERT(SourceMgr_getLineInfo(&f.pp.tsm.sm, loc, &info), "a place in the source");
+      size_t col = 1 + (size_t)(loc - info.lineContents.data);
+      if (col != kCases[i].col)
+        printf("  %s: %zu\n", kCases[i].src, col);
+      TEST_ASSERT(col == kCases[i].col, "where the first use is");
+    }
+    ParserFixture_done(&f);
+  }
+  // A body that is skipped uses nothing.
+  ParserFixture f;
+  parse(&f, "x86_64-linux-gnu", kCases[1].src, false);
+  TEST_ASSERT(!ParserFixture_lookup(&f, "g")->first->used, "in a skipped body");
+  ParserFixture_done(&f);
+  TEST_PASS();
+}
+
+/// An `alias` or `weakref("target")` makes a declaration a definition, but not after an error.
+static void testAliasDefinition(void) {
+  static const struct {
+    const char *src;
+    DefKind definition;
+    bool invalid;
+  } kCases[] = {
+      {"static int f(void) __attribute__((alias(\"g\")));", DEF_FULL, false},
+      {"static int f(void) __attribute__((weakref(\"g\")));", DEF_FULL, false},
+      {"static int f(void) __attribute__((weakref));", DEF_NONE, false},
+      {"int f(void) __attribute__((weakref(\"g\")));", DEF_NONE, false},
+      {"int f(void) __attribute__((weakref(\"g\"))); int f(void) { return 0; }", DEF_FULL, false},
+      {"__attribute__((alias(\"g\"))) int f(void) { return 0; }", DEF_FULL, true},
+      {"extern int f __attribute__((weakref(\"g\")));", DEF_NONE, false},
+      // The first one stays in force.
+      {"int f; extern int f __attribute__((alias(\"g\")));", DEF_TENTATIVE, false},
+      {"int f = 1; extern int f __attribute__((alias(\"g\")));", DEF_FULL, false},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    const Decl *d = ParserFixture_lookup(&f, "f");
+    if (d->definition != kCases[i].definition || d->invalid != kCases[i].invalid)
+      printf("  definition %d, invalid %d\n", (int)d->definition, d->invalid);
+    TEST_ASSERT(d->definition == kCases[i].definition, kCases[i].src);
+    TEST_ASSERT(d->invalid == kCases[i].invalid, kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// Parse a source made of many lines, in time linear enough.
+///
+/// \param what What it is.
+/// \param before What comes first.
+/// \param line Repeated, each `#` in it the number of the line.
+/// \param after What comes last.
+static void checkMany(const char *what, const char *before, const char *line, const char *after) {
+  enum { COUNT = 20000 };
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, before);
+  for (int i = 0; i < COUNT; ++i) {
+    for (const char *p = line; *p; ++p) {
+      if (*p == '#')
+        StringBuffer_appendSprintf(&src, "%d", i);
+      else
+        StringBuffer_appendSprintf(&src, "%c", *p);
+    }
+  }
+  StringBuffer_append(&src, after);
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+  Parser_setParseBodies(&f.parser, true);
+  clock_t start = clock();
+  ParserFixture_parse(&f);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+  printf("  20,000 %s: %.2f s\n", what, seconds);
+  TEST_ASSERT(seconds < (COMPILER_ADDRESS_SANITIZER ? 20.0 : 5.0), "not much more than linear");
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+static void testMany(void) {
+  checkMany("functions used and not defined", "", "static int f#(void); int g# = f#();\n", "");
+  checkMany(
+      "uses of one", "static int f(void); void g(void) {\n", "(void)sizeof(int[f()]);\n", "}\n");
+  checkMany(
+      "redeclarations of one that is used",
+      "static int f(void); int (*p)(void) = f;\n",
+      "static inline int f(void);\n",
+      "");
+  checkMany(
+      "wrong names of another function", "", "int f(void) __attribute__((weakref(\"g\")));\n", "");
+  checkMany(
+      "names of another function",
+      "",
+      "static int f#(void) __attribute__((weakref(\"g\"), section(\"s\")));\n",
+      "");
+  checkMany(
+      "objects with attributes",
+      "void done(int *); void f(void) {\n",
+      "int a# __attribute__((cleanup(done), unused, aligned(8)));\n",
+      "}\n");
+  TEST_PASS();
+}
+
+int test_sema_attr_main(void) {
+  testFunctionMarks();
+  testTagMark();
+  testBuiltinMarks();
+  testCleanup();
+  testUsed();
+  testAliasDefinition();
+  testMany();
+  return 0;
+}

@@ -322,6 +322,10 @@ static Decl *declareBuiltin(Sema *s, Ident *id, SMRange range, bool *isNew) {
   return d;
 }
 
+bool Sema_isBuiltinFunction(Sema *s, const Decl *d) {
+  return entryOf(d) >= 0 || Sema_declaresBuiltin(s, d);
+}
+
 void Sema_addBuiltinMarks(Sema *s, Decl *d) {
   int index = entryOf(d);
   if (index < 0) {

@@ -46,4 +46,36 @@ void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn);
 /// \param loc The `static`.
 void Sema_warnStaticInInline(Sema *s, SMLoc loc);
 
+/// Clang's note `use 'static' to give inline function 'f' internal linkage` at the first
+/// declaration of the function whose body is being parsed, unless a storage class is written on one
+/// of its declarations.
+///
+/// \param s The state, in the body of an inline function with external linkage.
+void Sema_noteUseStatic(Sema *s);
+
+/// Mark an object or a function as used (Decl::used). A function that has no definition when it is
+/// first used, and must have one in this translation unit, is recorded with the place of the use
+/// for Sema_reportUndefined() (SemaUse.c).
+///
+/// \param s The state.
+/// \param d A declaration of it.
+/// \param loc Where it is used.
+void Sema_markUsed(Sema *s, Decl *d, SMLoc loc);
+
+/// Before a function is merged with its earlier declarations: one that is used and becomes `inline`
+/// must have a definition; one that becomes `gnu_inline` need not (SemaUse.c).
+///
+/// \param s The state.
+/// \param d The new declaration, not linked yet.
+/// \param old The earlier one.
+void Sema_redeclareUsed(Sema *s, const Decl *d, const Decl *old);
+
+/// At the end of a translation unit without an error: each function that is used, must be defined
+/// in it and is not, in the order of their first uses: `function 'g' has internal linkage but is
+/// not defined` or `inline function 'g' is not defined`, at its first declaration, with the note
+/// `used here` (SemaUse.c). Not a builtin.
+///
+/// \param s The state.
+void Sema_reportUndefined(Sema *s);
+
 #endif // SEMAFUNCTION_H

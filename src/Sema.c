@@ -66,6 +66,7 @@ void Sema_init(
   s->compareSteps = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
+  GrowableBuffer_init(&s->undefinedUses_, 16 * sizeof(void *));
   StringRefVoidTable_initWithCapacity(&s->sections_, 8);
   TypeTable_setSizeExprPrinter(types, Expr_printArrayBound, types);
   // Clang declares these first, in this order (`-ast-dump`).
@@ -89,6 +90,7 @@ void Sema_done(Sema *s) {
   PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
   free(s->builtinDecls_);
+  GrowableBuffer_done(&s->undefinedUses_);
   StringRefVoidTable_done(&s->sections_);
 }
 

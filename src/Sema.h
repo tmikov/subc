@@ -58,7 +58,10 @@ typedef struct FunctionState {
   bool hasError;
   /// Whether the definition is an inline one (C11 6.7.4p7), not the external definition.
   bool isInlineDefinition;
-  /// Whether a declaration of an inline definition, up to it, has `extern` or `static`.
+  /// Whether the function is `inline` and has external linkage, its definition an inline one or
+  /// not.
+  bool isExternalInline;
+  /// Whether a declaration of such a function, up to its definition, has `extern` or `static`.
   bool hasStorageClass;
   /// The number of the body: the bodies of a compilation are numbered from 1.
   unsigned number;
@@ -184,6 +187,9 @@ struct Sema {
   /// functions sema declared, once their name was first used, NULL for the others; xmalloc'ed
   /// when the first one is, NULL before.
   struct Decl **builtinDecls_;
+  /// Decl *[]: the first declarations of the functions that are used and must be defined in this
+  /// translation unit, in the order of their first uses (SemaUse.c).
+  GrowableBuffer undefinedUses_;
   /// By name: what is known of the sections that `section` attributes put something in
   /// (SemaAttrEntity.c).
   StringRefVoidTable sections_;

@@ -57,6 +57,8 @@ typedef enum WaitingKind {
   /// In Sema::again_ alone: the checks of a bound as a completed expression, in the context of the
   /// type name.
   WAITING_CHECK,
+  /// In Sema::again_ alone: the use of an object or a function.
+  WAITING_USE,
 } WaitingKind;
 
 /// An entry of Sema::waiting_ or Sema::again_.
@@ -77,6 +79,13 @@ typedef struct WaitingEntry {
     const DiagRecord *record;
     /// WAITING_BOUND and WAITING_CHECK: the bound; NULL for parameters.
     const Expr *bound;
+    /// WAITING_USE.
+    struct {
+      /// What is used.
+      Decl *decl;
+      /// Where.
+      SMLoc loc;
+    } use;
   } u;
 } WaitingEntry;
 
@@ -225,6 +234,10 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
   }
 }
 
+void Sema_pushUse(Sema *s, Decl *d, SMLoc loc) {
+  pushAgain(s, (WaitingEntry){WAITING_USE, EVAL_AGAIN_NEVER, false, 0, {.use = {d, loc}}});
+}
+
 void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
   if (SourceMgr_isSilenced(s->sm))
     return;
@@ -303,11 +316,12 @@ void Sema_setBoundRuns(Sema *s, size_t bound) {
 /// \param entry An entry of Sema::again_ but a bound.
 /// \param as What EVAL_AGAIN_OPEN is.
 /// \return whether it still gives something. (The conversions of a bound are checked, but for its
-///   integer overflows, only where it is evaluated.)
+///   integer overflows, only where it is evaluated. A use gives a warning wherever it is.)
 static bool settle(WaitingEntry *entry, EvalAgain as) {
   if (entry->again == EVAL_AGAIN_OPEN)
     entry->again = as;
-  return entry->again != EVAL_AGAIN_UNEVALUATED || entry->kind == WAITING_CHECK;
+  return entry->again != EVAL_AGAIN_UNEVALUATED || entry->kind == WAITING_CHECK ||
+      entry->kind == WAITING_USE;
 }
 
 void Sema_finishTypeName(Sema *s, size_t mark) {
@@ -373,6 +387,8 @@ static void giveAgain(Sema *s, size_t mark) {
       Sema_checkCompletedExpr(s, entry.u.bound, entry.u.bound->range.start);
       Sema_checkIntOverflow(s, entry.u.bound);
       s->context = around;
+    } else if (entry.kind == WAITING_USE) {
+      Sema_useAgain(s, entry.u.use.decl, entry.u.use.loc, kind != EVAL_UNEVALUATED);
     } else if (
         kind == EVAL_EVALUATED ||
         (entry.kind == WAITING_WARNING && isForConstants(entry.u.warning))) {

@@ -75,6 +75,9 @@ Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
   Expr *e = Expr_create(s->cur, kind, type, range, range.start);
   e->category = fn ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.declRef.decl = d;
+  // One of an overload set is used once it is chosen.
+  if (kind == EXPR_DECL_REF)
+    Sema_useDecl(s, d, range.start);
   return Sema_finishExpr(e);
 }
 

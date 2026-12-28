@@ -627,6 +627,41 @@ bool Sema_mayRun(const Sema *s);
 ///   in every association of `_Generic` and operand of `__builtin_choose_expr`, selected or not.
 bool Sema_isUse(const Sema *s);
 
+/// A reference to an object or a function where the parser is, once it is known which one of an
+/// overload set it is (Clang's DiagnoseUseOfDecl() and MarkAnyDeclReferenced()): it is used
+/// (Decl::used) if Sema_isUse(), or once the operand it is in turns out to run; in an inline
+/// function with external linkage, one with internal linkage is `static function 'g' is used in an
+/// inline function with external linkage`, with the notes `use 'static' to give inline function 'f'
+/// internal linkage` and `'g' declared here`, evaluated or not (SemaUse.c). Nothing for a
+/// declaration of another kind.
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param loc Where it is named.
+void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
+
+/// Keep a use for when the operand the parser is in is built again (SemaWaiting.c):
+/// Sema_useAgain() is called for it then.
+///
+/// \param s The state, in such an operand (see EvalContext::again).
+/// \param d The declaration.
+/// \param loc Where it is named.
+void Sema_pushUse(Sema *s, Decl *d, SMLoc loc);
+
+/// What Sema_useDecl() does of a reference, when the operand it is in is built again.
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param loc Where it is named.
+/// \param evaluated Whether it is evaluated then.
+void Sema_useAgain(Sema *s, Decl *d, SMLoc loc, bool evaluated);
+
+/// \param s The state.
+/// \param d A function.
+/// \return whether it is a builtin, declared by sema or by the program (Clang's getBuiltinID())
+///   (SemaBuiltinTable.c).
+bool Sema_isBuiltinFunction(Sema *s, const Decl *d);
+
 // ---------------------------------------------------------------------------------------------
 // Warnings that wait for the end of the function (SemaWaiting.c)
 

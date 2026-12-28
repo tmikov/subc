@@ -169,19 +169,23 @@ static bool isInlineDefinition(const Decl *fn) {
 void Sema_warnStaticInInline(Sema *s, SMLoc loc) {
   if (!s->function || !s->function->isInlineDefinition)
     return;
-  const Decl *fn = s->function->fn;
   SourceMgr_reportWarning(
       s->sm,
       loc,
       WARN_STATIC_LOCAL_IN_INLINE,
       "non-constant static local variable in inline function may be different in different files");
-  if (!s->function->hasStorageClass) {
-    SourceMgr_reportNote(
-        s->sm,
-        fn->first->range.start,
-        "use 'static' to give inline function '%s' internal linkage",
-        Decl_name(fn));
-  }
+  Sema_noteUseStatic(s);
+}
+
+void Sema_noteUseStatic(Sema *s) {
+  if (s->function->hasStorageClass)
+    return;
+  const Decl *fn = s->function->fn;
+  SourceMgr_reportNote(
+      s->sm,
+      fn->first->range.start,
+      "use 'static' to give inline function '%s' internal linkage",
+      Decl_name(fn));
 }
 
 void Sema_enterBodyScope(Sema *s, const DeclChunk *fn) {
@@ -209,8 +213,9 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   f->hasError = false;
   f->number = ++s->bodyCount_;
   f->isInlineDefinition = isInlineDefinition(fn);
+  f->isExternalInline = Decl_defs(fn)->anyInline && fn->linkage == LINKAGE_EXTERNAL;
   f->hasStorageClass = false;
-  for (const Decl *d = fn; f->isInlineDefinition && d && !f->hasStorageClass; d = d->prev)
+  for (const Decl *d = fn; f->isExternalInline && d && !f->hasStorageClass; d = d->prev)
     f->hasStorageClass = (d->storage & (SC_EXTERN | SC_STATIC)) != 0;
   s->function = f;
   f->around_ = Sema_enterContext(s, EVAL_PLACE_BODY);
