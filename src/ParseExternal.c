@@ -270,6 +270,8 @@ static void parseExternalDeclaration(Parser *p) {
   AttrList leading;
   AttrList_init(&leading);
   SMRange leadingRange = {Parser_tokLoc(p), NULL};
+  // Also lists without an attribute in them, which leave nothing in `leading`.
+  bool hasAttributes = Parser_keyword(p) == KW___attribute__;
   Parser_parseAttributes(p, &leading, 0);
   leadingRange.end = p->prevEnd_;
   unsigned silenced = 0;
@@ -293,7 +295,7 @@ static void parseExternalDeclaration(Parser *p) {
     break;
   case TOK_EOF:
     // Attributes or `__extension__` and nothing after them.
-    if (leading.first || silenced)
+    if (hasAttributes || silenced)
       Parser_errorExpected(p, "external declaration");
     break;
   case CTOK_PRAGMA_PACK:
@@ -304,7 +306,7 @@ static void parseExternalDeclaration(Parser *p) {
       Parser_parseDeclaration(p, DECLARATOR_FILE, &leading, leadingRange, NULL);
       break;
     }
-    if (leading.first)
+    if (hasAttributes)
       SourceMgr_reportError(p->sm_, leadingRange.start, "an attribute list cannot appear here");
     Parser_parseStaticAssert(p);
     break;

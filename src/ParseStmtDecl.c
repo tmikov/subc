@@ -19,7 +19,8 @@ Parser_parseBlockDeclaration(Parser *p, SMLoc start, AttrList *leading, SMRange 
   DeclGroup group = {NULL, 0};
   unsigned errors = SourceMgr_getErrorCount(p->sm_);
   if (Parser_keyword(p) == KW__Static_assert) {
-    if (leading->first)
+    // Also a list without an attribute in it.
+    if (leadingRange.start)
       SourceMgr_reportError(p->sm_, leadingRange.start, "an attribute list cannot appear here");
     Decl *d = Parser_parseStaticAssert(p);
     if (d) {

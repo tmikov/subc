@@ -274,7 +274,9 @@ Stmt *Parser_declStmt(Parser *p, SMRange range, const DeclGroup *group, unsigned
 /// \param p The parser.
 /// \param start Where it starts.
 /// \param leading The attributes before it.
-/// \param leadingRange Where they are written.
+/// \param leadingRange Where they are written, also a list without an attribute in it; NULL ends
+/// for
+///   none.
 /// \return the statement, or NULL if it declares nothing.
 Stmt *Parser_parseBlockDeclaration(Parser *p, SMLoc start, AttrList *leading, SMRange leadingRange);
 
