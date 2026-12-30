@@ -19,12 +19,11 @@ from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUAL
                         RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
                         VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
                         function_named, is_cast, is_decay, is_selection, own_parameters,
-                        plain_unnamed, selected, unqualified, without_parens)
+                        plain_unnamed, selected, unqualified_pointer, without_parens)
 
 VA_LIST = "__builtin_va_list"
 # An array that a string can initialize.
 STRING_TYPE_RE = re.compile(r"[\w ]+\[\d+\]")
-QUALIFIERS = ("const", "volatile", "restrict")
 INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
 
 # {(kind, key): what Clang's dump does not show}: keys that only subc's has.
@@ -531,9 +530,7 @@ class Comparison(NodeRules):
         elif key == "decltype" and self.roots.get(a.keys["decl"]) in self.implicit \
                 and self.canonical(x.text) == self.canonical(y.text):
             self.rule("builtin-declaration", frame)
-        elif key == "compute" and x.text.endswith(QUALIFIERS) and \
-                x.text == a.kids[0].keys["type"].text and \
-                self.same(Type(*[unqualified(x.text)] * 2, None), y):
+        elif key == "compute" and self.is_compute_of(a.kids[0].keys["type"], x, y):
             self.rule("compute-qualifiers", frame)
         elif key == "compute" and self.canonical(x.text) == self.canonical(y.text):
             frame.suspects.append((key, x.text, y.text, frame))
@@ -550,6 +547,13 @@ class Comparison(NodeRules):
             return m.group(0) if before.endswith(("struct", "union", "enum")) \
                 else self.typedefs.get(m.group(0), m.group(0))
         return PARAMETER_QUALIFIER_RE.sub("*", WORD_RE.sub(expand, text))
+
+    def is_compute_of(self, pointer, x, y):
+        """Whether Clang's Type x of what a compound assignment computes is that of its left side, a
+        pointer with qualifiers, and subc's, y, the same without them."""
+        value = unqualified_pointer(pointer.desugared)
+        return x.text == pointer.text and "*" in value and value != pointer.desugared and \
+            self.canonical(value) == self.canonical(y.text)
 
     def is_initialized(self, x, init):
         """Whether Clang's Type x is that of the array whose initializer has the key init, a text
@@ -573,10 +577,11 @@ class Comparison(NodeRules):
     @staticmethod
     def is_builtin_type(frame, x, y):
         """Whether Clang's Type x is what it has for the name of a builtin function that is called,
-        and subc's, y, the type of that function."""
-        cast, reference = frame.parent, without_parens(frame.b)
-        while cast is not None and cast.a.kind == cast.b.kind == "ParenExpr":
-            cast = cast.parent
+        maybe in parentheses or selected, and subc's, y, the type of that function."""
+        inside, cast, reference = frame, frame.parent, selected(frame.b)
+        while cast is not None and cast.a.kind == cast.b.kind and \
+                is_selection(cast.b, inside.b):
+            inside, cast = cast, cast.parent
         return x.text == x.desugared == BUILTIN_TYPE and cast is not None and \
             cast.a.keys.get("cast") == cast.b.keys.get("cast") == "BuiltinFnToFnPtr" and \
             reference.kind == "DeclRefExpr" and \

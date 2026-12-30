@@ -24,7 +24,9 @@ compared, how often each rule was used, and how much of what is not in the outpu
 was met. The last line is `TREES: OK` or `TREES: FAILED`. An input of which no declaration was
 compared fails, and so does a target for which nothing was.
 
-With --own only the declarations in files under DIR are judged, the inputs or what they include.
+With --own only the declarations in files under DIR are judged, the inputs or what they include. A
+declaration is in the file that the line markers of the preprocessed text name: after a `#line` with
+another name it is one of that file.
 What is found in those of other files, such as the headers of the machine, is printed apart, `in
 other files`, each difference once for all inputs, and fails nothing; but a function whose body was
 not compared does, wherever it is.
@@ -582,7 +584,9 @@ def parse_arguments(argv):
     recorded.add_argument("--expected", metavar="FILE", help="what is compared, exactly")
     recorded.add_argument("--floor", metavar="FILE", help="what is compared at least under --own")
     recorded.add_argument("--write-expected", metavar="FILE", help="write it")
-    parser.add_argument("--own", metavar="DIR", help="judge only what is in files in it")
+    parser.add_argument("--own", metavar="DIR",
+                        help="judge only what is in files in it, by the names in the line markers "
+                        "(after a #line with another name, in that file)")
     parser.add_argument("-v", "--verbose", action="store_true", help="report every difference")
     parser.add_argument("--keep", metavar="DIR",
                         help="keep the preprocessed text and subc's trees of a file that differs")

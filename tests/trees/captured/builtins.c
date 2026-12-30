@@ -6,5 +6,6 @@ size_t strlen(const char *);
 int printf(const char *restrict format, ...);
 void builtin_result(int x, const char *text) { x += strlen(text) + 1; }
 double builtin_fn_type(double x) { return __builtin_fabs(x) + (__builtin_fabs)(x); }
+double builtin_selected(double x) { return (__extension__ __builtin_fabs)(x) + (_Generic(x, double: __builtin_fabs, default: 0))(x) + (__builtin_choose_expr(1, __builtin_fabs, 0))(x); }
 int classify_type(int x) { return __builtin_classify_type(x); }
 int classify_decayed(void) { int x[2]; return __builtin_classify_type(x) + __builtin_classify_type(classify_decayed); }

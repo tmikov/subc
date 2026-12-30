@@ -26,4 +26,11 @@ Rows implicit_parameter_rows;
 long prototyped(int, Offset);
 long prototyped(a, b) int a; Offset b; { return 0; }
 void knr_prototype(void) { prototyped(1, 2); }
+typedef int *Pointer;
+typedef int *volatile Qualified;
 void compute_qualifiers(int *volatile p) { p += 1; }
+void compute_qualifiers_inside(int (*volatile p)[3], volatile Pointer q, Qualified r) {
+  p += 1;
+  q -= 1;
+  r += 1;
+}

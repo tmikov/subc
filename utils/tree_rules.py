@@ -109,7 +109,8 @@ RULES = [
          ("CompoundAssignOperator",), ALL, "compute"),
     Rule("builtin-fn-type", "a reference to a builtin that is only there to be called has no type "
          "of a function in Clang; `decltype` has it, and is compared", ALL,
-         ("DeclRefExpr", "ParenExpr"), ALL, "type"),
+         ("DeclRefExpr", "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
+         "type"),
     Rule("builtin-nonnull", "Clang 23 writes twice `_Nonnull` at a parameter of a library function "
          "that its builtin says is never null", NEW, ("ParmVarDecl",), ("FunctionDecl",), "type"),
     Rule("va-list-reference", "where `va_list` is no array, `__builtin_va_start`, `_copy` and "
@@ -305,6 +306,15 @@ def unqualified(text):
         return text
     return re.sub(rf"(?<=\*){QUALIFIER}(?: {QUALIFIER})*$", "", text) if "*" in text \
         else re.sub(rf"^(?:{QUALIFIER} )+", "", text)
+
+
+def unqualified_pointer(text):
+    """The text of the type of a pointer without its own qualifiers, which are in the innermost
+    parentheses of one to an array or to a function: `int (*)[3]` of `int (*volatile)[3]`."""
+    own = re.search(r"\(\*[^()]*(?=\))", text)
+    if own is None:
+        return unqualified(text)
+    return text[:own.start()] + unqualified(own.group(0)) + text[own.end():]
 
 
 def without_parens(node):

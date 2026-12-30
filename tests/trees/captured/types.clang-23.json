@@ -1378,6 +1378,76 @@
     },
     {
       "id": "0x7c",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Pointer",
+      "type": {
+        "qualType": "int *"
+      },
+      "inner": [
+        {
+          "id": "0x7d",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "int *"
+          },
+          "inner": [
+            {
+              "id": "0x27",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "int"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x7e",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Qualified",
+      "type": {
+        "qualType": "int *volatile"
+      },
+      "inner": [
+        {
+          "id": "0x7f",
+          "kind": "QualType",
+          "type": {
+            "qualType": "int *volatile"
+          },
+          "qualifiers": "volatile",
+          "inner": [
+            {
+              "id": "0x7d",
+              "kind": "PointerType",
+              "type": {
+                "qualType": "int *"
+              },
+              "inner": [
+                {
+                  "id": "0x27",
+                  "kind": "BuiltinType",
+                  "type": {
+                    "qualType": "int"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x80",
       "kind": "FunctionDecl",
       "loc": {
         "offset": 1
@@ -1389,7 +1459,7 @@
       },
       "inner": [
         {
-          "id": "0x7d",
+          "id": "0x81",
           "kind": "ParmVarDecl",
           "isUsed": true,
           "name": "p",
@@ -1398,11 +1468,11 @@
           }
         },
         {
-          "id": "0x7e",
+          "id": "0x82",
           "kind": "CompoundStmt",
           "inner": [
             {
-              "id": "0x7f",
+              "id": "0x83",
               "kind": "CompoundAssignOperator",
               "type": {
                 "qualType": "int *"
@@ -1417,14 +1487,14 @@
               },
               "inner": [
                 {
-                  "id": "0x80",
+                  "id": "0x84",
                   "kind": "DeclRefExpr",
                   "type": {
                     "qualType": "int *volatile"
                   },
                   "valueCategory": "lvalue",
                   "referencedDecl": {
-                    "id": "0x7d",
+                    "id": "0x81",
                     "kind": "ParmVarDecl",
                     "name": "p",
                     "type": {
@@ -1433,7 +1503,202 @@
                   }
                 },
                 {
-                  "id": "0x81",
+                  "id": "0x85",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x86",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "compute_qualifiers_inside",
+      "mangledName": "compute_qualifiers_inside",
+      "type": {
+        "qualType": "void (int (*volatile)[3], volatile Pointer, Qualified)"
+      },
+      "inner": [
+        {
+          "id": "0x87",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "p",
+          "type": {
+            "qualType": "int (*volatile)[3]"
+          }
+        },
+        {
+          "id": "0x88",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "q",
+          "type": {
+            "desugaredQualType": "int *volatile",
+            "qualType": "volatile Pointer",
+            "typeAliasDeclId": "0x7c"
+          }
+        },
+        {
+          "id": "0x89",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "r",
+          "type": {
+            "desugaredQualType": "int *volatile",
+            "qualType": "Qualified",
+            "typeAliasDeclId": "0x7e"
+          }
+        },
+        {
+          "id": "0x8a",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x8b",
+              "kind": "CompoundAssignOperator",
+              "type": {
+                "qualType": "int (*)[3]"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "+=",
+              "computeLHSType": {
+                "qualType": "int (*volatile)[3]"
+              },
+              "computeResultType": {
+                "qualType": "int (*volatile)[3]"
+              },
+              "inner": [
+                {
+                  "id": "0x8c",
+                  "kind": "DeclRefExpr",
+                  "type": {
+                    "qualType": "int (*volatile)[3]"
+                  },
+                  "valueCategory": "lvalue",
+                  "referencedDecl": {
+                    "id": "0x87",
+                    "kind": "ParmVarDecl",
+                    "name": "p",
+                    "type": {
+                      "qualType": "int (*volatile)[3]"
+                    }
+                  }
+                },
+                {
+                  "id": "0x8d",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                }
+              ]
+            },
+            {
+              "id": "0x8e",
+              "kind": "CompoundAssignOperator",
+              "type": {
+                "desugaredQualType": "int *",
+                "qualType": "Pointer",
+                "typeAliasDeclId": "0x7c"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "-=",
+              "computeLHSType": {
+                "desugaredQualType": "int *volatile",
+                "qualType": "volatile Pointer",
+                "typeAliasDeclId": "0x7c"
+              },
+              "computeResultType": {
+                "desugaredQualType": "int *volatile",
+                "qualType": "volatile Pointer",
+                "typeAliasDeclId": "0x7c"
+              },
+              "inner": [
+                {
+                  "id": "0x8f",
+                  "kind": "DeclRefExpr",
+                  "type": {
+                    "desugaredQualType": "int *volatile",
+                    "qualType": "volatile Pointer",
+                    "typeAliasDeclId": "0x7c"
+                  },
+                  "valueCategory": "lvalue",
+                  "referencedDecl": {
+                    "id": "0x88",
+                    "kind": "ParmVarDecl",
+                    "name": "q",
+                    "type": {
+                      "desugaredQualType": "int *volatile",
+                      "qualType": "volatile Pointer",
+                      "typeAliasDeclId": "0x7c"
+                    }
+                  }
+                },
+                {
+                  "id": "0x90",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                }
+              ]
+            },
+            {
+              "id": "0x91",
+              "kind": "CompoundAssignOperator",
+              "type": {
+                "qualType": "int *"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "+=",
+              "computeLHSType": {
+                "desugaredQualType": "int *volatile",
+                "qualType": "Qualified",
+                "typeAliasDeclId": "0x7e"
+              },
+              "computeResultType": {
+                "desugaredQualType": "int *volatile",
+                "qualType": "Qualified",
+                "typeAliasDeclId": "0x7e"
+              },
+              "inner": [
+                {
+                  "id": "0x92",
+                  "kind": "DeclRefExpr",
+                  "type": {
+                    "desugaredQualType": "int *volatile",
+                    "qualType": "Qualified",
+                    "typeAliasDeclId": "0x7e"
+                  },
+                  "valueCategory": "lvalue",
+                  "referencedDecl": {
+                    "id": "0x89",
+                    "kind": "ParmVarDecl",
+                    "name": "r",
+                    "type": {
+                      "desugaredQualType": "int *volatile",
+                      "qualType": "Qualified",
+                      "typeAliasDeclId": "0x7e"
+                    }
+                  }
+                },
+                {
+                  "id": "0x93",
                   "kind": "IntegerLiteral",
                   "type": {
                     "qualType": "int"
