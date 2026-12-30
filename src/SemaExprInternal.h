@@ -1072,10 +1072,11 @@ bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out);
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
 /// a call, the last first (but not those of an atomic operation, see Sema_isAtomicOperation()),
 /// and the index of a subscript, each operator is evaluated as Clang's EvaluateForOverflow()
-/// evaluates it, and each evaluated signed operation that overflows is the warning `overflow in
-/// expression; result is -2147483648 with type 'int'`, whether the whole is a constant or not
-/// (SemaConstCheck.c). Both operands of an assignment of an integer to an object of an integer
-/// type are evaluated too, as in Clang.
+/// evaluates it (side effects and operands without a value do not end it, see
+/// Evaluation::ignoreSideEffects), and each evaluated signed operation that overflows is the
+/// warning `overflow in expression; result is -2147483648 with type 'int'`, whether the whole is a
+/// constant or not (SemaConstCheck.c). Both operands of an assignment of an integer to an object of
+/// an integer type are evaluated too, as in Clang.
 ///
 /// \param s The state.
 /// \param e The expression.

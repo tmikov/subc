@@ -400,8 +400,11 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     }
   } else if (QualType_kind(decl->type) == TY_ARRAY) {
     result = arrayInitializer(s, decl, init);
-    if (result && result->kind == INIT_EXPR)
+    if (result && result->kind == INIT_EXPR) {
       Sema_checkCompletedExpr(s, init, decl->nameRange.start);
+      if (!Expr_hasFlag(init, EXPR_FLAG_VALUE_UNKNOWN))
+        Sema_checkIntOverflow(s, init);
+    }
   } else {
     // The assignment conversion, its diagnostics at the name.
     AssignSite site = {ASSIGN_INITIALIZING, decl->nameRange.start, NULL, NULL};

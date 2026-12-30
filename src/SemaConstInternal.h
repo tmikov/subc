@@ -91,6 +91,7 @@ typedef struct Evaluation {
   /// Whether the side effects before a value are ignored, as Clang's EM_IgnoreSideEffects has it:
   /// an evaluated comma has the value of its right operand whatever the left one is, and an
   /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
+  /// Both arms of a `a ? b : c` whose condition has no value are evaluated, for their problems.
   /// The evaluation then succeeds if the root has a value, whatever \c state says.
   bool ignoreSideEffects;
   /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was

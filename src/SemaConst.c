@@ -195,8 +195,9 @@ static bool ignoresLeft(const Evaluation *ev, const EvalFrame *f, const NodeResu
 /// \param i The index of its next child.
 /// \param done The results of its children before \p i.
 /// \return whether child \p i is evaluated: those of an evaluated node are, but for the operand
-///   of `&&`, `||` and `?:` that the value of the first does not select, and the arguments of a
-///   builtin that are not (see SemaConst_isBuiltinChildEvaluated()).
+///   of `&&`, `||` and `?:` that the value of the first does not select (one without a value
+///   selects both of `a ? b : c` with Evaluation::ignoreSideEffects, as in Clang), and the
+///   arguments of a builtin that are not (see SemaConst_isBuiltinChildEvaluated()).
 static bool
 isChildEvaluated(const Evaluation *ev, const EvalFrame *f, unsigned i, const NodeResult *done) {
   const Expr *e = f->e;
@@ -213,7 +214,7 @@ isChildEvaluated(const Evaluation *ev, const EvalFrame *f, unsigned i, const Nod
   }
   if (e->kind == EXPR_CONDITIONAL && i > 0) {
     if (!SemaConst_truth(&done[0], &truth))
-      return false;
+      return ev->ignoreSideEffects && !e->u.conditional.omitted;
     return i == 1 ? truth : !truth;
   }
   return true;

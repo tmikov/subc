@@ -419,7 +419,7 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
       Evaluation ev;
       NodeResult r;
       SemaConst_start(&ev, s);
-      ev.walksAssignments = true;
+      ev.walksAssignments = ev.ignoreSideEffects = true;
       SemaConst_evaluate(&ev, cur, &r);
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;
