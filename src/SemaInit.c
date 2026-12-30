@@ -221,8 +221,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// type (of a known bound for an array of unknown bound, which it completes), Clang's extension
 /// `initialization of an array of type 'int[]' from a compound literal of type 'int[2]' is a GNU
 /// extension` at the name, or `cannot initialize array of type 'T' with array of type 'U'` for
-/// another type, `... with non-constant array of type 'U'` for one with an error in it that may
-/// have side effects; anything else `array initializer must be an initializer list` (`... or string
+/// another type, `... with non-constant array of type 'U'` for one that may have side effects;
+/// anything else `array initializer must be an initializer list` (`... or string
 /// literal` for a character element, `... or wide string literal` for one compatible with a wide
 /// character type and without qualifiers).
 ///
@@ -267,9 +267,7 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
       Sema_error(s, loc, "cannot initialize array of type %T with array of type %T", type, from);
       return NULL;
     }
-    // Every other literal here is a constant (see Sema_actOnCompoundLiteral()).
-    if (Expr_hasFlag(literal, EXPR_FLAG_VALUE_UNKNOWN) &&
-        Sema_hasSideEffects(
+    if (Sema_hasSideEffects(
             s,
             (TreeRef){.sort = TREE_INIT, .node = literal->u.compound.init},
             SIDE_EFFECTS_POSSIBLE)) {

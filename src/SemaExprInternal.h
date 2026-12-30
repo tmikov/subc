@@ -1030,9 +1030,9 @@ typedef enum SideEffects {
   /// none.
   SIDE_EFFECTS_CERTAIN,
   /// The possible ones too: an assignment, `++`, `--`, `__builtin_va_arg`, a call to a function
-  /// that is not a builtin or to an atomic builtin (see Sema_isAtomicBuiltin()), a read of a
-  /// volatile object, an expression with an error (EXPR_RECOVERY). A compound literal is not
-  /// looked into.
+  /// that is neither `const` nor `pure`, by an attribute or as a builtin (so to any atomic builtin,
+  /// and `__builtin_strlen`), a read of a volatile object, an expression with an error
+  /// (EXPR_RECOVERY).
   SIDE_EFFECTS_POSSIBLE,
 } SideEffects;
 

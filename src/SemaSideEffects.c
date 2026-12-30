@@ -1,7 +1,7 @@
 /// \file SemaSideEffects.c
 /// The search for side effects in an expression or an initializer (Clang's HasSideEffects()): for
 /// the warnings about operands that are not evaluated and about initializers that are overridden,
-/// and for `__builtin_constant_p`.
+/// for an array that a compound literal initializes, and for `__builtin_constant_p`.
 
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
@@ -38,6 +38,20 @@ typedef enum Verdict {
   VERDICT_NONE,
 } Verdict;
 
+/// \param call A call.
+/// \return whether the function it names, maybe by `*f` or `&f`, has the attribute `const` or
+///   `pure`, or is a builtin with one: the call itself has no side effect.
+static bool callsPureFunction(const Expr *call) {
+  const Expr *callee = Expr_ignoreParenImpCasts(call->u.call.callee);
+  if (callee->kind == EXPR_UNARY &&
+      (callee->u.unary.op == EXPR_OP_DEREF || callee->u.unary.op == EXPR_OP_ADDR))
+    callee = Expr_ignoreParenImpCasts(callee->u.unary.operand);
+  if (callee->kind != EXPR_DECL_REF)
+    return false;
+  const Decl *fn = callee->u.declRef.decl;
+  return fn->kind == DECL_FUNCTION && (fn->isConst || fn->isPure);
+}
+
 /// \param st The search.
 /// \param e An expression.
 /// \return what the search makes of it.
@@ -56,7 +70,7 @@ static Verdict lookAtExpr(const Search *st, const Expr *e) {
     // Clang's AtomicExpr has side effects. The other atomic builtins are calls, which Clang's table
     // marks neither `const` nor `pure`, not even the lock-free ones.
     const Decl *b = Expr_builtinCallee(e);
-    bool effect = possible ? !b || Sema_isAtomicBuiltin(b) : b && Sema_isAtomicOperation(b);
+    bool effect = possible ? !callsPureFunction(e) : b && Sema_isAtomicOperation(b);
     return effect ? VERDICT_EFFECT : VERDICT_LOOK_IN;
   }
   case EXPR_CAST:
@@ -67,8 +81,6 @@ static Verdict lookAtExpr(const Search *st, const Expr *e) {
         : VERDICT_LOOK_IN;
   case EXPR_RECOVERY:
     return possible ? VERDICT_EFFECT : VERDICT_NONE;
-  case EXPR_COMPOUND_LITERAL:
-    return possible ? VERDICT_NONE : VERDICT_LOOK_IN;
   case EXPR_SIZEOF:
   case EXPR_ALIGNOF:
   case EXPR_OFFSETOF:

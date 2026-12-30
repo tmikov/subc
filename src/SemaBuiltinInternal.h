@@ -198,15 +198,10 @@ typedef struct TypecheckedCall {
 /// \return whether it is a builtin whose calls Sema_checkTypecheckedBuiltinCall() checks: one
 ///   whose type Clang checks apart (see Sema_builtinChecksItsType()) that is atomic, `__sync_*`,
 ///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down`,
-///   `__builtin_is_aligned`, a comparison (`__builtin_isless`), an operation with a check for
-///   overflow (`__builtin_add_overflow`), or that has no type (see Sema_builtinHasNoType())
-///   (SemaBuiltinAtomic.c).
+///   `__builtin_is_aligned`, `__builtin_assume_aligned`, a comparison (`__builtin_isless`), an
+///   operation with a check for overflow (`__builtin_add_overflow`), or that has no type (see
+///   Sema_builtinHasNoType()) (SemaBuiltinAtomic.c).
 bool Sema_isTypecheckedBuiltin(const Decl *d);
-
-/// \param builtin A builtin (must not be NULL).
-/// \return whether it is of the families `__c11_atomic_*`, `__atomic_*` and `__sync_*`, the fences,
-///   the builtins of flags and the lock-free ones included (SemaBuiltinAtomic.c).
-bool Sema_isAtomicBuiltin(const Decl *builtin);
 
 /// \param builtin A builtin (must not be NULL).
 /// \return whether its calls are Clang's AtomicExpr, not a CallExpr: the operations of

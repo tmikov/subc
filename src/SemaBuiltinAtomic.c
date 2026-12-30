@@ -238,12 +238,6 @@ static CustomFamily familyOf(const char *name, const AtomicOp **op) {
   return FAMILY_NONE;
 }
 
-bool Sema_isAtomicBuiltin(const Decl *builtin) {
-  const AtomicOp *op;
-  CustomFamily family = familyOf(Decl_name(builtin), &op);
-  return family == FAMILY_C11 || family == FAMILY_ATOMIC || family == FAMILY_SYNC;
-}
-
 bool Sema_isAtomicOperation(const Decl *builtin) {
   const AtomicOp *op;
   CustomFamily family = familyOf(Decl_name(builtin), &op);
