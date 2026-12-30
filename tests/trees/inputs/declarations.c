@@ -89,3 +89,16 @@ enum Fixed : unsigned char { FIXED_ONE = 1, FIXED_LARGE = 255 } fixed = FIXED_LA
 enum Announced : const short;
 enum Announced : short { ANNOUNCED = -1 };
 enum Never : size_t;
+
+// Structures and unions without a name in the parameters of a function.
+int unnamed_in_parameters(struct {
+  struct {
+    int z;
+  } q;
+  struct NamedInParameter {
+    int w;
+  } r;
+} *a, union { int u; float f; } b, enum { IN_PARAMETER } c) {
+  return a->q.z + a->r.w + b.u + (c == IN_PARAMETER);
+}
+void unnamed_in_prototype(struct { int i; } *);

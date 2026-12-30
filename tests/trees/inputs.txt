@@ -39,6 +39,8 @@ inputs/wide-types.c
 inputs/sections-and-aliases.c targets=x86_64-linux-gnu,aarch64-linux-gnu
 # Clang refuses objects of threads for the names of the macOS targets, which have no version.
 inputs/thread-local.c targets=x86_64-linux-gnu,aarch64-linux-gnu
+# Clang 23 ignores `const` and `pure` on what is no function, with a warning.
+inputs/pure-pointers.c clang=18
 # In Clang 18 the constants that fit into `int` have that type, and so have the operators over them;
 # in Clang 23 and in subc all have the type of the enumeration.
 inputs/wide-enumerations.c clang=23

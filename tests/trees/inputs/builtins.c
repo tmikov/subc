@@ -45,5 +45,8 @@ void builtins(char *a, const char *b) {
   __builtin_dynamic_object_size(a, 0);
   __builtin_launder(a);
   __builtin_readcyclecounter();
+  (__extension__ __builtin_abs)(i);
+  (_Generic(0, int: __builtin_popcount))(i);
+  (__builtin_choose_expr(1, __builtin_assume_aligned, 0))(a, 8);
   __builtin_unreachable();
 }

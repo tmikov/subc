@@ -199,6 +199,10 @@ void pointees(int n, const int *a, volatile int *v, int *q, const void *cvd, vol
   n ? 0 : v;
   n ? (void *)0 : a;
   n ? cvd : (void *)0;
+  *cvd;
+  *vvd;
+  *vd;
+  &*cvd;
   a == v;
   a == q;
   q == a;

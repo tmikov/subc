@@ -102,6 +102,10 @@ void selected(void) {
   n ? f : 5;
   p ?: 0;
   p ?: (void *)0;
+  // No pointer: one side alone is of type void.
+  n ? 1 : (void)0;
+  n ? (void)0 : p;
+  n ? (void)0 : (void)0;
 }
 
 // Stored, passed and returned.
