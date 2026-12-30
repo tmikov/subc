@@ -893,7 +893,7 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
     Sema_reportUnresolvedOverload(s, ovl, lparenLoc);
     return none;
   }
-  const Expr *ref = Expr_ignoreParens(e);
+  const Expr *ref = Expr_ignoreParensAndSelections(e);
   if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
     return none;
