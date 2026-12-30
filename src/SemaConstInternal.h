@@ -5,7 +5,8 @@
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
-/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstCheck.c` (the
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstUnknown.c` (whether a
+/// node has a value where the host cannot compute what decides it), `SemaConstCheck.c` (the
 /// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
 /// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
 /// `SemaInitUnion.c`, which looks for the object an initializer copies.
@@ -189,6 +190,21 @@ SMLoc SemaConst_exprLoc(const Expr *e);
 /// \return whether its truth is known: it has a value, which this host computed, and which is
 ///   not the address of a weak declaration (SemaConstAddress.c).
 bool SemaConst_truth(const NodeResult *r, bool *truth);
+
+/// \param e A call.
+/// \return the builtin function it calls, or BUILTIN_NONE.
+BuiltinId SemaConst_calledBuiltin(const Expr *e);
+
+/// \param e A binary operator.
+/// \return whether it is a `/` or `%` of (complex) integers, which has no value for a divisor of 0.
+bool SemaConst_isIntegerDivision(const Expr *e);
+
+/// \param e A node.
+/// \param kids The results of its children (see SemaConst.c), or that of the source of an
+///   EXPR_OPAQUE_VALUE.
+/// \param count Their number.
+/// \return its NodeResult::undecidedCause, if it has a value (SemaConstUnknown.c).
+QualType SemaConst_undecidedCause(const Expr *e, const NodeResult *kids, unsigned count);
 
 /// What an evaluated node does on its way down, before its children (SemaConstAddress.c): a
 /// conversion between a pointer and an integer records Clang's note before it evaluates its
@@ -416,14 +432,6 @@ const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i);
 /// \return whether child \p i is evaluated: not the operand of `__builtin_constant_p`, which is
 ///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects.
 bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done);
-
-/// \param id The builtin of a call that has a value.
-/// \param kids The results of its children (see SemaConst_builtinChildCount()), none of them with a
-///   NodeResult::undecidedCause.
-/// \param count Their number.
-/// \return the NodeResult::undecidedCause of the call: of a builtin that has no result for some
-///   value of an argument this host cannot compute.
-QualType SemaConst_undecidedCall(BuiltinId id, const NodeResult *kids, unsigned count);
 
 /// Fold a call of one of the builtins SemaConstBuiltin.c lists from the values of its children,
 /// as Clang does: an integer constant expression when its value is an integer.

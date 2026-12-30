@@ -743,42 +743,6 @@ static void foldLockFree(
     fail(ev, e, evaluated, r);
 }
 
-QualType SemaConst_undecidedCall(BuiltinId id, const NodeResult *kids, unsigned count) {
-  const QualType none = {NULL, 0};
-  const NodeResult *decider;
-  switch (id) {
-  case BUILTIN_CLZ:
-  case BUILTIN_CTZ:
-    // Of 0.
-    decider = &kids[0];
-    break;
-  case BUILTIN_ALIGN_UP:
-  case BUILTIN_ALIGN_DOWN:
-  case BUILTIN_IS_ALIGNED:
-    // For an alignment that is not a power of 2.
-    decider = &kids[1];
-    break;
-  case BUILTIN_STRNCMP:
-  case BUILTIN_MEMCMP:
-    // Past the end of an object.
-    decider = &kids[2];
-    break;
-  case BUILTIN_FPCLASSIFY: {
-    // Where the argument selected has no value.
-    bool all = true;
-    for (unsigned i = 1; i < count; ++i)
-      all = all && kids[i].hasValue;
-    if (all)
-      return none;
-    decider = &kids[0];
-    break;
-  }
-  default:
-    return none;
-  }
-  return count && !ConstValue_isKnown(&decider->value) ? decider->value.unknownCause : none;
-}
-
 bool SemaConst_foldBuiltin(
     Evaluation *ev,
     const Expr *e,

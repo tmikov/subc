@@ -52,9 +52,7 @@ static bool isIncDec(const Expr *e) {
   }
 }
 
-/// \param e A call.
-/// \return the builtin function it calls, or BUILTIN_NONE.
-static BuiltinId calledBuiltin(const Expr *e) {
+BuiltinId SemaConst_calledBuiltin(const Expr *e) {
   const Decl *d = Expr_builtinCallee(e);
   return d ? Sema_builtinId(d) : BUILTIN_NONE;
 }
@@ -95,7 +93,7 @@ static unsigned childCount(const Evaluation *ev, const Expr *e) {
     return n;
   }
   case EXPR_CALL:
-    return SemaConst_builtinChildCount(e, calledBuiltin(e));
+    return SemaConst_builtinChildCount(e, SemaConst_calledBuiltin(e));
   case EXPR_ASSIGN:
     return ev->walksAssignments && QualType_isIntegerType(e->u.assign.lhs->type) &&
             QualType_isIntegerType(e->u.assign.rhs->type)
@@ -155,7 +153,7 @@ static const Expr *childAt(const Expr *e, unsigned i) {
   case EXPR_OFFSETOF:
     return offsetOfIndex(e, i);
   case EXPR_CALL:
-    return SemaConst_builtinChild(e, calledBuiltin(e), i);
+    return SemaConst_builtinChild(e, SemaConst_calledBuiltin(e), i);
   default:
     assert(e->kind == EXPR_CONDITIONAL && "a node with children");
     return i == 0 ? e->u.conditional.cond : i == 1 ? e->u.conditional.lhs : e->u.conditional.rhs;
@@ -201,7 +199,7 @@ isChildEvaluated(const Evaluation *ev, const EvalFrame *f, unsigned i, const Nod
   if (!f->evaluated)
     return false;
   if (e->kind == EXPR_CALL)
-    return SemaConst_isBuiltinChildEvaluated(calledBuiltin(e), i, done);
+    return SemaConst_isBuiltinChildEvaluated(SemaConst_calledBuiltin(e), i, done);
   if (e->kind == EXPR_BINARY && i == 1 &&
       (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR)) {
     if (ignoresLeft(ev, f, &done[0]))
@@ -397,9 +395,7 @@ static void logicalValue(
   ConstValue_initInt(&r->value, tt, e->type, Int128_fromS64(truth));
 }
 
-/// \param e A binary operator.
-/// \return whether it is a `/` or `%` of (complex) integers, which has no value for a divisor of 0.
-static bool isIntegerDivision(const Expr *e) {
+bool SemaConst_isIntegerDivision(const Expr *e) {
   if (e->u.binary.op != EXPR_OP_DIV && e->u.binary.op != EXPR_OP_REM)
     return false;
   QualType t = e->type;
@@ -437,7 +433,8 @@ binaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   ConstValue one;
   ConstDetail d;
   bool truth;
-  if (!ConstValue_isKnown(left) && isIntegerDivision(e) && SemaConst_truth(b, &truth) && !truth) {
+  if (!ConstValue_isKnown(left) && SemaConst_isIntegerDivision(e) && SemaConst_truth(b, &truth) &&
+      !truth) {
     // A division by zero, whatever the dividend is that this host cannot compute.
     TypeTable *tt = ev->s->types;
     ConstValue_initInt(&one, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(1));
@@ -670,7 +667,7 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
 /// \param r Receives its result.
 static void
 callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
-  BuiltinId id = calledBuiltin(e);
+  BuiltinId id = SemaConst_calledBuiltin(e);
   unsigned count = childCount(ev, e);
   if (SemaConst_addressBuiltin(ev, e, evaluated, id, kids, r) ||
       SemaConst_foldBuiltin(ev, e, evaluated, id, kids, r))
@@ -845,7 +842,7 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     break;
   case EXPR_CALL:
     callNode(ev, e, evaluated, kids, r);
-    if (ev->ignoreSideEffects && evaluated && calledBuiltin(e) == BUILTIN_CONSTANT_P)
+    if (ev->ignoreSideEffects && evaluated && SemaConst_calledBuiltin(e) == BUILTIN_CONSTANT_P)
       warnedConstantP(ev, e, r);
     break;
   case EXPR_OFFSETOF:
@@ -904,56 +901,6 @@ static void constantPChoice(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
     ev->state.problem = CONST_PROBLEM_NONE;
     ev->noteLoc = NULL;
   }
-}
-
-/// \param r A result.
-/// \return the floating type whose format this host lacks, if \p r has a value that is unknown for
-///   that; otherwise its type is NULL.
-static QualType unknownCause(const NodeResult *r) {
-  return r->hasValue && !ConstValue_isKnown(&r->value) ? r->value.unknownCause
-                                                       : (QualType){NULL, 0};
-}
-
-/// \param r The result of an operand that is not evaluated if another one has some value.
-/// \param decider The cause of that value's being unknown, not NULL.
-/// \return NodeResult::undecidedCause of the two.
-static QualType undecidedOperand(const NodeResult *r, QualType decider) {
-  return r->hasValue ? r->undecidedCause : decider;
-}
-
-/// \param e A node.
-/// \param kids The results of its children (see childAt()), or that of the source of an
-///   EXPR_OPAQUE_VALUE.
-/// \param count Their number.
-/// \return its NodeResult::undecidedCause, if it has a value.
-static QualType undecidedCause(const Expr *e, const NodeResult *kids, unsigned count) {
-  const QualType none = {NULL, 0};
-  // The operand of `&&`, `||` and `?:` that is not selected does not matter.
-  bool isLogical =
-      e->kind == EXPR_BINARY && (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR);
-  if (isLogical || e->kind == EXPR_CONDITIONAL) {
-    if (kids[0].undecidedCause.type)
-      return kids[0].undecidedCause;
-    QualType cause = unknownCause(&kids[0]);
-    if (cause.type) {
-      QualType second = undecidedOperand(&kids[1], cause);
-      return second.type || isLogical ? second : undecidedOperand(&kids[2], cause);
-    }
-    bool truth = false;
-    SemaConst_truth(&kids[0], &truth);
-    if (isLogical)
-      return truth == (e->u.binary.op == EXPR_OP_LAND) ? kids[1].undecidedCause : none;
-    return kids[truth ? 1 : 2].undecidedCause;
-  }
-  for (unsigned i = 0; i < count; ++i) {
-    if (kids[i].hasValue && kids[i].undecidedCause.type)
-      return kids[i].undecidedCause;
-  }
-  if (e->kind == EXPR_BINARY && isIntegerDivision(e))
-    return unknownCause(&kids[1]);
-  if (e->kind == EXPR_CALL)
-    return SemaConst_undecidedCall(calledBuiltin(e), kids, count);
-  return none;
 }
 
 /// Evaluate \p root, which is evaluated, without recursion: of an lvalue, its address.
@@ -1021,8 +968,9 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       nodeResult(ev, f->e, f->evaluated, kids, &r);
       if (f->e->kind == EXPR_CONDITIONAL && Sema_isConstantPChoice(f->e))
         constantPChoice(ev, f, &r);
-      if (r.hasValue)
-        undecided = undecidedCause(f->e, kids, shared ? 1 : count);
+      // Only a child makes a node undecided.
+      if (r.hasValue && (shared || count))
+        undecided = SemaConst_undecidedCause(f->e, kids, shared ? 1 : count);
       // Clang's CheckEvalInICE(), which stops at undefined behaviour, unlike the evaluation of the
       // whole expression.
       if ((f->e->kind == EXPR_CALL || f->e->kind == EXPR_OFFSETOF) && ev->state.undefined)

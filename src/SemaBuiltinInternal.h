@@ -120,11 +120,12 @@ typedef enum BuiltinId {
 /// \return the builtin function it declares whose calls sema folds or checks, or BUILTIN_NONE.
 BuiltinId Sema_builtinId(const Decl *d);
 
+/// As in Clang, such a choice is an integer constant expression if it folds, whatever its operands
+/// are (SemaBuiltin.c).
+///
 /// \param e A conditional operator (EXPR_CONDITIONAL).
-/// \return whether its condition is a call of `__builtin_constant_p`, through parentheses, casts
-/// and
-///   selections, and its second operand is written: as in Clang, it is an integer constant
-///   expression if it folds, whatever its operands are (SemaBuiltin.c).
+/// \return whether its second operand is written and its condition is a call of
+///   `__builtin_constant_p`, through parentheses, casts and selections.
 bool Sema_isConstantPChoice(const Expr *e);
 
 /// \param name The name of a builtin of the table.
