@@ -4,7 +4,6 @@
 /// `attr-*` and `functions-used-undefined`.
 
 #include "BodyReader.h"
-#include "CompilerSupport.h"
 #include "ParserFixture.h"
 #include "SemaAttr.h"
 #include "StringBuffer.h"
@@ -485,7 +484,7 @@ static void checkMany(const char *what, const char *before, const char *line, co
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
   TestSourceMgr_clearDiagnostics(&f.pp.tsm);
   printf("  20,000 %s: %.2f s\n", what, seconds);
-  TEST_ASSERT(seconds < (COMPILER_ADDRESS_SANITIZER ? 20.0 : 5.0), "not much more than linear");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(5), "not much more than linear");
   ParserFixture_done(&f);
   StringBuffer_done(&src);
 }

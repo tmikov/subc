@@ -8,6 +8,8 @@
 /// Tests should return 0 for success and non-zero for failure.
 /// The TEST_* macros handle printing messages and returning appropriate codes.
 
+#include "CompilerSupport.h"
+
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +37,13 @@ static inline void testDisableCoreDumps(void) {
 /// A UTF-8 byte-order mark (the bytes EF BB BF), as a string literal to concatenate with source
 /// text.
 #define BOM "\xEF\xBB\xBF"
+
+/// The most seconds of processor time a test may take whose time must grow as its input: the search
+/// it guards against takes far longer. An address sanitizer makes everything slower, more so on a
+/// loaded machine, so that a build with one has 20 seconds.
+///
+/// \param seconds The limit in any other build, optimized or not.
+#define TEST_MAX_SECONDS(seconds) (COMPILER_ADDRESS_SANITIZER ? 20.0 : (double)(seconds))
 
 /// Test assertion macro.
 ///
