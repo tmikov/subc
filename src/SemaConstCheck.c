@@ -404,6 +404,8 @@ static size_t overflowChildren(const Expr *e, size_t *first) {
   }
 }
 
+static void checkInitOverflow(Sema *s, const Init *init, bool directOnly);
+
 void Sema_checkIntOverflow(Sema *s, const Expr *e) {
   // Iterative over the arguments of calls and the indexes of subscripts.
   GrowableBuffer work;
@@ -431,7 +433,7 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
     for (size_t i = first; i < end; ++i) {
       TreeRef child = Tree_childAt(ref, i);
       if (child.sort == TREE_INIT)
-        Sema_checkIntOverflowInit(s, child.node);
+        checkInitOverflow(s, child.node, cur->u.compound.object->isStatic);
       else
         GrowableBuffer_append(&work, &child.node, sizeof(const Expr *));
     }
@@ -440,6 +442,17 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
 }
 
 void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
+  checkInitOverflow(s, init, false);
+}
+
+/// Sema_checkIntOverflowInit(), of the initializer of a compound literal too.
+///
+/// \param s The state.
+/// \param init The initializer.
+/// \param directOnly Whether the lists in it are left out: Clang makes a ConstantExpr of each
+///   element of the list of a literal outside of a function, through which it finds an operator,
+///   but no list.
+static void checkInitOverflow(Sema *s, const Init *init, bool directOnly) {
   // Clang's CheckForIntOverflow() on an initializer list: its elements, the last first; a run of
   // a sparse list as its elements. A node held by several places (Init_isShared()) is checked
   // once, what that reports recorded and reported again for the other places (the record, or
@@ -503,7 +516,7 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
       for (size_t i = isUpdate ? 1 : 0; i < count; ++i) {
         TreeRef child = Tree_childAt(ref, i);
         const Init *part = child.node;
-        if (!part)
+        if (!part || (directOnly && part->kind != INIT_EXPR))
           continue;
         bool shared = Init_isShared(part);
         Item kid = {part, shared, shared, child.last - child.first};
