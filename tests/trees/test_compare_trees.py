@@ -12,12 +12,14 @@ Usage: test_compare_trees.py [PATTERN]   (runs the cases whose names contain PAT
 
 import json
 import os
+import py_compile
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from typing import Dict, List, Optional
 
@@ -28,12 +30,18 @@ sys.path.insert(0, HERE)
 
 # pylint: disable=wrong-import-position
 import tree_mutations as mutations
+from tree_nearest import NEAREST, change_in
 from tree_mutations import CAPTURED, SCRIPT, compare, compare_trees, read_captured, to_lines
 
 FAKE = os.path.join(HERE, "fake_tree_tools.py")
-CAPTURES = ("everything", "rules", "bounds", "builtins", "files", "names")
-# The differences there are in a capture, but for the places: those that no rule explains.
-CALLEE = "type: <builtin fn type> | "
+UTILS = os.path.dirname(SCRIPT)
+CAPTURES = ("declarations", "initializers", "statements", "expressions", "members", "bounds",
+            "files", "names", "types", "strings", "builtins", "atomics", "operands", "lists",
+            "attributes", "va_list")
+ERROR = "stderr=names.c:1:1:_error:_no status=1"
+
+# Two on a core would only take more time of the processor.
+WORKERS = max(1, (os.cpu_count() or 1) // 2)
 
 FAILED: List[str] = []
 
@@ -62,6 +70,7 @@ class Case:
         self.captured = os.path.join(tmp, "captured")
         shutil.copytree(CAPTURED, self.captured)
         self.log = os.path.join(tmp, "log.txt")
+        self.script = os.path.join(os.path.dirname(tools), "utils", os.path.basename(SCRIPT))
 
     def path(self, name: str) -> str:
         return os.path.join(self.tmp, name)
@@ -88,7 +97,7 @@ class Case:
         e.update({"PATH": self.bin, "FAKE_LOG": self.log, "FAKE_DIR": self.captured})
         e.update(env or {})
         files = [os.path.join(self.captured, f"{a}.c") if a in CAPTURES else a for a in args]
-        cmd = [sys.executable, "-B", SCRIPT, "--subc", os.path.join(self.bin, "subc"),
+        cmd = [sys.executable, "-B", self.script, "--subc", os.path.join(self.bin, "subc"),
                "--cc", cc, "-j", "2"] + files
         return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                               env=e, check=False)
@@ -116,11 +125,14 @@ def expect(what: str, p, status: int, *texts: str) -> None:
 
 
 def test_equal(c: Case) -> None:
-    p = c.run("everything")
+    p = c.run("statements")
     expect("equal", p, 0, "x86_64-linux-gnu clang-18: compared 1 inputs, 1 functions, "
-           "14 declarations, 274 nodes", "  rule constant-expr 3\n",
-           "  not in Clang's output: the value of a `case` 2\n",
+           "2 declarations, 89 nodes", "  rule constant-expr 2\n",
+           "  not in Clang's output: the value of a `case` 2\n")
+    expect("equal, declarations", c.run("declarations"), 0,
            "  not in subc's dump: the message of a _Static_assert 1\n")
+    os.remove(c.log)
+    c.run("statements")
     runs = c.runs()
     check(len(runs) == 3, "one run of subc -E, one for the trees, one of Clang", "\n".join(runs))
     check("-undef" in runs[1] and "-Xsubc-dump-trees" in runs[1], "how subc is run", runs[1])
@@ -131,9 +143,10 @@ def test_equal(c: Case) -> None:
 
 def test_equal_all(c: Case) -> None:
     for version in ("18", "23"):
-        p = c.run("everything", "rules", "bounds", "files", "names",
-                  env={"FAKE_VERSION": version})
-        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 5 inputs")
+        p = c.run(*CAPTURES[:-1], env={"FAKE_VERSION": version})
+        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 15 inputs")
+        p = c.run("va_list", "--target", "aarch64-linux-gnu", env={"FAKE_VERSION": version})
+        expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 13\n")
 
 
 def test_targets(c: Case) -> None:
@@ -191,14 +204,13 @@ def test_missing_functions(c: Case) -> None:
 
 def test_ends_of_the_tools(c: Case) -> None:
     """How each of the tools may end, and what they may write besides."""
-    refused = {"FAKE_CLANG": "stderr=x.c:1:1:_error:_no status=1"}
     for what, env, text in (
-            ("subc -E fails", {"FAKE_SUBC": "E:stderr=x.c:1:1:_error:_no status=1"},
-             "names.c: subc refuses it: x.c:1:1: error: no"),
-            ("subc fails", {"FAKE_SUBC": "stderr=x.c:1:1:_error:_no status=1"},
-             "names.c: subc refuses it: x.c:1:1: error: no"),
+            ("subc -E fails", {"FAKE_SUBC": f"E:lines=1 {ERROR}"},
+             "names.c: the preprocessor of subc refuses it: names.c:1:1: error: no"),
+            ("subc fails", {"FAKE_SUBC": ERROR},
+             "names.c: subc refuses it: names.c:1:1: error: no"),
             ("subc fails without a word", {"FAKE_SUBC": "status=1"},
-             "names.c: subc refuses it: status 1, without an error"),
+             "names.c: subc ended with status 1: no error"),
             ("subc writes to stderr", {"FAKE_SUBC": "stderr=oops"},
              "names.c: subc wrote to stderr what is no error: oops"),
             ("a sanitizer's report", {"FAKE_SUBC": "stderr=ERROR:_AddressSanitizer status=86"},
@@ -210,19 +222,22 @@ def test_ends_of_the_tools(c: Case) -> None:
             ("subc is cut off", {"FAKE_SUBC": "lines=9"},
              "names.c: subc's dump is cut off: no line `end`"),
             ("subc writes nothing", {"FAKE_SUBC": "lines=0"}, "names.c: subc wrote no trees"),
-            ("Clang fails", refused, "names.c: clang refuses it: x.c:1:1: error: no"),
-            ("Clang fails after its output",
-             {"FAKE_CLANG": "stderr=x.c:1:1:_error:_no status=1 lines=99999"},
-             "names.c: clang refuses it: x.c:1:1: error: no"),
-            ("Clang fails in its output",
-             {"FAKE_CLANG": "stderr=x.c:1:1:_error:_no status=1 lines=200"},
-             "names.c: clang refuses it: x.c:1:1: error: no"),
+            ("Clang fails", {"FAKE_CLANG": ERROR},
+             "names.c: clang refuses it: names.c:1:1: error: no"),
+            ("Clang fails after its output", {"FAKE_CLANG": f"{ERROR} lines=99999"},
+             "names.c: clang refuses it: names.c:1:1: error: no"),
+            ("Clang fails in its output", {"FAKE_CLANG": f"{ERROR} lines=200"},
+             "names.c: clang refuses it: names.c:1:1: error: no"),
+            ("Clang fails without a word", {"FAKE_CLANG": "status=1"},
+             "names.c: Clang ended with status 1: no error"),
             ("Clang crashes", {"FAKE_CLANG": "signal=SIGABRT"}, "was killed by signal 6"),
             ("Clang is slow", {"FAKE_CLANG": "sleep=30"}, "ran out of time (8.0 s)"),
             ("Clang is cut off", {"FAKE_CLANG": "lines=200"},
              "names.c: Clang's output: the output is cut off in the declaration"),
             ("Clang writes nothing", {"FAKE_CLANG": "lines=0"},
-             "names.c: Clang's output: no output")):
+             "names.c: Clang's output: no output"),
+            ("subc is slow, Clang too", {"FAKE_CLANG": "sleep=30 lines=200"},
+             "ran out of time (8.0 s)")):
         # A busy machine may need seconds for a run that has nothing to wait for.
         limit = ("--timeout", "8") if "sleep=" in str(env) else ()
         expect(what, c.run("names", *limit, env=env), 1, text)
@@ -300,7 +315,7 @@ def test_setup(c: Case) -> None:
 def test_list(c: Case) -> None:
     listed = c.write("inputs.list", "captured/names.c  # a comment\n"
                      "captured/f*.c targets=x86_64-linux-gnu,aarch64-linux-gnu clang=18,23\n"
-                     "captured/rules.c clang=23\ncaptured/bounds.c targets=arm64-apple-macos\n")
+                     "'captured/types.c' clang=23\ncaptured/bounds.c targets=arm64-apple-macos\n")
     expect("a list", c.run("--list", listed), 0, "compared 2 inputs")
     expect("a list, another version", c.run("--list", listed, env={"FAKE_VERSION": "23"}), 0,
            "compared 3 inputs")
@@ -309,46 +324,136 @@ def test_list(c: Case) -> None:
 
 
 def test_refusals(c: Case) -> None:
-    both = c.write("both.list", "captured/names.c refuses=subc,clang\n")
-    clang = c.write("clang.list", "captured/names.c refuses=clang\n")
-    subc = c.write("subc.list", "captured/names.c refuses=subc\n")
-    no = "stderr=x.c:1:1:_error:_no status=1"
-    for what, listed, env, status, text in (
-            ("both refuse", both, {"FAKE_SUBC": no, "FAKE_CLANG": no}, 0, "1 of the inputs refuse"),
-            ("only subc refuses", both, {"FAKE_SUBC": no}, 1, "clang does not refuse it"),
-            ("only Clang refuses", both, {"FAKE_CLANG": no}, 1, "subc does not refuse it"),
-            ("Clang refuses as said", clang, {"FAKE_CLANG": no}, 0, "1 of the inputs refused"),
+    """What a line of the list says of an input that must be refused."""
+    text = 'refuses={}:"an `x` # that"'
+    subc, clang = text.format("subc"), text.format("clang")
+    said = "names.c:3:1:_error:_there_is_an_`x`_#_that_is_wrong"
+    refusal, other = f"stderr={said} status=1", ERROR
+    refused = "1 of the inputs refused, as the list says"
+    for what, words, env, status, message in (
+            ("both refuse", f"{subc} {clang}", {"FAKE_SUBC": refusal, "FAKE_CLANG": refusal}, 0,
+             refused),
+            ("only subc refuses", f"{subc} {clang}", {"FAKE_SUBC": refusal}, 1,
+             "clang does not refuse it, as its line says"),
+            ("only Clang refuses", f"{subc} {clang}", {"FAKE_CLANG": refusal}, 1,
+             "subc does not refuse it, as its line says"),
+            ("Clang refuses as said", clang, {"FAKE_CLANG": refusal}, 0, refused),
+            ("a fatal error", clang, {"FAKE_CLANG": refusal.replace("error", "fatal_error")}, 0,
+             refused),
             ("Clang does not refuse", clang, {}, 1, "clang does not refuse it, as its line says"),
-            ("subc refuses as said", subc, {"FAKE_SUBC": no}, 0, "1 of the inputs refused"),
+            ("Clang has another error", clang, {"FAKE_CLANG": other}, 1,
+             "clang refuses it: names.c:1:1: error: no, without the 'an `x` # that' of its line"),
+            ("Clang has another error first", clang,
+             {"FAKE_CLANG": f"stderr=names.c:1:1:_error:_no {refusal}"}, 1,
+             "names.c:1:1: error: no, w"),
+            ("the text is only in the place", 'refuses=clang:names.c', {"FAKE_CLANG": refusal}, 1,
+             "without the 'names.c' of its line"),
+            ("Clang ends with another status", clang,
+             {"FAKE_CLANG": refusal.replace("status=1", "status=2")}, 1,
+             "Clang ended with status 2: names.c:3:1: error: there"),
+            ("Clang has an error without a place", clang,
+             {"FAKE_CLANG": "stderr=error:_an_`x`_#_that status=1"}, 1,
+             "Clang's first error is not at a place of the input: error: an `x`"),
+            ("the driver has an error", clang,
+             {"FAKE_CLANG": "stderr=clang:_error:_an_`x`_#_that status=1"}, 1,
+             "Clang's first error is not at a place of the input: clang: error: an `x`"),
+            ("an error in another file", clang,
+             {"FAKE_CLANG": refusal.replace("names.c", "other.c")}, 1,
+             "Clang's first error is not at a place of the input: other.c:3:1"),
+            ("Clang crashes after an error", clang,
+             {"FAKE_CLANG": f"{refusal} stderr=PLEASE_submit_a_bug_report"}, 1,
+             "Clang crashed, status 1: names.c:3:1"),
+            ("Clang is killed", clang, {"FAKE_CLANG": f"stderr={said} signal=SIGABRT"}, 1,
+             "signal 6"),
+            ("Clang is slow", clang, {"FAKE_CLANG": f"stderr={said} sleep=30"}, 1, "ran out of ti"),
+            ("subc refuses as said", subc, {"FAKE_SUBC": refusal}, 0, refused),
             ("subc does not refuse", subc, {}, 1, "subc does not refuse it, as its line says"),
-            ("Clang refuses too", subc, {"FAKE_SUBC": no, "FAKE_CLANG": no}, 1,
-             "clang refuses it: x.c:1:1: error: no"),
-            ("subc crashes", subc, {"FAKE_SUBC": "signal=SIGSEGV"}, 1, "signal 11")):
-        expect(what, c.run("--list", listed, env=env), status, text)
+            ("subc has another error", subc, {"FAKE_SUBC": other}, 1,
+             "without the 'an `x` # that'"),
+            ("subc has an error without a place", subc,
+             {"FAKE_SUBC": "stderr=error:_an_`x`_#_that status=1"}, 1,
+             "subc's first error is not at a place of the input: error: an `x`"),
+            ("Clang refuses too", subc, {"FAKE_SUBC": refusal, "FAKE_CLANG": other}, 1,
+             "clang refuses it: names.c:1:1: error: no"),
+            ("the preprocessor refuses", subc, {"FAKE_SUBC": f"E:lines=1 {refusal}"}, 1,
+             "the preprocessor of subc refuses it"),
+            ("subc crashes", subc, {"FAKE_SUBC": f"stderr={said} signal=SIGSEGV"}, 1, "signal 11"),
+            ("a sanitizer's report", subc, {"FAKE_SUBC": f"stderr={said} status=86"}, 1,
+             "that of a sanitizer's report"),
+            ("subc is slow", subc, {"FAKE_SUBC": f"stderr={said} sleep=30"}, 1, "ran out of time")):
+        # Another input, so that something is compared.
+        listed = c.write("refused.list", f"captured/names.c {words} # a comment\ncaptured/files.c "
+                         "targets=x86_64-linux-gnu\n")
+        env = {**env, "FAKE_ONLY": "names"}
+        limit = ("--timeout", "8") if "sleep=" in str(env) else ()
+        expect(what, c.run("--list", listed, *limit, env=env), status, message)
+    for words in ("refuses=clang", "refuses=clang:", 'refuses=clang:" "', "refuses=gcc:no",
+                  "refuses=clang:one refuses=clang:two", 'refuses=clang:"no'):
+        listed = c.write("bad.list", f"captured/names.c {words}\n")
+        expect(f"a line with {words}", c.run("--list", listed), 2, "bad.list:1: ")
+
+
+def test_nothing(c: Case) -> None:
+    """A run, or a part of it, that compares nothing."""
+    empty = {"id": "0x1", "kind": "TranslationUnitDecl", "inner": [
+        {"id": "0x2", "kind": "TypedefDecl", "isImplicit": True, "name": "__int128_t",
+         "type": {"qualType": "__int128"}}]}
+    c.write("captured/empty.c", "// nothing\n")
+    c.write("captured/empty.trees", "trees\nend\tfunctions=0\tdeclarations=0\tnodes=0\n")
+    c.write("captured/empty.clang-18.json", json.dumps(empty, indent=2) + "\n")
+    file = c.path("captured/empty.c")
+    alone, among = "empty.c: no declaration of it was compared", "clang-18: nothing was compared"
+    expect("an empty file", c.run(file), 1, alone, among)
+    p = c.run(file, "names")
+    expect("an empty file among others", p, 1, alone)
+    check(among not in p.stdout, "something was compared", shown(p))
+    p = c.run(file, "--target", "aarch64-linux-gnu", "--target", "arm64-apple-macos")
+    expect("two targets", p, 1, f"aarch64-linux-gnu {among}", f"arm64-apple-macos {among}")
+    listed = c.write("refused.list", "captured/names.c refuses=clang:no\n")
+    expect("refused inputs only", c.run("--list", listed, env={"FAKE_CLANG": ERROR}), 1,
+           "1 of the inputs refused", among)
+    # On one of two targets something is compared.
+    listed = c.write("two.list", "captured/names.c refuses=clang:no targets=arm64-apple-macos\n"
+                     "captured/files.c targets=aarch64-linux-gnu\n")
+    p = c.run("--list", listed, "--target", "aarch64-linux-gnu", "--target", "arm64-apple-macos",
+              env={"FAKE_CLANG": ERROR, "FAKE_ONLY": "names"})
+    expect("refused inputs only, for a target", p, 1, f"arm64-apple-macos {among}")
+    check(f"aarch64-linux-gnu {among}" not in p.stdout, "not for the other", shown(p))
+    listed = c.write("empty.list", "captured/empty.c\n")
+    written = c.path("written.txt")
+    expect("written", c.run("--list", listed, "--write-expected", written), 1, "is not written")
+    p = c.run("names", "--own", c.bin, "--write-expected", written)
+    expect("written, nothing in the project", p, 1, "clang-18: nothing in the project was compared",
+           "is not written")
+    check(not os.path.exists(written), "no line of zeros is written")
 
 
 NAMES_LINE = "x86_64-linux-gnu clang-18 inputs=1 functions=1 declarations=4 nodes=26\n"
 
 
 def test_expected(c: Case) -> None:
-    listed = c.write("inputs.list", "captured/rules.c\n")
+    listed = c.write("inputs.list", "captured/operands.c\n")
     expected = c.path("expected.txt")
-    others = "# what is compared\naarch64-linux-gnu clang-18 inputs=1 functions=2 " \
-        "declarations=3 nodes=4\naarch64-linux-gnu clang-18 rule opaque-value 1\n"
+    others = "# what is compared\naarch64-linux-gnu clang-18 inputs=1 functions=0 " \
+        "declarations=3 nodes=4\naarch64-linux-gnu clang-18 rule opaque-value 1\n" \
+        "aarch64-linux-gnu clang-18 not-in-clang 2 a `#` and what follows\n"
     c.write("expected.txt", others)
     args = ("--list", listed, "--expected", expected)
     expect("nothing recorded", c.run(*args), 1, "nothing is recorded for it")
     expect("written", c.run("--list", listed, "--write-expected", expected), 0)
     text = c.read("expected.txt")
     check(text.startswith(others), "the lines of others stay", text)
-    check("x86_64-linux-gnu clang-18 rule wide-enumeration 4\n" in text, "a line for a rule", text)
+    hidden, unseen = "not-in-subc 2 the expression of an enumerator\n", \
+        "not-in-clang 1 the types of `__builtin_types_compatible_p`\n"
+    for line in ("rule wide-enumeration 4\n", hidden, unseen):
+        check(f"x86_64-linux-gnu clang-18 {line}" in text, f"a line {line!r}", text)
     expect("as recorded", c.run(*args), 0)
     c.run("--list", listed, "--write-expected", expected)
     check(c.read("expected.txt") == text, "written again", c.read("expected.txt"))
     for name in ("inputs", "functions", "declarations", "nodes"):
         m = re.search(rf"{name}=(\d+)", text[len(others):])
         number = int(m.group(1))
-        for other in (number - 1, number + 1):
+        for other in (number + 1, number - 1)[:2 if number > 1 else 1]:
             c.write("expected.txt", others + text[len(others):].replace(
                 f"{name}={number}", f"{name}={other}"))
             expect(f"{name} {other}", c.run(*args), 1,
@@ -357,16 +462,30 @@ def test_expected(c: Case) -> None:
             ("rule wide-enumeration 4", "rule wide-enumeration 3", "4, not the recorded 3"),
             ("rule wide-enumeration 4", "rule wide-enumeration 5", "4, not the recorded 5"),
             ("x86_64-linux-gnu clang-18 rule wide-enumeration 4\n", "", "4, not the recorded 0"),
-            ("rule wide-enumeration 4", "rule narrow-enumeration 4", "0, not the recorded 4")):
+            ("rule wide-enumeration 4", "rule narrow-enumeration 4", "0, not the recorded 4"),
+            (hidden, hidden.replace("2", "3"),
+             "not-in-subc the expression of an enumerator: 2, not the recorded 3"),
+            (hidden, hidden.replace("2", "1"), "2, not the recorded 1"),
+            (f"x86_64-linux-gnu clang-18 {hidden}", "", "2, not the recorded 0"),
+            (hidden, hidden.replace("not-in-subc", "not-in-clang"), "2, not the recorded 0"),
+            (unseen, unseen.replace("1", "2"), "1, not the recorded 2"),
+            (f"x86_64-linux-gnu clang-18 {unseen}", "", "1, not the recorded 0")):
         c.write("expected.txt", text.replace(line, new))
         expect(f"expected {new!r}", c.run(*args), 1, message)
     for bad in ("x86_64-linux-gnu clang-18 inputs=1\n", "nowhere " + NAMES_LINE.split(" ", 1)[1],
-                NAMES_LINE * 2):
+                NAMES_LINE * 2, NAMES_LINE.replace("nodes=26", "nodes=0"),
+                "x86_64-linux-gnu clang-18 inputs=0 functions=0 declarations=0 nodes=0\n",
+                NAMES_LINE.replace("declarations=4", "declarations=0"),
+                "x86_64-linux-gnu clang-18 rule wide-enumeration 0\n",
+                "x86_64-linux-gnu clang-18 not-in-subc 0 the message\n",
+                "x86_64-linux-gnu clang-18 not-in-subc the message\n",
+                "x86_64-linux-gnu clang-18 not-in-gcc 1 the message\n",
+                "x86_64-linux-gnu clang-18\n", hidden):
         c.write("expected.txt", bad)
         expect(f"a file with {bad!r}", c.run(*args), 2, "expected.txt:")
     # A failure leaves the file as it is.
     c.write("expected.txt", others)
-    c.change("rules.trees", "value=2", "value=6")
+    c.change("operands.trees", "value=2", "value=6")
     expect("written after a difference", c.run("--list", listed, "--write-expected", expected), 1,
            "is not written")
     check(c.read("expected.txt") == others, "it is as it was", c.read("expected.txt"))
@@ -384,7 +503,7 @@ def test_floor(c: Case) -> None:
     p = c.run(*args)
     expect("--own", p, 0, "of them in the project 0 files, 1 functions, 26 nodes")
     p = c.run("names", "--own", own)
-    expect("--own of the inputs", p, 0, "of them in the project 1 files")
+    expect("--own of the inputs", p, 1, "of them in the project 1 files, 0 functions, 0 nodes")
     expect("no floor", c.run(*args, "--floor", c.write("floor.txt", "")), 1,
            "nothing is recorded for it")
     expect("a floor written", c.run(*args, "--write-expected", floor), 0)
@@ -398,8 +517,50 @@ def test_floor(c: Case) -> None:
            "functions: 1, more than 5 percent less than the recorded 2")
     c.write("floor.txt", line.replace("files=0", "files=1"))
     expect("a floor of files", c.run(*args, "--floor", floor), 1, "files: 0, more than")
-    c.write("floor.txt", NAMES_LINE)
-    expect("a file of another kind", c.run(*args, "--floor", floor), 2, "not understood")
+    for bad, text in ((NAMES_LINE, "not understood"),
+                      (line + "x86_64-linux-gnu clang-18 not-in-subc 3 x\n", "not understood"),
+                      (line + "x86_64-linux-gnu clang-18 rule unnamed-tag 1\n", "not understood"),
+                      ("x86_64-linux-gnu clang-18 files=0 functions=0 nodes=0\n",
+                       "records nothing")):
+        c.write("floor.txt", bad)
+        expect(f"a floor with {bad!r}", c.run(*args, "--floor", floor), 2, "floor.txt:", text)
+
+
+def test_floor_kinds(c: Case) -> None:
+    """What was not compared: a floor has the kinds of it."""
+    floor = c.path("floor.txt")
+    args = ("declarations", "statements", "--own", c.captured)
+    expect("written", c.run(*args, "--write-expected", floor), 1,
+           "nothing in the project was compared")
+    for name in ("declarations", "statements"):
+        for end in ("trees", "clang-18.json"):
+            path = f"captured/{name}.{end}"
+            c.write(path, c.read(path).replace(f"{name}.c", f"{c.captured}/{name}.c"))
+    expect("written", c.run(*args, "--write-expected", floor), 0)
+    text = c.read("floor.txt")
+    lines = text.splitlines()
+    start = "x86_64-linux-gnu clang-18"
+    check(lines[0].startswith(f"{start} files=2 functions=2 nodes="), "the numbers", text)
+    for kind in ("not-in-clang the value of a `case`", "not-in-subc the message of a "
+                 "_Static_assert"):
+        check(f"{start} {kind}" in lines, f"the kind {kind!r}, without a number", text)
+        c.write("floor.txt", text.replace(f"{start} {kind}\n", ""))
+        expect(f"without {kind!r}", c.run(*args, "--floor", floor), 1,
+               f"{kind}: such a thing is not recorded")
+    c.write("floor.txt", text + f"{start} not-in-subc what was once there\n")
+    expect("more than was met", c.run(*args, "--floor", floor), 0)
+
+
+def test_own_refused(c: Case) -> None:
+    """A refused input is none of the `files`."""
+    listed = c.write("inputs.list", "captured/names.c refuses=clang:no\ncaptured/files.c\n")
+    c.write("captured/files.trees", c.read("captured/files.trees").replace("own/files.c",
+                                                                           f"{c.tmp}/own.c"))
+    path = "captured/files.clang-18.json"
+    c.write(path, c.read(path).replace("own/files.c", f"{c.tmp}/own.c"))
+    expect("a refused input", c.run("--list", listed, "--own", c.tmp,
+                                    env={"FAKE_CLANG": ERROR, "FAKE_ONLY": "names"}), 0,
+           "1 of the inputs refused", "of them in the project 1 files, 2 functions")
 
 
 def test_keep(c: Case) -> None:
@@ -409,17 +570,28 @@ def test_keep(c: Case) -> None:
     names = sorted(os.listdir(kept))
     check(len(names) == 2 and names[0].endswith("names.c.x86_64-linux-gnu.i")
           and names[1].endswith("names.c.x86_64-linux-gnu.trees"), "what is kept", str(names))
+    # Names that differ in a character that no name of a file has.
+    os.mkdir(c.path("a"))
+    for name in ("a_names.c", "a/names.c", "a%2Fnames.c"):
+        shutil.copyfile(c.path("captured/names.c"), c.path(name))
+    listed = c.write("inputs.list", "a_names.c\na/names.c\na%2Fnames.c\n")
+    for name in ("trees", "clang-18.json"):
+        for copy in ("a_names", "a%2Fnames"):
+            shutil.copyfile(c.path(f"captured/names.{name}"), c.path(f"captured/{copy}.{name}"))
+    shutil.rmtree(kept)
+    expect("--keep, names alike", c.run("--list", listed, "--keep", kept), 1)
+    check(len(os.listdir(kept)) == 6, "each input has its files", str(os.listdir(kept)))
 
 
 def test_limits(c: Case) -> None:
     for limit, text in (
             ("output=20000", "has more output than the limit of 20000 bytes"),
             ("raw=20000", "over the limit of the text of a declaration (20000 bytes): "
-             "FunctionDecl everything"),
+             "FunctionDecl statements"),
             ("kept=9000", "over the limit of what is kept of a declaration (9000 bytes): "
-             "FunctionDecl everything"),
+             "FunctionDecl statements"),
             ("levels=5", "over the limit of the nesting (5 levels): ")):
-        expect(f"the limit {limit}", c.run("everything", "--limit", limit), 1, "everything.c: ",
+        expect(f"the limit {limit}", c.run("statements", "--limit", limit), 1, "statements.c: ",
                text)
 
 
@@ -491,7 +663,7 @@ def test_malformed_trees(_: Case) -> None:
 
 def test_first_operand(_: Case) -> None:
     """Changes inside of the first operand of `a ?: b`, which Clang writes three times."""
-    clang, trees = texts("everything")
+    clang, trees = texts("expressions")
     at = trees.index("BinaryConditionalOperator")
     place = "BinaryConditionalOperator/BinaryOperator"
     for old, new, text in (("value=1", "value=2", f"{place}/IntegerLiteral: value: 1 | 2"),
@@ -580,8 +752,99 @@ def test_identity(_: Case) -> None:
     result = compare(clang.replace('"desugaredQualType": "long",\n', "", 1).replace(
         '"qualType": "T",\n', '"qualType": "T *",\n').encode().split(b"\n"), changed, 18)
     check(isinstance(result, compare_trees.Result) and any(
-        "which of the declarations of `T`" in k for k in result.not_in_clang),
+        k.startswith("which of several declarations with one name") for k in result.not_in_clang),
           "a name with two declarations under a pointer is counted", str(vars(result)))
+
+
+def test_shadowed_array(_: Case) -> None:
+    """A string that initializes an array whose type has a name with another declaration too: which
+    one it is subc's dump does not say."""
+    clang, trees = texts("strings")
+    result = compare(clang.encode().split(b"\n"), trees, 18)
+    hidden = result.not_in_subc["the desugared type of an array that a string initializes"]
+    check(not result.differences and hidden == 1, "it is counted", str(vars(result)))
+
+
+def test_members(_: Case) -> None:
+    """Which member of which record: two records with one name and the same members, one whose
+    declaration Clang's output does not have, and two tags without a name at one place, as those of
+    a header that is included twice."""
+    clang, trees = texts("members")
+    lines = clang.encode().split(b"\n")
+    outer = re.search(r"\n1\tFieldDecl\tname=a\ttype=int\tdecl=(\d+)", trees).group(1)
+    inner = re.search(r"\n4\tFieldDecl\tname=a\ttype=int\tdecl=(\d+)", trees).group(1)
+    at = trees.index("\n4\tMemberExpr")
+    changed = trees[:at] + trees[at:].replace(f"decl={inner}\n", f"decl={outer}\n", 1)
+    expect_found("the member of the shadowed tag", differences(lines, changed),
+                 f"shadowed_tag: CompoundStmt/ReturnStmt/ImplicitCastExpr/MemberExpr: decl: "
+                 f"a (decl={inner}) | a (decl={outer})")
+    for name in ("parameter_tag", "listed_tag"):
+        at = trees.index("name=b\tarrow=1\tindex=1", trees.index(f"\tname={name}\t"))
+        changed = trees[:at] + trees[at:].replace("index=1", "index=2", 1)
+        expect_found(f"another index in {name}", differences(lines, changed),
+                     f"{name}: CompoundStmt/ReturnStmt/", "MemberExpr: index: ")
+    result = compare(lines, trees, 18)
+    unseen = "the index of a member whose declaration is not there"
+    check(result.not_in_clang[unseen] == 1, "a member that is nowhere in Clang's output but named",
+          str(result.not_in_clang))
+    ambiguous = sum(n for k, n in result.not_in_clang.items() if "without one at one place" in k)
+    # Of `y`, its initializer and, twice, the reference to it; of `other`, and twice of the
+    # references to `one` and `other`: when `one` was declared there was one such tag.
+    check(ambiguous == 9, "types that two tags are spelled as", str(ambiguous))
+
+
+def test_attribute_table(_: Case) -> None:
+    """The attributes that may be missing in subc's dump are those that src/attrs.def drops."""
+    dropped = sys.modules["tree_rules"].dropped_attributes()
+    with open(os.path.join(UTILS, "..", "src", "attrs.def"), encoding="utf-8") as f:
+        text = re.sub(r"(?m)^\s*(///?|#).*$", "", f.read())
+    entries = [[w.strip() for w in e.split(",")[:3]] for e in text.split("ATTR(")[1:]]
+    check(len(entries) > 200, "the table is read", str(len(entries)))
+    for name, _, action in entries:
+        check(action in ("ACT", "REJECT", "DROP", "IGNORE"), f"the action of {name}", action)
+        there = name.lower().replace("_", "") in dropped
+        check(there == (action in ("DROP", "IGNORE")), f"{name}, {action}, may be missing", there)
+    check("packed" not in dropped and "aligned" not in dropped and "annotate" in dropped,
+          "what is known of some")
+
+
+def test_rule_misused(_: Case) -> None:
+    """A rule used for a node that it is not for is an error of the script, which ends the
+    comparison of the file."""
+    module = sys.modules["tree_compare"]
+    node = sys.modules["tree_clang"].Node
+    for name, kinds, text in (
+            ("string-initializer", ("IntegerLiteral", "VarDecl"),
+             "string-initializer is not one for a IntegerLiteral in VarDecl"),
+            ("builtin-nonnull", ("ParmVarDecl", "FunctionDecl"),
+             "builtin-nonnull is not one for a ParmVarDecl in FunctionDecl"),
+            ("classify-type", ("ImplicitCastExpr", None), "ImplicitCastExpr in the file"),
+            ("size-names", None, "the rule size-names is not one: ")):
+        comparison = module.Comparison(18, module.Result())
+        comparison.declaration = "here"
+        frame = None
+        if kinds:
+            parent = kinds[1] and module.Frame(node(kinds[1]), node(kinds[1]), None, 0)
+            frame = module.Frame(node(kinds[0]), node(kinds[0]), parent, 0)
+        try:
+            comparison.rule(name, frame)
+            check(False, f"{name}: is an error")
+        except compare_trees.TreeError as e:
+            check(text in str(e) and "in the declaration here" in str(e), f"{name}: the message",
+                  str(e))
+
+
+def test_time_of_reader(_: Case) -> None:
+    """The time limit holds for what is done with the output too, once all of it is there."""
+    module = sys.modules["reference_compilers"]
+
+    def slow(lines):
+        read = list(lines)
+        time.sleep(1.5)
+        return read
+
+    status, _, err = module.Runner(1).stream(["/bin/echo", "x"], slow, module.StreamLimits())
+    check(status is None and "ran out of time (1 s)" in err, "a slow reader", f"{status} {err}")
 
 
 def test_not_declared(_: Case) -> None:
@@ -594,11 +857,11 @@ def test_not_declared(_: Case) -> None:
     found = differences(clang.encode().split(b"\n"), trees)
     check(found == ["the end of the file: VarDecl: decl: x, whose declaration is not in the dump "
                     "| x"], "a reference to nothing", "\n".join(found))
-    clang, trees = texts("everything")
+    clang, trees = texts("statements")
     clang = re.sub(r'"targetLabelDeclId": "0x[0-9a-f]+"', '"targetLabelDeclId": "0xfff"', clang)
     trees = re.sub(r"GotoStmt\tlabel=\d+", "GotoStmt\tlabel=999", trees)
     found = differences(clang.encode().split(b"\n"), trees)
-    check(found == ["everything: GotoStmt: label: a label that is not there | 999"],
+    check(found == ["statements: GotoStmt: label: a label that is not there | 999"],
           "a `goto` to nothing", "\n".join(found))
 
 
@@ -641,149 +904,6 @@ def test_nesting(_: Case) -> None:
                  "over the limit of the nesting (4900 levels): VarDecl x")
 
 
-# {rule: [(the capture, Clang's version, the side, the declaration, what is changed in it, into
-# what, what is reported)]}: differences that are like the one of the rule, and are none of its.
-NEAREST = {
-    "noreturn-type": [
-        ("rules", 18, "clang", "stop", "void (void) __attribute__((noreturn))",
-         "void (int) __attribute__((noreturn))", "stop: FunctionDecl: type"),
-        ("rules", 18, "clang", "stop", " __attribute__((noreturn))", "",
-         "stop: FunctionDecl: noreturn: - | 1"),
-        ("rules", 18, "subc", "stop", "\tnoreturn=1", "", "stop: FunctionDecl: noreturn: 1 | -")],
-    "unnamed-tag": [
-        ("rules", 18, "subc", "unnamed struct", "rules.c:5:10)", "rules.c:5:11)",
-         "FieldDecl: type"),
-        ("rules", 18, "subc", "unnamed struct", "type=struct (", "type=union (",
-         "FieldDecl: type"),
-        ("rules", 18, "clang", "unnamed_tag", "struct (unnamed struct at",
-         "struct (unnamed union at", "unnamed_tag: VarDecl: type")],
-    "pointer-bracket": [
-        ("rules", 18, "clang", "pointer_bracket", "*const[2]", "*const[3]", "VarDecl: type"),
-        ("rules", 18, "clang", "pointer_bracket", "*const[2]", "*volatile[2]", "VarDecl: type")],
-    "size-names": [
-        ("rules", 23, "clang", "size_names", "__size_t", "__ptrdiff_t", "TraitExpr: type"),
-        ("rules", 23, "clang", "size_names", '"desugaredQualType": "unsigned long"',
-         '"desugaredQualType": "unsigned int"', "TraitExpr: type")],
-    "string-initializer": [
-        ("rules", 18, "clang", "string_initializer", "char[6]", "char[5]", "type"),
-        ("rules", 18, "clang", "string_initializer", '"prvalue"', '"lvalue"', "category"),
-        ("rules", 18, "subc", "string_initializer", "init=char[6]", "init=char[5]", "type"),
-        ("rules", 18, "subc", "string_initializer", "units=61 62 63", "units=61 62 64",
-         "StringLiteral: units: 61 62 63 | 61 62 64"),
-        ("rules", 18, "subc", "string_initializer", "\tinit=char[6]", "", "ParenExpr: type")],
-    "builtin-declaration": [
-        ("rules", 18, "clang", "builtin_declaration", "void *(void *, const void *, unsigned long)",
-         "void *(void *, const void *, unsigned int)", "DeclRefExpr: type"),
-        ("rules", 18, "clang", "builtin_declaration", '"castKind": "BitCast"', '"castKind": "NoOp"',
-         "ImplicitCastExpr: cast"),
-        ("rules", 18, "subc", "builtin_declaration", "desugared=unsigned long",
-         "desugared=unsigned int", "ImplicitCastExpr: type"),
-        ("rules", 18, "subc", "memcpy", "size_t", "Callback", "memcpy: FunctionDecl: type"),
-        ("rules", 18, "subc", "builtin_result", "compute=size_t", "compute=int",
-         "CompoundAssignOperator: compute: unsigned long | int"),
-        ("rules", 18, "clang", "strlen", '"previousDecl"', '"mangledName"',
-         "builtin_result: CompoundStmt/CompoundAssignOperator: compute: unsigned long | size_t")],
-    "wide-enumeration": [
-        ("rules", 18, "clang", "Wide", '"int"', '"long"', "EnumConstantDecl: type: long | uns"),
-        ("rules", 18, "clang", "Wide", '"unsigned int"', '"int"', "EnumConstantDecl: type: int |"),
-        ("rules", 18, "subc", "Enumerator_tag", "name=NEXT\ttype=int",
-         "name=NEXT\ttype=unsigned int", "EnumConstantDecl: type: int | unsigned int"),
-        ("rules", 18, "clang", "wide_enumeration", '"castKind": "IntegralCast"',
-         '"castKind": "NoOp"', "wide_enumeration: ")],
-    "atomic-cast": [
-        ("rules", 18, "clang", "atomic_cast", "_Atomic(int)", "_Atomic(long)", "CastExpr: type"),
-        ("rules", 18, "clang", "atomic_cast", "_Atomic(int)", "const int", "CastExpr: type"),
-        ("rules", 18, "clang", "atomic_cast", '"qualType": "_Atomic(int)"',
-         '"desugaredQualType": "_Atomic(int)", "qualType": "_Atomic(long)"', "CastExpr: type")],
-    "knr-typedef": [
-        ("rules", 18, "clang", "knr_typedef", "Callback *(int)", "Tagged *(int)", "type"),
-        ("rules", 18, "subc", "knr_typedef", "type=Callback *()", "type=Callback *(long)",
-         "DeclRefExpr: type"),
-        ("rules", 18, "both", "knr_typedef", "Callback", "Tagged", "DeclRefExpr: type")],
-    "typedef-tag": [
-        ("rules", 23, "clang", "typedef_tag", "struct Tagged", "struct Other", "ParmVarDecl: type"),
-        ("rules", 23, "subc", "typedef_tag", "\ttype=Tagged", "\ttype=Tagged\tdesugared=int",
-         "ParmVarDecl: type")],
-    "constant-expr": [
-        ("rules", 18, "clang", "constant_expr", '"kind": "ConstantExpr",',
-         '"kind": "ConstantExpr", "value": "4",', "CaseStmt: constant: 4 | 3"),
-        ("rules", 18, "clang", "constant_expr", '"value": "2"', '"value": "3"',
-         "CaseStmt/BinaryOperator/IntegerLiteral: value: 3 | 2")],
-    "opaque-value": [
-        ("rules", 18, "clang", "opaque_value", '"kind": "OpaqueValueExpr"', '"kind": "ParenExpr"',
-         "ParenExpr where the value of the first operand is")],
-    "atomic-call": [
-        ("rules", 18, "clang", "atomic_call", "exchange_weak", "exchange_strong",
-         "kind: AtomicExpr | CallExpr"),
-        ("rules", 18, "clang", "atomic_call", '"value": "2"', '"value": "3"',
-         "CallExpr/IntegerLiteral: value: 3 | 2"),
-        ("rules", 18, "subc", "atomic_call", "cast=BuiltinFnToFnPtr", "cast=NoOp",
-         "kind: AtomicExpr | CallExpr")],
-    "atomic-flag": [
-        ("builtins", 23, "clang", "atomic_flag", '"castKind": "BitCast"',
-         '"castKind": "IntegralToPointer"', "ImplicitCastExpr"),
-        ("builtins", 23, "clang", "atomic_flag", '"qualType": "char *"', '"qualType": "int *"',
-         "type")],
-    "atomic-float-argument": [
-        ("rules", 18, "subc", "atomic_float_argument", "type=double\tcategory=prvalue\tcast",
-         "type=long double\tcategory=prvalue\tcast", "cast: AtomicToNonAtomic | FloatingCast"),
-        ("rules", 18, "clang", "atomic_float_argument", '"castKind": "FloatingCast"',
-         '"castKind": "NoOp"', "cast: NoOp | FloatingCast"),
-        ("rules", 18, "both", "atomic_float_argument", "float", "_Float16",
-         "cast: AtomicToNonAtomic | FloatingCast")],
-    "elided-update": [
-        ("rules", 18, "subc", "elided_update", "\telided=1", "",
-         "kind: InitListExpr | DesignatedInitUpdateExpr"),
-        ("rules", 18, "subc", "elided_update", "value=1", "value=5", "value: 1 | 5"),
-        ("rules", 18, "subc", "elided_update", "\tNoInitExpr", "\tNullStmt",
-         "kind: ImplicitValueInitExpr | NullStmt")],
-    "enumerator-tag": [
-        ("rules", 18, "clang", "Enumerator_tag", '"name": "Hidden",', '"name": "Shown",',
-         "Shown: RecordDecl: declaration: there | -"),
-        ("rules", 18, "clang", "Enumerator_tag", '"kind": "RecordDecl"', '"kind": "VarDecl"',
-         "VarDecl in it")],
-    "struct-value-member": [
-        ("rules", 23, "clang", "struct_value_member", '"name": "z"', '"name": "a"',
-         "MemberExpr: "),
-        ("rules", 23, "clang", "struct_value_member", '"valueCategory": "xvalue",\n',
-         '"valueCategory": "lvalue",\n', "MemberExpr"),
-        ("rules", 23, "clang", "opaque_value", '"kind": "BinaryConditionalOperator"',
-         '"kind": "ExprWithCleanups"', "unknown")],
-    "complex-operand": [
-        ("rules", 23, "subc", "complex_operand", "cast=FloatingRealToComplex",
-         "cast=IntegralRealToComplex", "ImplicitCastExpr: "),
-        ("rules", 23, "both", "complex_operand", "*", ",", "ImplicitCastExpr: ")],
-    "type-trait-types": [
-        ("rules", 23, "clang", "type_trait_types", '"kind": "BuiltinType"',
-         '"kind": "IntegerLiteral"', "unknown form (ValueError: children)")],
-    "label-attribute": [
-        ("rules", 23, "clang", "label_attribute", '"kind": "UnusedAttr"', '"kind": "NullStmt"',
-         "LabelStmt: children")],
-    "classify-type": [
-        ("builtins", 23, "both", "classify_type", "__builtin_classify_type", "__builtin_other",
-         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr")],
-}
-
-
-def change_in(text: str, side: str, name: str, old: str, new: str) -> str:
-    """Change a text in the declaration name of the file scope, everywhere in it."""
-    if side == "clang":
-        start = r"(?m)^    \{\n(?:(?!^    \}).*\n)*?^      \"name\": \"" + name + r'",\n' \
-            r"(?:(?!^    \}).*\n)*^    \}"
-        found = [m for m in re.finditer(start, text) if '"isImplicit": true' not in m.group(0)]
-    else:
-        what = f"name={name}" if not name.startswith("unnamed") else "file=rules.c"
-        found = list(re.finditer(rf"(?m)^0\t\w+\t{what}\t.*\n(?:[1-9].*\n)*", text))
-    m = found[0]
-    if old not in m.group(0):
-        return text
-    if side == "clang" and old == "*":
-        return text[:m.start()] + m.group(0).replace('"*"', f'"{new}"') + text[m.end():]
-    if side == "subc" and old == "*":
-        old, new = "op=*", f"op={new}"
-    return text[:m.start()] + m.group(0).replace(old, new) + text[m.end():]
-
-
 def test_rules(_: Case) -> None:
     """Each rule explains the difference it is for, which would be one without it, and not the
     nearest ones."""
@@ -795,8 +915,7 @@ def test_rules(_: Case) -> None:
             clang, trees = texts(name, major)
             lines = clang.encode().split(b"\n")
             result = compare(lines, trees, major)
-            left = [d for d in differences(lines, trees, major)
-                    if name != "builtins" or CALLEE not in d]
+            left = differences(lines, trees, major)
             check(not left, f"{name}, Clang {major}: equal by the rules", "\n".join(left[:9]))
             for rule in result.rules:
                 used.setdefault(rule, []).append((name, major, len(result.differences)))
@@ -806,21 +925,15 @@ def test_rules(_: Case) -> None:
         for name, major, known in used.get(rule.name, []):
             check(rule.versions is None or major in rule.versions,
                   f"{rule.name}: only for its versions of Clang")
-            # The other version does not have it. (The rules that Converter uses are not in the
-            # comparison: they hold for a kind of node.)
+            # The other version does not have it.
             if rule.versions is not None:
                 clang, trees = texts(name, major)
                 found = differences(clang.encode().split(b"\n"), trees, 41 - major)
                 check(len(found) > known, f"{rule.name}: not for Clang {41 - major}")
-            if rule.name in ("constant-expr", "opaque-value", "enumerator-tag", "type-trait-types",
-                             "label-attribute"):
-                continue
             module.RULES[:] = [r for r in everything if r is not rule]
             clang, trees = texts(name, major)
             try:
                 found = differences(clang.encode().split(b"\n"), trees, major)
-            except AssertionError:  # it was to be used
-                found = [""] * (known + 1)
             finally:
                 module.RULES[:] = everything
             check(len(found) > known, f"{rule.name}: without it there is a difference")
@@ -833,8 +946,7 @@ def test_rules(_: Case) -> None:
                                                                     new)
             check(side == "subc" or changed != clang, f"{what}: changes Clang's")
             check(side == "clang" or trees_changed != trees, f"{what}: changes subc's")
-            found = [d for d in differences(changed.encode().split(b"\n"), trees_changed, major)
-                     if CALLEE not in d]
+            found = differences(changed.encode().split(b"\n"), trees_changed, major)
             expect_found(what, found, wanted)
 
 
@@ -857,7 +969,7 @@ def test_nodes_left_out(_: Case) -> None:
 
 def test_ranges(_: Case) -> None:
     """The lists of the elements of a GNU range: each is compared."""
-    clang, trees = texts("rules")
+    clang, trees = texts("lists")
     lines = clang.encode().split(b"\n")
     result = compare(lines, trees, 18)
     copies = result.not_in_subc["the list of another element of a GNU range"]
@@ -871,7 +983,7 @@ def test_ranges(_: Case) -> None:
 
 
 def test_choice(_: Case) -> None:
-    clang, trees = texts("everything")
+    clang, trees = texts("expressions")
     at = clang.index('"kind": "ChooseExpr"')
     changed = clang[:at] + clang[at:].replace('"value": "1"', '"value": "0"', 1)
     expect_found("the other operand is chosen", differences(changed.encode().split(b"\n"), trees),
@@ -912,27 +1024,20 @@ def test_strings(_: Case) -> None:
 
 def test_changes(_: Case) -> None:
     """Each field, each key and each node of the captures, one at a time."""
-    tasks, parts = [], 8
-    for name, majors in (("everything", (18, 23)), ("rules", (18, 23)), ("bounds", (18,)),
-                         ("builtins", (23,)), ("files", (18,)), ("names", (18,))):
-        for major in majors:
-            clang, trees = texts(name, major)
-            known = {tuple(d) for d in compare(clang.encode().split(b"\n"), trees,
-                                               major).differences}
-            tasks += [(name, major, side, what, part, parts, known)
-                      for side in ("clang", "subc") for what in ("fields", "moves")
-                      if (name, major, side) != ("everything", 23, "subc")
-                      for part in range(parts)]
+    parts = 4
+    tasks = [(name, major, side, what, part, parts) for name in CAPTURES for major in (18, 23)
+             for side in ("clang", "subc") for what in ("fields", "moves") for part in range(parts)]
     counts: Dict[str, int] = {}
-    with ProcessPoolExecutor(max_workers=os.cpu_count()) as pool:
+    with ProcessPoolExecutor(max_workers=WORKERS) as pool:
         for task, (count, survivors) in zip(tasks, pool.map(mutations.run_changes, tasks)):
             counts[task[0]] = counts.get(task[0], 0) + count
             for s in survivors:
                 check(False, f"{task[0]}, Clang {task[1]}, {s.where}: {s.what[:300]}: is found")
-    check(counts["everything"] > 8000 and counts["rules"] > 8000, "the changes are made",
+    check(sum(counts.values()) > 21000 and min(counts.values()) > 200, "the changes are made",
           str(counts))
     print(f"changes: {sum(counts.values())}")
-    kinds = {p[0] for _, _, p, _, _ in mutations.subc_nodes(read_captured("everything", 18)[1])}
+    kinds = {p[0] for name in CAPTURES if name not in mutations.RULED
+             for _, _, p, _, _ in mutations.subc_nodes(read_captured(name, 18)[1])}
     check(len(kinds) >= 50, "the kinds of nodes", str(sorted(kinds)))
 
 
@@ -945,6 +1050,18 @@ def main(argv: List[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="compare-trees-test-") as tmp:
         if alone:
             alone(None)
+        # The script runs often: its modules are compiled once, beside links to them.
+        for name in ("utils", "src"):
+            os.mkdir(os.path.join(tmp, name))
+        os.symlink(os.path.join(UTILS, "..", "src", "attrs.def"),
+                   os.path.join(tmp, "src", "attrs.def"))
+        for name in os.listdir(UTILS):
+            link = os.path.join(tmp, "utils", name)
+            if name.endswith(".py"):
+                os.symlink(os.path.join(UTILS, name), link)
+            if name.startswith("tree_") or name in ("reference_compilers.py", "subc_status.py",
+                                                    "measure-layout.py"):
+                py_compile.compile(link, doraise=True)
         tools = os.path.join(tmp, "tools")
         os.mkdir(tools)
         for name in ("subc", "clang"):
@@ -968,7 +1085,7 @@ def main(argv: List[str]) -> int:
         single = [i for i in cases.items() if i[0] == "rules"]
         for item in single:
             run(item)
-        with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             list(pool.map(run, [i for i in cases.items() if i not in single]))
     print(f"{len(FAILED)} checks failed" if FAILED else "all checks passed")
     return 1 if FAILED else 0

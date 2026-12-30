@@ -10,36 +10,46 @@ every declaration of the file scope, and the body of every function.
 Each file is preprocessed by `subc -E`; `subc -Xsubc-dump-trees` (its format is in src/TreeDump.h)
 and `clang -ast-dump=json` get the same text, for each target, that of CLANG if none is named.
 What is compared of each node is in the tables of utils/tree_clang.py; a difference that is meant is
-a rule of utils/tree_compare.py. Whatever else differs is reported, a line for the first of each
+a rule of utils/tree_rules.py. Whatever else differs is reported, a line for the first of each
 declaration, with -v for all of them:
 
     FILE: DECLARATION: PATH: WHAT: Clang's | subc's
 
 PATH has the kinds of the nodes from the declaration down. Then come, for each target, how much was
 compared, how often each rule was used, and how much of what is not in the output of one of the two
-was met. The last line is `TREES: OK` or `TREES: FAILED`.
+was met. The last line is `TREES: OK` or `TREES: FAILED`. An input of which no declaration was
+compared fails, and so does a target for which nothing was.
 
 A FILE may be a pattern with `*`, `?` and `**`. A file of --list has an input per line, the path (or
 a pattern) relative to that file, and after it, where they are not the usual ones:
 
     targets=NAME,...  the only targets it is for
     clang=N,...       the only versions of Clang it is for
-    refuses=subc      or `clang`, or `subc,clang`: which must end with an error on it; then
-                      nothing is compared
+    refuses=subc:"TEXT"   subc must refuse the preprocessed file, or `clang:` Clang; a word for
+                      each of the two if both must. Its first error must have TEXT in its message
+                      and be at a place of the input; then nothing is compared
 
-`#` starts a comment. --expected has what a run over the list compares, exactly:
+The words are quoted as in a shell, and `#` starts a comment. --expected has what a run over the
+list compares, exactly, and what it did not compare as only one of the two outputs has it, TEXT
+being what the report says:
 
     TARGET COMPILER inputs=N functions=N declarations=N nodes=N
     TARGET COMPILER rule NAME N
+    TARGET COMPILER not-in-clang N TEXT
+    TARGET COMPILER not-in-subc N TEXT
 
 COMPILER is `clang-18`. --floor has what a run compares of the functions, and of all the nodes, that
-are in files under --own DIR, the inputs themselves (`files`) and what they include:
+are in files under --own DIR, the inputs themselves (`files`) and what they include; no number may
+fall by more than 5 percent. Of what was not compared it has the kinds, and another one fails:
 
     TARGET COMPILER files=N functions=N nodes=N
+    TARGET COMPILER not-in-clang TEXT
+    TARGET COMPILER not-in-subc TEXT
 
-no number may fall by more than 5 percent. A target and compiler that ran and has no line fails.
---write-expected writes the lines of those that ran, those of --floor with --own, and leaves the
-others as they are; if anything else failed it writes nothing.
+A line with `#` first is a comment. A target and compiler that ran and has no line fails, and a line
+that records nothing (`nodes=0`) is an error. --write-expected writes the lines of those that ran,
+those of --floor with --own, and leaves the others as they are; if anything else failed it writes
+nothing.
 
 Exit status: 0 if all is equal, 1 for a difference or a file that could not be compared, 2 for a
 setup that cannot work, such as nothing to compare, and 77 if CLANG is not there, is no Clang or
@@ -55,6 +65,7 @@ import shlex
 import shutil
 import sys
 import tempfile
+import urllib.parse
 from collections import Counter, namedtuple
 
 sys.dont_write_bytecode = True
@@ -75,6 +86,17 @@ SKIPPED = 77
 FLOOR_PERCENT = 5
 COUNTS = ("inputs", "functions", "declarations", "nodes")
 FLOORS = ("files", "functions", "nodes")
+# What was not compared: the word of its lines in a file of --expected or --floor, the counter of a
+# Result, and what the report calls it.
+NOT_COMPARED = (("not-in-clang", "not_in_clang", "not in Clang's output:"),
+                ("not-in-subc", "not_in_subc", "not in subc's dump:"))
+# The first line of an error, of subc or of Clang, and one at a place of a file: the file and the
+# message.
+ERROR_RE = re.compile(r"(?:\S.*?: )?(?:fatal )?error: ")
+PLACED_RE = re.compile(r"(.+?):\d+:\d+: (?:fatal )?error: (.*)")
+# What Clang writes when it crashes, whatever its status.
+CRASH_RE = re.compile(r"PLEASE submit a bug report|Stack dump:|LLVM ERROR|frontend command failed")
+MARKER_RE = re.compile(rb'# \d+ "((?:[^"\\]|\\.)*)"')
 LIMITS = {"output": "bytes of an output", "raw": "bytes of a declaration in Clang's",
           "kept": "bytes of what is kept of one", "levels": "nodes in each other"}
 
@@ -84,7 +106,8 @@ class SetupError(Exception):
 
 
 # A file to compare: its path, the name in the report, and what its line in the list says:
-# targets and versions (None: all), and those of `subc` and `clang` that must refuse it.
+# targets and versions (None: all), and {`subc` or `clang`, if it must refuse it: a part of the
+# message}.
 Input = namedtuple("Input", "path name targets versions refuses")
 # What is the same for all files of a target.
 Setup = namedtuple("Setup", "subc clang target major label includes own runner limits limited "
@@ -99,7 +122,13 @@ Outcome = namedtuple("Outcome", "result failures refused")
 
 
 class Refused(Exception):
-    """A compiler ended with an error; the message is its first one."""
+    """A compiler, `subc` or `clang`, refused the text: it ended with status 1 and an error at a
+    place of the input."""
+
+    def __init__(self, who, line, message):
+        super().__init__(f"{who} refuses it: {line}")
+        self.who = who
+        self.message = message  # of the first error, whose first line is line
 
 
 def under(path, directory):
@@ -108,9 +137,34 @@ def under(path, directory):
         os.path.abspath(path).startswith(os.path.join(os.path.abspath(directory), ""))
 
 
-def write_subc_output(setup, options, path):
-    """Run subc with the options and write its stdout to path. Raises Refused, or a TreeError if it
-    ends in a way of its own or writes anything to stderr, which with -w only an error does."""
+def names_in(text):
+    """The names of files that the line markers of a preprocessed text have."""
+    names = set()
+    with open(text, "rb") as f:
+        for line in f:
+            m = MARKER_RE.match(line)
+            if m:
+                names.add(re.sub(rb"\\(.)", rb"\1", m.group(1)).decode(errors="replace"))
+    return names
+
+
+def refusal(who, status, line, text):
+    """The Refused of a compiler that ended with a status that is not 0, by the first line of its
+    first error, or None. Raises a TreeError if the end is not that of a compiler that found an
+    error in the text."""
+    name = "Clang" if who == "clang" else who
+    if status != 1 or line is None:
+        raise TreeError(f"{name} ended with status {status}: {(line or 'no error')[:500]}")
+    m = PLACED_RE.match(line)
+    if m is None or m.group(1) not in names_in(text):
+        raise TreeError(f"{name}'s first error is not at a place of the input: {line[:500]}")
+    return Refused(who, line, m.group(2))
+
+
+def write_subc_output(setup, options, path, text):
+    """Run subc with the options and write its stdout to path. Raises Refused if it finds an error
+    in the text, or a TreeError if it ends in a way of its own or writes anything to stderr, which
+    with -w only an error does."""
     def consume(lines):
         with open(path, "wb") as f:
             for line in lines:
@@ -130,7 +184,23 @@ def write_subc_output(setup, options, path):
         raise TreeError("subc wrote to stderr what is no error: "
                         f"{(strange or [err.splitlines()])[0][0][:500]}")
     if status:
-        raise Refused(diagnostics[0][0] if diagnostics else f"status {status}, without an error")
+        raise refusal("subc", status, diagnostics[0][0] if diagnostics else None, text)
+
+
+def clang_refusal(status, err, text):
+    """refusal() for Clang, by its status and its stderr."""
+    if CRASH_RE.search(err):
+        raise TreeError(f"Clang crashed, status {status}: {err.strip()[:500]}")
+    return refusal("clang", status, next((l for l in err.splitlines() if ERROR_RE.match(l)), None),
+                   text)
+
+
+def clang_declarations(reader, lines):
+    """What the DeclarationReader reader makes of the lines, its errors as those of Clang."""
+    try:
+        yield from reader.declarations(lines)
+    except TreeError as e:
+        raise TreeError(f"Clang's output: {e}") from None
 
 
 def compare_with_clang(setup, text, dump, result):
@@ -141,7 +211,7 @@ def compare_with_clang(setup, text, dump, result):
 
     def consume(lines):
         try:
-            compare_declarations(setup, comparison, reader.declarations(lines), dump)
+            compare_declarations(setup, comparison, clang_declarations(reader, lines), dump)
             return None
         except TreeError as e:
             # Clang may tell why: let it come to its end.
@@ -157,10 +227,9 @@ def compare_with_clang(setup, text, dump, result):
     if status is None:
         raise TreeError(f"Clang failed: {err}")
     if status:
-        first = next((l for l in err.splitlines() if "error: " in l), None)
-        raise Refused(first or f"status {status}: {err.strip()[:500]}")
+        raise clang_refusal(status, err, text)
     if error:
-        raise TreeError(f"Clang's output: {error}")
+        raise error
 
 
 def compare_declarations(setup, comparison, declarations, dump):
@@ -175,6 +244,7 @@ def compare_declarations(setup, comparison, declarations, dump):
         if j.get("isImplicit"):
             comparison.add_implicit(int(j["id"], 16), int(j.get("previousDecl", "0"), 16) or None)
             continue
+        comparison.declaration = j.get("name") or f"unnamed {j.get('tagUsed', j.get('kind'))}"
         for node, made in converter.convert(j):
             node.keys["file"] = file
             # Where subc has the next declaration of this kind and name, what is before it is not in
@@ -211,32 +281,41 @@ def compare_input(task):
         text = os.path.join(work, "preprocessed-text.i")
         trees = os.path.join(work, "trees.txt")
         try:
-            write_subc_output(setup, ["-E"] + [f"-I{d}" for d in setup.includes] + [item.path],
-                              text)
+            try:
+                write_subc_output(setup, ["-E"] + [f"-I{d}" for d in setup.includes] + [item.path],
+                                  text, text)
+            except Refused as e:
+                # A text that is not whole: what the parsers make of it tells nothing.
+                raise TreeError(f"the preprocessor of {e}") from None
             compiled = False
             try:
                 # Without the predefined macros: the text may use their names for something else.
                 write_subc_output(setup, ["-undef", "-fsyntax-only", "-Xsubc-dump-trees", text],
-                                  trees)
+                                  trees, text)
                 compiled = True
             except Refused as e:
-                refused.append(("subc", str(e)))
+                refused.append(e)
             if compiled and "clang" not in item.refuses:
                 with SubcDump(trees) as dump:
                     compare_with_clang(setup, text, dump, result)
             elif item.refuses:
                 check_clang(setup, text)
         except Refused as e:
-            refused.append(("clang" if os.path.exists(trees) else "subc", str(e)))
+            refused.append(e)
         except TreeError as e:
             failures.append(str(e))
         if not failures:
-            for name, reason in refused:
-                if name not in item.refuses:
-                    failures.append(f"{name} refuses it: {reason}")
+            for e in refused:
+                if e.who not in item.refuses:
+                    failures.append(str(e))
+                elif item.refuses[e.who] not in e.message:
+                    failures.append(f"{e}, without the {item.refuses[e.who]!r} of its line")
             for name in item.refuses:
-                if name not in dict(refused):
+                if name not in [e.who for e in refused]:
                     failures.append(f"{name} does not refuse it, as its line says")
+        if not failures and not item.refuses and not result.declarations and \
+                not result.differences:
+            failures.append("no declaration of it was compared")
         if setup.keep and (failures or result.differences):
             keep(setup, item, text, trees)
     if failures or item.refuses:
@@ -250,12 +329,12 @@ def check_clang(setup, text):
     if status is None:
         raise TreeError(f"Clang failed: {err}")
     if status:
-        raise Refused(next((l for l in err.splitlines() if "error: " in l), f"status {status}"))
+        raise clang_refusal(status, err, text)
 
 
 def keep(setup, item, text, trees):
     """Copy what was compiled, and subc's trees, to the directory of --keep."""
-    base = re.sub(r"[^\w.-]+", "_", item.name)
+    base = urllib.parse.quote(item.name, safe="")
     for path, end in ((text, "i"), (trees, "trees")):
         if os.path.exists(path):
             shutil.copyfile(path, os.path.join(setup.keep, f"{base}.{setup.target}.{end}"))
@@ -276,42 +355,59 @@ def expand(pattern):
 
 
 def read_lines(path):
-    """[(where it is, for a message, its words)] of the lines of a file that have any."""
+    """[(where it is, for a message, the line)] of the lines of a file that are not empty or a
+    comment."""
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except (OSError, UnicodeDecodeError) as e:
         raise SetupError(f"cannot read {path}: {e}") from None
-    split = ((f"{path}:{i}", line.partition("#")[0].split()) for i, line in enumerate(lines, 1))
-    return [(where, words) for where, words in split if words]
+    return [(f"{path}:{i}", line) for i, line in enumerate(lines, 1) if not is_comment(line)]
+
+
+def is_comment(line):
+    """Whether a line of a list or of a recorded file says nothing."""
+    return line.strip()[:1] in ("", "#")
+
+
+def read_refusal(value):
+    """[a compiler, the text] of a `refuses=` with the value, or None if it is not understood."""
+    who, _, text = value.partition(":")
+    return [who, text] if who in ("subc", "clang") and text.strip() else None
 
 
 def read_list(path):
     """The Inputs of the file of --list."""
-    known = {"targets": TARGETS, "clang": [str(v) for v in KNOWN_CLANGS],
-             "refuses": ["subc", "clang"]}
+    known = {"targets": TARGETS, "clang": [str(v) for v in KNOWN_CLANGS]}
     inputs = []
-    for where, words in read_lines(path):
-        said = {}
+    for where, line in read_lines(path):
+        try:
+            words = shlex.split(line, comments=True)
+        except ValueError as e:
+            raise SetupError(f"{where}: {e}") from None
+        said, refuses = {}, {}
         for word in words[1:]:
             key, _, value = word.partition("=")
             values = value.split(",")
-            if key not in known or key in said or not set(values) <= set(known[key]):
+            refused = read_refusal(value) if key == "refuses" else None
+            if refused and refused[0] not in refuses:
+                refuses[refused[0]] = refused[1]
+            elif key in known and key not in said and set(values) <= set(known[key]):
+                said[key] = values
+            else:
                 raise SetupError(f"{where}: {word!r} is not understood")
-            said[key] = values
         base = os.path.dirname(path)
         versions = said.get("clang")
         for f in expand(os.path.join(base, words[0])):
             inputs.append(Input(f, os.path.relpath(f, base or "."), said.get("targets"),
-                                versions and [int(v) for v in versions],
-                                tuple(said.get("refuses", ()))))
+                                versions and [int(v) for v in versions], refuses))
     return inputs
 
 
 def read_inputs(args):
     """All Inputs of the command line."""
     inputs = read_list(args.list) if args.list else []
-    inputs += [Input(f, f, None, None, ()) for pattern in args.files for f in expand(pattern)]
+    inputs += [Input(f, f, None, None, {}) for pattern in args.files for f in expand(pattern)]
     if not inputs:
         raise SetupError("nothing to compare: no file is named")
     twice = [name for name, n in Counter(os.path.realpath(i.path) for i in inputs).items() if n > 1]
@@ -325,39 +421,61 @@ def read_inputs(args):
 
 
 def numbers_of(outcomes, own):
-    """The lines, after the target and the compiler, that record what was compared: a dict of
-    {`inputs` or another name, or (`rule`, name): number}."""
+    """What a run compared, and what it did not: a dict of {`inputs` or another name, or (`rule`,
+    name), or (a word of NOT_COMPARED, text): number}; with own, the number of what was not is
+    None."""
     results = [o.result for o in outcomes]
     if own:
-        return {name: sum(r.own[name] for r in results) for name in FLOORS}
-    numbers = {"inputs": len(outcomes), **{name: sum(getattr(r, name) for r in results)
-                                           for name in COUNTS[1:]}}
-    rules = sum((r.rules for r in results), Counter())
-    numbers.update({("rule", name): rules[name] for name in sorted(rules)})
+        numbers = {name: sum(r.own[name] for r in results) for name in FLOORS}
+    else:
+        numbers = {"inputs": len(outcomes), **{name: sum(getattr(r, name) for r in results)
+                                               for name in COUNTS[1:]}}
+        rules = sum((r.rules for r in results), Counter())
+        numbers.update({("rule", name): rules[name] for name in sorted(rules)})
+    for word, field, _ in NOT_COMPARED:
+        total = sum((getattr(r, field) for r in results), Counter())
+        numbers.update({(word, what): None if own else total[what] for what in sorted(total)})
     return numbers
 
 
 def lines_of(key, numbers):
     """The lines that record the numbers of key, (target, compiler)."""
     start = " ".join(key)
-    counts = " ".join(f"{k}={n}" for k, n in numbers.items() if isinstance(k, str))
-    return [f"{start} {counts}"] + [f"{start} rule {k[1]} {n}" for k, n in numbers.items()
-                                    if not isinstance(k, str)]
+    lines = [f"{start} " + " ".join(f"{k}={n}" for k, n in numbers.items() if isinstance(k, str))]
+    for k, n in numbers.items():
+        if not isinstance(k, str):
+            word, what = k
+            lines.append(f"{start} {word} {what} {n}" if word == "rule" else
+                         f"{start} {word} {what}" if n is None else f"{start} {word} {n} {what}")
+    return lines
 
 
 def read_recorded(path, names):
     """{(target, compiler): numbers} of a file of --expected or --floor; names are those of its
     first line of each."""
     recorded = {}
-    for where, words in read_lines(path):
-        numbers = recorded.setdefault(tuple(words[:2]), {})
-        m = re.fullmatch(" ".join(rf"{n}=(\d+)" for n in names), " ".join(words[2:]))
-        if m and words[0] in TARGETS:
+    counts = re.compile(" ".join(rf"{n}=(\d+)" for n in names))
+    words = "|".join(word for word, _, _ in NOT_COMPARED)
+    other = re.compile(rf"(?P<word>rule) (?P<what>\S+) (?P<n>\d+)|(?P<word2>{words}) "
+                       r"(?P<n2>\d+) (?P<what2>.+)" if names is COUNTS else
+                       rf"(?P<word>{words}) (?P<what>\D.*)")
+    for where, line in read_lines(path):
+        target, compiler, rest = (line.split(" ", 2) + ["", ""])[:3]
+        numbers = recorded.setdefault((target, compiler), {})
+        m, o = counts.fullmatch(rest), other.fullmatch(rest)
+        if m and target in TARGETS:
             new = dict(zip(names, map(int, m.groups())))
-        elif names is COUNTS and len(words) == 5 and words[2] == "rule" and words[4].isdigit():
-            new = {("rule", words[3]): int(words[4])}
+            nothing = not all(new[n] for n in names if n not in ("files", "functions"))
+        elif o and target in TARGETS:
+            said = o.groupdict()
+            number = said.get("n") or said.get("n2")
+            new = {(said["word"] or said["word2"], said["what"] or said["what2"]):
+                   number and int(number)}
+            nothing = number is not None and int(number) == 0
         else:
             raise SetupError(f"{where}: the line is not understood")
+        if nothing:
+            raise SetupError(f"{where}: the line records nothing")
         if numbers.keys() & new.keys():
             raise SetupError(f"{where}: recorded twice")
         numbers.update(new)
@@ -370,8 +488,12 @@ def judge(recorded, numbers, floor):
         return ["nothing is recorded for it"]
     wrong = []
     for name in {**recorded, **numbers}:
-        was, now = recorded.get(name, 0), numbers.get(name, 0)
         shown = name if isinstance(name, str) else " ".join(name)
+        if floor and not isinstance(name, str):
+            if name not in recorded:
+                wrong.append(f"{shown}: such a thing is not recorded")
+            continue
+        was, now = recorded.get(name, 0), numbers.get(name, 0)
         if floor and now * 100 < was * (100 - FLOOR_PERCENT):
             wrong.append(f"{shown}: {now}, more than {FLOOR_PERCENT} percent less than the "
                          f"recorded {was}")
@@ -391,7 +513,7 @@ def write_recorded(path, numbers, names):
     rest = dict(numbers)
     out = []
     for line in lines:
-        key = tuple(line.partition("#")[0].split()[:2])
+        key = None if is_comment(line) else tuple(line.split(" ", 2)[:2])
         if key in rest:
             out += lines_of(key, rest.pop(key))
         elif key not in numbers:
@@ -480,8 +602,9 @@ def find_clang(args, runner, empty):
     return chosen, min(KNOWN_CLANGS, key=lambda v: abs(v - major)), None
 
 
-def report(name, outcomes, items):
-    """Print what came of the files of a target; return whether all is equal."""
+def report(name, outcomes, items, own_counted):
+    """Print what came of the files of a target; return whether all is equal, and something was
+    compared, with own_counted in the directory of --own too."""
     for item, outcome in zip(items, outcomes):
         for failure in outcome.failures:
             print(f"{item.name}: {failure}")
@@ -497,11 +620,15 @@ def report(name, outcomes, items):
     own = sum((r.own for r in results), Counter())
     if own:
         print("  of them in the project " + ", ".join(f"{own[n]} {n}" for n in FLOORS))
-    for title, field in (("rule", "rules"), ("not in Clang's output:", "not_in_clang"),
-                         ("not in subc's dump:", "not_in_subc"), ("DIFFERENT:", "kinds")):
+    for title, field in (("rule", "rules"), *((t, f) for _, f, t in NOT_COMPARED),
+                         ("DIFFERENT:", "kinds")):
         total = sum((getattr(r, field) for r in results), Counter())
         for what, n in sorted(total.items()):
             print(f"  {title} {what} {n}")
+    if not counts["nodes"] or own_counted and not own["nodes"]:
+        print(f"{name}: nothing " + ("in the project " if counts["nodes"] else "") +
+              "was compared")
+        return False
     return not any(o.failures or o.result.kinds for o in outcomes)
 
 
@@ -549,9 +676,9 @@ def run(args, work):
         key = (compiler.target, mine[0][0][0].label)
         items, results = [t[1] for t, _ in mine], [o for _, o in mine]
         for item, outcome in mine:
-            if not outcome.failures and under(item[1].path, args.own):
+            if not outcome.failures and not outcome.refused and under(item[1].path, args.own):
                 outcome.result.own["files"] += 1
-        ok = report(" ".join(key), results, items) and ok
+        ok = report(" ".join(key), results, items, bool(args.own)) and ok
         numbers[key] = numbers_of(results, args.own)
         if path:
             for wrong in judge(recorded.get(key), numbers[key], bool(args.floor)):

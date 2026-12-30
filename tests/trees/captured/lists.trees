@@ -1,0 +1,57 @@
+trees
+0	RecordDecl	name=Inner	file=lists.c	decl=8	tag=struct	complete=1
+1	FieldDecl	name=a	type=int	decl=9
+1	FieldDecl	name=b	type=int[2]	decl=5
+0	RecordDecl	name=Outer	file=lists.c	decl=10	tag=struct	complete=1
+1	FieldDecl	name=inner	type=struct Inner	decl=6
+1	FieldDecl	name=z	type=int	decl=3
+0	FunctionDecl	name=elided_update	file=lists.c	type=void (struct Inner)	decl=11
+1	ParmVarDecl	name=x	type=struct Inner	decl=2
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=y	type=struct Outer[2]	decl=1
+4	InitListExpr	type=struct Outer[2]	category=prvalue
+5	InitListExpr	type=struct Outer	category=prvalue	first=0	last=0
+6	DesignatedInitUpdateExpr	type=struct Inner	category=prvalue	elided=1
+7	ImplicitCastExpr	type=struct Inner	category=prvalue	cast=LValueToRValue
+8	DeclRefExpr	type=struct Inner	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=struct Inner
+7	InitListExpr	type=struct Inner	category=prvalue
+8	IntegerLiteral	type=int	category=prvalue	value=1
+8	InitListExpr	type=int[2]	category=prvalue
+9	IntegerLiteral	type=int	category=prvalue	value=2	first=0	last=0
+9	NoInitExpr	type=int	category=prvalue	first=1	last=1
+6	ImplicitValueInitExpr	type=int	category=prvalue
+5	ImplicitValueInitExpr	type=struct Outer	category=prvalue	first=1	last=1
+0	FunctionDecl	name=make	file=lists.c	type=struct Outer (void)	decl=4
+1	null
+0	FunctionDecl	name=struct_value_member	file=lists.c	type=int (void)	decl=12
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	MemberExpr	type=int	category=prvalue	name=z	index=1	decl=3
+5	CallExpr	type=struct Outer	category=prvalue
+6	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+7	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=4	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	ArraySubscriptExpr	type=int	category=lvalue
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+7	MemberExpr	type=int[2]	category=prvalue	name=b	index=1	decl=5
+8	MemberExpr	type=struct Inner	category=prvalue	name=inner	index=0	decl=6
+9	CallExpr	type=struct Outer	category=prvalue
+10	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+11	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=4	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+6	IntegerLiteral	type=int	category=prvalue	value=1
+0	FunctionDecl	name=ranges	file=lists.c	type=void (void)	decl=13
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=x	type=struct Inner[3]	decl=7
+4	InitListExpr	type=struct Inner[3]	category=prvalue
+5	InitListExpr	type=struct Inner	category=prvalue	first=0	last=1
+6	IntegerLiteral	type=int	category=prvalue	value=1
+6	InitListExpr	type=int[2]	category=prvalue
+7	IntegerLiteral	type=int	category=prvalue	value=2	first=0	last=0
+7	ImplicitValueInitExpr	type=int	category=prvalue	first=1	last=1
+5	InitListExpr	type=struct Inner	category=prvalue	first=2	last=2
+6	IntegerLiteral	type=int	category=prvalue	value=3
+6	ImplicitValueInitExpr	type=int[2]	category=prvalue
+end	functions=3	declarations=6	nodes=55

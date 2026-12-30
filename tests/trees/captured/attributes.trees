@@ -1,0 +1,23 @@
+trees
+0	FunctionDecl	name=label_attribute	file=attributes.c	type=void (void)	decl=3
+1	CompoundStmt
+2	GotoStmt	label=1	name=end
+2	LabelStmt	label=1	name=end
+3	Attr	name=unused
+3	NullStmt
+0	RecordDecl	name=dropped_attribute	file=attributes.c	decl=4	tag=struct	complete=1
+1	FieldDecl	name=member	type=int	decl=5
+2	Attr	name=packed
+0	FunctionDecl	name=dropped_and_kept	file=attributes.c	type=int (int)	decl=6
+1	ParmVarDecl	name=x	type=int	decl=7
+1	null
+1	Attr	name=hot
+1	Attr	name=pure
+0	FunctionDecl	name=loop_hint	file=attributes.c	type=void (int)	decl=8
+1	ParmVarDecl	name=n	type=int	decl=2
+1	CompoundStmt
+2	WhileStmt
+3	UnaryOperator	type=int	category=prvalue	op=--	postfix=1
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=n	decltype=int
+3	NullStmt
+end	functions=2	declarations=4	nodes=21

@@ -11,21 +11,21 @@ VERSION is that of the macros it tells, FAKE_VERSION: `18` (without it) or anoth
 `gcc`, or `none`, which fails. What else they do is in FAKE_SUBC and FAKE_CLANG, each with words for
 the run that writes the trees (after `E:` for subc's -E): `status=N`, `stderr=TEXT` with `_` for a
 space, `signal=NAME`, `sleep=SECONDS`, `lines=N` (no more than the first N lines). With
-FAKE_SANITIZER subc starts only without the limit of the address space. They log each run of theirs
-that is no question about themselves in FAKE_LOG.
+FAKE_SANITIZER subc starts only without the limit of the address space. FAKE_ONLY is the one input
+that FAKE_SUBC and FAKE_CLANG are for, all if it is not there. They log each run of theirs that is
+no question about themselves in FAKE_LOG.
 
     fake_tree_tools.py --capture DIR --subc SUBC --clang CLANG...
 
-writes these files for each C file in DIR, for each CLANG. Of Clang's output only the places that
-tell the file of a declaration are kept (all of them for files.c), and its ids are numbered.
+writes these files for each C file in DIR, for each CLANG, for x86-64 Linux but for the files that
+CAPTURED_FOR names. Of Clang's output only the places that tell the file of a declaration are kept
+(all of them for files.c), and its ids are numbered.
 """
 
-import json
 import os
 import re
 import resource
 import signal
-import subprocess
 import sys
 import time
 
@@ -35,6 +35,8 @@ sys.dont_write_bytecode = True
 TEXT_NAME = "@TEXT@"
 # The files whose captures keep every place.
 ALL_PLACES = ("files",)
+# {capture: its target}, where it is not the usual one.
+CAPTURED_FOR = {"va_list": "aarch64-linux-gnu"}
 
 
 def behave(words):
@@ -55,10 +57,20 @@ def behave(words):
     return status, lines
 
 
+def name_of(text):
+    """The name of the capture that a preprocessed text is of."""
+    with open(text, encoding="utf-8") as f:
+        return re.match(r'# 1 "([^"]*)\.c"', f.readline()).group(1)
+
+
+def words_for(variable, name):
+    """The words of FAKE_SUBC or FAKE_CLANG for a run on the capture name."""
+    return os.environ.get(variable, "") if os.environ.get("FAKE_ONLY", name) == name else ""
+
+
 def write_captured(end, text, words):
     """Write the captured output for the preprocessed text; return the status."""
-    with open(text, encoding="utf-8") as f:
-        name = re.match(r'# 1 "([^"]*)\.c"', f.readline()).group(1)
+    name = name_of(text)
     status, count = behave(words)
     with open(os.path.join(os.environ["FAKE_DIR"], name + end), encoding="utf-8",
               newline="\n") as f:
@@ -94,15 +106,17 @@ def play_subc(args):
     log("subc", args)
     if starts():
         return 1
-    words = os.environ.get("FAKE_SUBC", "")
     if "-E" in args:
         name = os.path.basename(args[-1])
+        words = words_for("FAKE_SUBC", name[:-2])
         with open(args[-1], encoding="utf-8") as f:
             text = f.read()
-        status, _ = behave(words[2:] if words.startswith("E:") else "")
-        if status == 0:
-            sys.stdout.write(f'# 1 "{name}"\n{text}')
+        status, count = behave(words[2:] if words.startswith("E:") else "")
+        if status == 0 or count is not None:
+            lines = f'# 1 "{name}"\n{text}'.splitlines(keepends=True)
+            sys.stdout.write("".join(lines[:count]))
         return status
+    words = words_for("FAKE_SUBC", name_of(args[-1]))
     return write_captured(".trees", args[-1], "" if words.startswith("E:") else words)
 
 
@@ -126,7 +140,7 @@ def play_clang(args):
         print("".join(f"#define {m}\n" for m in macros), end="")
         return 0
     log("clang", args)
-    words = os.environ.get("FAKE_CLANG", "")
+    words = words_for("FAKE_CLANG", name_of(args[-1]))
     if "-ast-dump=json" not in args:
         return behave(words)[0]
     known = version if version in ("18", "23") else "18"
@@ -159,13 +173,18 @@ def without_places(j, depth=0):
 
 def capture(directory, subc, clangs):
     """Write the outputs of the real programs for the C files of directory."""
+    # Not for the programs that are played, which start hundreds of times.
+    import json  # pylint: disable=import-outside-toplevel
+    import subprocess  # pylint: disable=import-outside-toplevel
+
     def run(cmd):
         return subprocess.run(cmd, stdout=subprocess.PIPE, check=True).stdout.decode()
 
     for name in sorted(f[:-2] for f in os.listdir(directory) if f.endswith(".c")):
         base = os.path.join(directory, name)
         text = f"{base}.i"
-        options = ["--target=x86_64-linux-gnu", "-w", "-fsyntax-only"]
+        target = CAPTURED_FOR.get(name, "x86_64-linux-gnu")
+        options = [f"--target={target}", "-w", "-fsyntax-only"]
         try:
             preprocessed = run([subc, options[0], "-E", f"{base}.c"])
             with open(text, "w", encoding="utf-8") as f:

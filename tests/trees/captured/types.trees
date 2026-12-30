@@ -1,0 +1,60 @@
+trees
+0	FunctionDecl	name=stop	file=types.c	type=void (void)	storage=extern	noreturn=1	decl=1
+1	null
+0	FunctionDecl	name=noreturn_type	file=types.c	type=void (void)	decl=6
+1	CompoundStmt
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+0	RecordDecl	file=types.c	type=struct (unnamed struct at types.c:3:1)	decl=7	tag=struct	complete=1
+1	RecordDecl	type=struct (unnamed struct at types.c:3:10)	decl=8	tag=struct	complete=1
+2	FieldDecl	name=a	type=int	decl=9
+1	FieldDecl	type=struct (unnamed struct at types.c:3:10)	desugared=struct (unnamed at types.c:3:10)	decl=10
+0	VarDecl	name=unnamed_tag	file=types.c	type=struct (unnamed struct at types.c:3:1)	desugared=struct (unnamed at types.c:3:1)	decl=11
+1	null
+0	VarDecl	name=pointer_bracket	file=types.c	type=int *const [2]	decl=12
+1	null
+0	VarDecl	name=size_names	file=types.c	type=unsigned long	decl=13
+1	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int
+0	FunctionDecl	name=atomic_cast	file=types.c	type=void (int)	decl=14
+1	ParmVarDecl	name=x	type=int	decl=2
+1	CompoundStmt
+2	CStyleCastExpr	type=int	category=prvalue	cast=NoOp
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+0	TypedefDecl	name=Callback	file=types.c	type=int (int)	decl=15
+0	FunctionDecl	name=old_style	file=types.c	type=Callback *(int)	decl=3
+1	ParmVarDecl	name=a	type=int	decl=16
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=Callback *	category=prvalue	cast=NullToPointer
+4	IntegerLiteral	type=int	category=prvalue	value=0
+0	FunctionDecl	name=knr_typedef	file=types.c	type=void (void)	decl=17
+1	CompoundStmt
+2	CallExpr	type=Callback *	category=prvalue
+3	ImplicitCastExpr	type=Callback *(*)()	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=Callback *()	category=prvalue	decl=3	declkind=FunctionDecl	name=old_style	decltype=Callback *(int)
+3	IntegerLiteral	type=int	category=prvalue	value=1
+0	RecordDecl	file=types.c	type=struct Tagged	decl=18	tag=struct	complete=1
+1	FieldDecl	name=member	type=int	decl=4
+0	TypedefDecl	name=Tagged	file=types.c	type=struct Tagged	desugared=Tagged	decl=19
+0	FunctionDecl	name=typedef_tag	file=types.c	type=int (Tagged)	decl=20
+1	ParmVarDecl	name=tagged	type=Tagged	decl=5
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	MemberExpr	type=int	category=lvalue	name=member	index=0	decl=4
+5	DeclRefExpr	type=Tagged	category=lvalue	decl=5	declkind=ParmVarDecl	name=tagged	decltype=Tagged
+0	FunctionDecl	name=go_on	file=types.c	type=void (void)	storage=extern	decl=21
+1	null
+0	VarDecl	name=noreturn_conversion	file=types.c	type=void (*)(void)	decl=22
+1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+2	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+0	VarDecl	name=noreturn_address	file=types.c	type=void (*)(void)	decl=23
+1	UnaryOperator	type=void (*)(void)	category=prvalue	op=&
+2	ParenExpr	type=void (void)	category=prvalue
+3	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+0	VarDecl	name=no_conversion	file=types.c	type=void (*)(void)	decl=24
+1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+2	DeclRefExpr	type=void (void)	category=prvalue	decl=21	declkind=FunctionDecl	name=go_on	decltype=void (void)
+end	functions=5	declarations=17	nodes=58

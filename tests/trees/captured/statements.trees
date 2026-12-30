@@ -1,0 +1,91 @@
+trees
+0	FunctionDecl	name=variadic	file=statements.c	type=int (const char *, ...)	decl=6
+1	ParmVarDecl	name=text	type=const char *	decl=7
+1	null
+0	FunctionDecl	name=statements	file=statements.c	type=int (int, int *)	decl=8
+1	ParmVarDecl	name=x	type=int	decl=2
+1	ParmVarDecl	name=q	type=int *	decl=3
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=text	type=char[4]	decl=1
+4	null
+2	IfStmt
+3	BinaryOperator	type=int	category=prvalue	op=&&
+4	BinaryOperator	type=int	category=prvalue	op=>
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+5	IntegerLiteral	type=int	category=prvalue	value=1
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=3	declkind=ParmVarDecl	name=q	decltype=int *
+3	GotoStmt	label=4	name=end
+3	NullStmt
+2	WhileStmt
+3	UnaryOperator	type=int	category=prvalue	op=--	postfix=1
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+3	BreakStmt
+2	DoStmt
+3	ContinueStmt
+3	IntegerLiteral	type=int	category=prvalue	value=0
+2	ForStmt
+3	DeclStmt
+4	VarDecl	name=i	type=int	decl=5
+5	IntegerLiteral	type=int	category=prvalue	value=0
+3	BinaryOperator	type=int	category=prvalue	op=<
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=VarDecl	name=i	decltype=int
+4	IntegerLiteral	type=int	category=prvalue	value=4
+3	UnaryOperator	type=int	category=prvalue	op=++	postfix=1
+4	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=VarDecl	name=i	decltype=int
+3	BinaryOperator	type=char	category=prvalue	op==
+4	ArraySubscriptExpr	type=char	category=lvalue
+5	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+6	DeclRefExpr	type=char[4]	category=lvalue	decl=1	declkind=VarDecl	name=text	decltype=char[4]
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=VarDecl	name=i	decltype=int
+4	CStyleCastExpr	type=char	category=prvalue	cast=IntegralCast
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=VarDecl	name=i	decltype=int
+2	ForStmt
+3	null
+3	null
+3	null
+3	BreakStmt
+2	SwitchStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+3	CompoundStmt
+4	CaseStmt	constant=1
+5	IntegerLiteral	type=int	category=prvalue	value=1
+5	null
+5	BinaryOperator	type=int *	category=prvalue	op==
+6	DeclRefExpr	type=int *	category=lvalue	decl=3	declkind=ParmVarDecl	name=q	decltype=int *
+6	UnaryOperator	type=int *	category=prvalue	op=&
+7	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+4	AttributedStmt
+5	Attr	name=fallthrough
+5	NullStmt
+4	CaseStmt	constant=99
+5	CharacterLiteral	type=int	category=prvalue	value=99
+5	null
+5	CompoundAssignOperator	type=int	category=prvalue	op=+=	compute=double
+6	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+6	FloatingLiteral	type=double	category=prvalue	bits=4000000000000000
+4	DefaultStmt
+5	CallExpr	type=int	category=prvalue
+6	ImplicitCastExpr	type=int (*)(const char *, ...)	category=prvalue	cast=FunctionToPointerDecay
+7	DeclRefExpr	type=int (const char *, ...)	category=prvalue	decl=6	declkind=FunctionDecl	name=variadic	decltype=int (const char *, ...)
+6	ImplicitCastExpr	type=const char *	category=prvalue	cast=NoOp
+7	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+8	StringLiteral	type=char[3]	category=lvalue	units=25 73
+6	ImplicitCastExpr	type=const char *	category=prvalue	cast=ArrayToPointerDecay
+7	PredefinedExpr	type=const char[11]	category=lvalue	name=__func__
+8	StringLiteral	type=const char[11]	category=lvalue	units=73 74 61 74 65 6d 65 6e 74 73
+6	UnaryOperator	type=long	category=prvalue	op=-
+7	IntegerLiteral	type=long	category=prvalue	value=1
+6	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+7	DeclRefExpr	type=char[4]	category=lvalue	decl=1	declkind=VarDecl	name=text	decltype=char[4]
+2	LabelStmt	label=4	name=end
+3	ReturnStmt
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+end	functions=1	declarations=2	nodes=89

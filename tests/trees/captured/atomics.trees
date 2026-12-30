@@ -1,0 +1,53 @@
+trees
+0	FunctionDecl	name=atomic_call	file=atomics.c	type=_Bool (_Atomic(int) *, int *)	decl=11
+1	ParmVarDecl	name=a	type=_Atomic(int) *	decl=2
+1	ParmVarDecl	name=b	type=int *	decl=3
+1	CompoundStmt
+2	ReturnStmt
+3	CallExpr	type=_Bool	category=prvalue
+4	ImplicitCastExpr	type=void (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+5	DeclRefExpr	type=void ()	category=prvalue	decl=1	declkind=FunctionDecl	name=__c11_atomic_compare_exchange_weak	decltype=void ()
+4	ImplicitCastExpr	type=_Atomic(int) *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=_Atomic(int) *	category=lvalue	decl=2	declkind=ParmVarDecl	name=a	decltype=_Atomic(int) *
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=3	declkind=ParmVarDecl	name=b	decltype=int *
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	IntegerLiteral	type=int	category=prvalue	value=2
+4	IntegerLiteral	type=int	category=prvalue	value=0
+0	FunctionDecl	name=atomic_flag	file=atomics.c	type=void (char *, int *)	decl=12
+1	ParmVarDecl	name=x	type=char *	decl=5
+1	ParmVarDecl	name=y	type=int *	decl=7
+1	CompoundStmt
+2	CallExpr	type=_Bool	category=prvalue
+3	ImplicitCastExpr	type=_Bool (*)(volatile void *, int)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=_Bool (volatile void *, int)	category=prvalue	decl=4	declkind=FunctionDecl	name=__atomic_test_and_set	decltype=_Bool (volatile void *, int)
+3	ImplicitCastExpr	type=volatile void *	category=prvalue	cast=BitCast
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=char *	category=lvalue	decl=5	declkind=ParmVarDecl	name=x	decltype=char *
+3	IntegerLiteral	type=int	category=prvalue	value=5
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(volatile void *, int)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=void (volatile void *, int)	category=prvalue	decl=6	declkind=FunctionDecl	name=__atomic_clear	decltype=void (volatile void *, int)
+3	ImplicitCastExpr	type=volatile void *	category=prvalue	cast=BitCast
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=7	declkind=ParmVarDecl	name=y	decltype=int *
+3	IntegerLiteral	type=int	category=prvalue	value=5
+0	FunctionDecl	name=variadic	file=atomics.c	type=int (int, ...)	decl=8
+1	ParmVarDecl	type=int	decl=13
+1	null
+0	FunctionDecl	name=atomic_float_argument	file=atomics.c	type=void (_Atomic(float), float)	decl=14
+1	ParmVarDecl	name=x	type=_Atomic(float)	decl=9
+1	ParmVarDecl	name=y	type=float	decl=10
+1	CompoundStmt
+2	CallExpr	type=int	category=prvalue
+3	ImplicitCastExpr	type=int (*)(int, ...)	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=int (int, ...)	category=prvalue	decl=8	declkind=FunctionDecl	name=variadic	decltype=int (int, ...)
+3	IntegerLiteral	type=int	category=prvalue	value=1
+3	ImplicitCastExpr	type=double	category=prvalue	cast=FloatingCast
+4	ImplicitCastExpr	type=float	category=prvalue	cast=AtomicToNonAtomic
+5	ImplicitCastExpr	type=_Atomic(float)	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=_Atomic(float)	category=lvalue	decl=9	declkind=ParmVarDecl	name=x	decltype=_Atomic(float)
+3	ImplicitCastExpr	type=double	category=prvalue	cast=FloatingCast
+4	ImplicitCastExpr	type=float	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=float	category=lvalue	decl=10	declkind=ParmVarDecl	name=y	decltype=float
+end	functions=3	declarations=4	nodes=51

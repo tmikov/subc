@@ -1,0 +1,232 @@
+"""
+tree_nearest.py - for tests/trees/test_compare_trees.py: for each rule of utils/tree_rules.py,
+differences that are like the one it is for and are none of its. Each must be reported.
+"""
+
+import re
+
+# {rule: [(the capture, Clang's version, the side, the declaration, what is changed in it, into
+# what, what is reported)]}: differences that are like the one of the rule, and are none of its.
+NEAREST = {
+    "noreturn-type": [
+        ("types", 18, "clang", "stop", "void (void) __attribute__((noreturn))",
+         "void (int) __attribute__((noreturn))", "stop: FunctionDecl: type"),
+        ("types", 18, "clang", "stop", " __attribute__((noreturn))", "",
+         "stop: FunctionDecl: noreturn: - | 1"),
+        ("types", 18, "subc", "stop", "\tnoreturn=1", "", "stop: FunctionDecl: noreturn: 1 | -")],
+    "unnamed-tag": [
+        ("types", 18, "subc", "unnamed struct", "types.c:3:10)", "types.c:3:11)",
+         "FieldDecl: type"),
+        ("types", 18, "subc", "unnamed struct", "type=struct (", "type=union (",
+         "FieldDecl: type"),
+        ("types", 18, "clang", "unnamed_tag", "struct (unnamed struct at",
+         "struct (unnamed union at", "unnamed_tag: VarDecl: type")],
+    "pointer-bracket": [
+        ("types", 18, "clang", "pointer_bracket", "*const[2]", "*const[3]", "VarDecl: type"),
+        ("types", 18, "clang", "pointer_bracket", "*const[2]", "*volatile[2]", "VarDecl: type")],
+    "size-names": [
+        ("types", 23, "clang", "size_names", "__size_t", "__ptrdiff_t", "TraitExpr: type"),
+        ("types", 23, "clang", "size_names", '"desugaredQualType": "unsigned long"',
+         '"desugaredQualType": "unsigned int"', "TraitExpr: type")],
+    "string-initializer": [
+        ("strings", 18, "clang", "string_initializer", "char[6]", "char[5]", "type"),
+        ("strings", 18, "clang", "string_initializer", '"prvalue"', '"lvalue"', "category"),
+        ("strings", 18, "subc", "string_initializer", "init=char[6]", "init=char[5]", "type"),
+        ("strings", 18, "subc", "string_initializer", "units=61 62 63", "units=61 62 64",
+         "StringLiteral: units: 61 62 63 | 61 62 64"),
+        ("strings", 18, "subc", "string_initializer", "\tinit=char[6]", "", "ParenExpr: type")],
+    "builtin-declaration": [
+        ("builtins", 18, "clang", "builtin_declaration",
+         "void *(void *, const void *, unsigned long)",
+         "void *(void *, const void *, unsigned int)", "DeclRefExpr: type"),
+        ("builtins", 18, "clang", "builtin_declaration", '"castKind": "BitCast"',
+         '"castKind": "NoOp"',
+         "ImplicitCastExpr: cast"),
+        ("builtins", 18, "subc", "builtin_declaration", "desugared=unsigned long",
+         "desugared=unsigned int", "ImplicitCastExpr: type"),
+        ("builtins", 18, "subc", "memcpy", "size_t", "Callback", "memcpy: FunctionDecl: type"),
+        ("builtins", 18, "subc", "builtin_result", "compute=size_t", "compute=int",
+         "CompoundAssignOperator: compute: unsigned long | int"),
+        ("builtins", 18, "clang", "strlen", '"previousDecl"', '"mangledName"',
+         "builtin_result: CompoundStmt/CompoundAssignOperator: compute: unsigned long | size_t")],
+    "wide-enumeration": [
+        ("operands", 18, "clang", "Wide", '"int"', '"long"', "EnumConstantDecl: type: long | uns"),
+        ("operands", 18, "clang", "Wide", '"unsigned int"', '"int"',
+         "EnumConstantDecl: type: int |"),
+        ("operands", 18, "subc", "Enumerator_tag", "name=NEXT\ttype=int",
+         "name=NEXT\ttype=unsigned int", "EnumConstantDecl: type: int | unsigned int"),
+        ("operands", 18, "clang", "wide_enumeration", '"castKind": "IntegralCast"',
+         '"castKind": "NoOp"', "wide_enumeration: ")],
+    "atomic-cast": [
+        ("types", 18, "clang", "atomic_cast", "_Atomic(int)", "_Atomic(long)", "CastExpr: type"),
+        ("types", 18, "clang", "atomic_cast", "_Atomic(int)", "const int", "CastExpr: type"),
+        ("types", 18, "clang", "atomic_cast", '"qualType": "_Atomic(int)"',
+         '"desugaredQualType": "_Atomic(int)", "qualType": "_Atomic(long)"', "CastExpr: type")],
+    "knr-typedef": [
+        ("types", 18, "clang", "knr_typedef", "Callback *(int)", "Tagged *(int)", "type"),
+        ("types", 18, "subc", "knr_typedef", "type=Callback *()", "type=Callback *(long)",
+         "DeclRefExpr: type"),
+        ("types", 18, "both", "knr_typedef", "Callback", "Tagged", "DeclRefExpr: type")],
+    "typedef-tag": [
+        ("types", 23, "clang", "typedef_tag", "struct Tagged", "struct Other", "ParmVarDecl: type"),
+        ("types", 23, "subc", "typedef_tag", "\ttype=Tagged", "\ttype=Tagged\tdesugared=int",
+         "ParmVarDecl: type")],
+    "constant-expr": [
+        ("operands", 18, "clang", "constant_expr", '"kind": "ConstantExpr",',
+         '"kind": "ConstantExpr", "value": "4",', "CaseStmt: constant: 4 | 3"),
+        ("operands", 18, "clang", "constant_expr", '"value": "2"', '"value": "3"',
+         "CaseStmt/BinaryOperator/IntegerLiteral: value: 3 | 2")],
+    "opaque-value": [
+        ("operands", 18, "clang", "opaque_value", '"kind": "OpaqueValueExpr"',
+         '"kind": "ParenExpr"',
+         "ParenExpr where the value of the first operand is")],
+    "atomic-call": [
+        ("atomics", 18, "clang", "atomic_call", "exchange_weak", "exchange_strong",
+         "kind: AtomicExpr | CallExpr"),
+        ("atomics", 18, "clang", "atomic_call", '"value": "2"', '"value": "3"',
+         "CallExpr/IntegerLiteral: value: 3 | 2"),
+        ("atomics", 18, "subc", "atomic_call", "cast=BuiltinFnToFnPtr", "cast=NoOp",
+         "kind: AtomicExpr | CallExpr")],
+    "atomic-flag": [
+        ("atomics", 23, "clang", "atomic_flag", '"castKind": "BitCast"',
+         '"castKind": "IntegralToPointer"', "ImplicitCastExpr"),
+        ("atomics", 23, "clang", "atomic_flag", '"qualType": "char *"', '"qualType": "int *"',
+         "type")],
+    "atomic-float-argument": [
+        ("atomics", 18, "subc", "atomic_float_argument", "type=double\tcategory=prvalue\tcast",
+         "type=long double\tcategory=prvalue\tcast", "cast: AtomicToNonAtomic | FloatingCast"),
+        ("atomics", 18, "clang", "atomic_float_argument", '"castKind": "FloatingCast"',
+         '"castKind": "NoOp"', "cast: NoOp | FloatingCast"),
+        ("atomics", 18, "both", "atomic_float_argument", "float", "_Float16",
+         "cast: AtomicToNonAtomic | FloatingCast")],
+    "elided-update": [
+        ("lists", 18, "subc", "elided_update", "\telided=1", "",
+         "kind: InitListExpr | DesignatedInitUpdateExpr"),
+        ("lists", 18, "subc", "elided_update", "value=1", "value=5", "value: 1 | 5"),
+        ("lists", 18, "subc", "elided_update", "\tNoInitExpr", "\tNullStmt",
+         "kind: ImplicitValueInitExpr | NullStmt")],
+    "enumerator-tag": [
+        ("operands", 18, "clang", "Enumerator_tag", '"name": "Hidden",', '"name": "Shown",',
+         "Shown: RecordDecl: declaration: there | -"),
+        ("operands", 18, "clang", "Enumerator_tag", '"kind": "RecordDecl"', '"kind": "VarDecl"',
+         "VarDecl in it")],
+    "struct-value-member": [
+        ("lists", 23, "clang", "struct_value_member", '"name": "z"', '"name": "a"',
+         "MemberExpr: "),
+        ("lists", 23, "clang", "struct_value_member", '"valueCategory": "xvalue",\n',
+         '"valueCategory": "lvalue",\n', "MemberExpr"),
+        ("operands", 23, "clang", "opaque_value", '"kind": "BinaryConditionalOperator"',
+         '"kind": "ExprWithCleanups"', "unknown")],
+    "builtin-fn-type": [
+        ("builtins", 18, "clang", "builtin_fn_type", "<builtin fn type>", "<other fn type>",
+         "DeclRefExpr: type: <other fn type> | double (double)"),
+        ("builtins", 18, "clang", "builtin_fn_type", '"castKind": "BuiltinFnToFnPtr"',
+         '"castKind": "NoOp"', "DeclRefExpr: type: <builtin fn type> | double (double)"),
+        ("builtins", 18, "subc", "builtin_fn_type", "\ttype=double (double)",
+         "\ttype=double (float)", "DeclRefExpr: type: <builtin fn type> | double (float)"),
+        ("builtins", 18, "subc", "builtin_fn_type", "decltype=double (double)",
+         "decltype=double (float)", "DeclRefExpr: decltype: double (double) | double (float)")],
+    "builtin-nonnull": [
+        ("builtins", 23, "clang", "printf", "_Nonnull _Nonnull", "_Nonnull", "ParmVarDecl: type"),
+        ("builtins", 23, "clang", "printf", "_Nonnull _Nonnull", "_Nullable _Nullable",
+         "ParmVarDecl: type"),
+        ("builtins", 23, "clang", "printf", '"desugaredQualType": "const char *restrict"',
+         '"desugaredQualType": "const char *"', "ParmVarDecl: type"),
+        ("builtins", 23, "clang", "printf", "const char *restrict _Nonnull",
+         "const int *restrict _Nonnull", "ParmVarDecl: type"),
+        ("builtins", 23, "clang", "printf", '"previousDecl"', '"mangledName"',
+         "ParmVarDecl: type")],
+    "va-list-reference": [
+        ("va_list", 18, "clang", "va_list_reference", "__builtin_va_list &", "__builtin_va_list *",
+         "DeclRefExpr: decltype: "),
+        ("va_list", 18, "clang", "va_list_reference", "&, __builtin_va_list &", "&, int",
+         "DeclRefExpr: decltype: "),
+        # An argument that is taken by value is read.
+        ("va_list", 18, "clang", "va_list_reference", "&, __builtin_va_list &",
+         "&, __builtin_va_list", "ImplicitCastExpr: kind: "),
+        ("va_list", 18, "both", "va_list_reference", "__builtin_va_end", "__builtin_va_ends",
+         "ImplicitCastExpr: type: "),
+        ("va_list", 18, "subc", "va_list_reference", "cast=LValueToRValue", "cast=NoOp",
+         "ImplicitCastExpr")],
+    "array-literal": [
+        ("strings", 18, "clang", "pointer_literal", '"lvalue"', '"prvalue"',
+         "ImplicitCastExpr/CompoundLiteralExpr: category: prvalue | lvalue"),
+        ("strings", 18, "subc", "array_literal", "category=lvalue", "category=xvalue",
+         "category: prvalue | xvalue"),
+        ("strings", 18, "both", "array_literal", "int[2]", "int", "category: prvalue | lvalue")],
+    "dropped-attribute": [
+        ("attributes", 18, "clang", "dropped_attribute", '"AnnotateAttr"', '"AlignedAttr"',
+         "FieldDecl: attribute: aligned | -"),
+        ("attributes", 18, "subc", "dropped_attribute", "name=packed", "name=annotate",
+         "FieldDecl: attribute: packed | -"),
+        ("attributes", 18, "subc", "dropped_and_kept", "name=pure", "name=hot",
+         "FunctionDecl: attribute: pure | -")],
+    "noreturn-conversion": [
+        ("types", 18, "clang", "noreturn_conversion", '"castKind": "BitCast"', '"castKind": "NoOp"',
+         "ImplicitCastExpr: "),
+        ("types", 18, "clang", "noreturn_conversion", '"qualType": "void (*)(void)"',
+         '"qualType": "void (*)(int)"', "noreturn_conversion: "),
+        ("types", 18, "subc", "stop", "\tnoreturn=1", "", "noreturn_conversion: ImplicitCastExpr"),
+        ("types", 18, "subc", "stop", "\tnoreturn=1", "",
+         "noreturn_address: UnaryOperator: kind: ImplicitCastExpr | UnaryOperator")],
+    "string-braces": [
+        ("strings", 18, "subc", "string_braces", "units=61 62 63", "units=61 62 64",
+         "StringLiteral: units"),
+        ("strings", 18, "clang", "string_braces", "char[4]", "char[5]", "string_braces: "),
+        ("strings", 18, "clang", "string_braces", '"kind": "VarDecl"', '"kind": "FieldDecl"', ""),
+        ("strings", 18, "subc", "string_braces", "\tinit=char[4]", "",
+         "kind: InitListExpr | StringLiteral"),
+        ("strings", 18, "clang", "string_braces", '"prvalue"', '"lvalue"', "string_braces: ")],
+    "loop-hint": [
+        ("attributes", 18, "clang", "loop_hint", '"LoopHintAttr"', '"UnusedAttr"',
+         "kind: AttributedStmt | WhileStmt"),
+        ("attributes", 18, "clang", "loop_hint",
+         '"LoopHintAttr",\n                  "implicit": true,', '"UnusedAttr",',
+         "kind: AttributedStmt | WhileStmt"),
+        ("attributes", 18, "both", "loop_hint", "WhileStmt", "CompoundStmt",
+         "kind: AttributedStmt | CompoundStmt")],
+    "empty-declaration": [
+        ("attributes", 18, "clang", "EmptyDecl", '"kind": "EmptyDecl"',
+         '"kind": "EmptyDecl",\n      "name": "x"', "EmptyDecl"),
+        ("attributes", 18, "clang", "EmptyDecl", '"kind": "EmptyDecl"',
+         '"kind": "FileScopeAsmDecl"', "FileScopeAsmDecl")],
+    "complex-operand": [
+        ("operands", 23, "both", "complex_assignment", "-=", "<<=", "ImplicitCastExpr: "),
+        ("operands", 23, "subc", "complex_operand", "cast=FloatingRealToComplex",
+         "cast=IntegralRealToComplex", "ImplicitCastExpr: "),
+        ("operands", 23, "both", "complex_operand", "*", ",", "ImplicitCastExpr: ")],
+    "type-trait-types": [
+        ("operands", 23, "clang", "type_trait_types", '"kind": "BuiltinType"',
+         '"kind": "IntegerLiteral"', "unknown form (ValueError: children)")],
+    "label-attribute": [
+        ("attributes", 18, "subc", "label_attribute", "\tAttr\tname=unused", "\tNullStmt",
+         "LabelStmt: children"),
+        ("attributes", 23, "clang", "label_attribute", '"UnusedAttr"', '"DeprecatedAttr"',
+         "LabelStmt: attribute: deprecated | -"),
+        ("attributes", 23, "clang", "label_attribute", '"kind": "UnusedAttr"', '"kind": "NullStmt"',
+         "LabelStmt: children")],
+    "classify-type": [
+        ("builtins", 23, "both", "classify_type", "__builtin_classify_type", "__builtin_other",
+         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr")],
+}
+
+
+def change_in(text: str, side: str, name: str, old: str, new: str) -> str:
+    """Change a text in the declaration name of the file scope, everywhere in it; a name with
+    `unnamed` stands for the first declaration without one, and in Clang's a kind for a name."""
+    if side == "clang":
+        key = "kind" if name.endswith("Decl") else "name"
+        start = r"(?m)^    \{\n(?:(?!^    \}).*\n)*?^      \"" + key + r'": "' + name + \
+            r'",?\n(?:(?!^    \}).*\n)*^    \}'
+        found = [m for m in re.finditer(start, text) if '"isImplicit": true' not in m.group(0)]
+    else:
+        what = f"name={name}" if not name.startswith("unnamed") else r"file=[\w.]+"
+        found = list(re.finditer(rf"(?m)^0\t\w+\t{what}\t.*\n(?:[1-9].*\n)*", text))
+    m = found[0]
+    if old not in m.group(0):
+        return text
+    if side == "clang" and old == "*":
+        return text[:m.start()] + m.group(0).replace('"*"', f'"{new}"') + text[m.end():]
+    if side == "subc" and old == "*":
+        old, new = "op=*", f"op={new}"
+    return text[:m.start()] + m.group(0).replace(old, new) + text[m.end():]

@@ -1,0 +1,1073 @@
+{
+  "id": "0x1",
+  "kind": "TranslationUnitDecl",
+  "inner": [
+    {
+      "id": "0x2",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__int128_t",
+      "type": {
+        "qualType": "__int128"
+      },
+      "inner": [
+        {
+          "id": "0x3",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "__int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__uint128_t",
+      "type": {
+        "qualType": "unsigned __int128"
+      },
+      "inner": [
+        {
+          "id": "0x5",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned __int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__NSConstantString",
+      "type": {
+        "qualType": "struct __NSConstantString_tag"
+      },
+      "inner": [
+        {
+          "id": "0x7",
+          "kind": "RecordType",
+          "type": {
+            "qualType": "struct __NSConstantString_tag"
+          },
+          "decl": {
+            "id": "0x8",
+            "kind": "RecordDecl",
+            "name": "__NSConstantString_tag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x9",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_ms_va_list",
+      "type": {
+        "qualType": "char *"
+      },
+      "inner": [
+        {
+          "id": "0xa",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "char *"
+          },
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xc",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_va_list",
+      "type": {
+        "qualType": "struct __va_list_tag[1]"
+      },
+      "inner": [
+        {
+          "id": "0xd",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "struct __va_list_tag[1]"
+          },
+          "size": 1,
+          "inner": [
+            {
+              "id": "0xe",
+              "kind": "RecordType",
+              "type": {
+                "qualType": "struct __va_list_tag"
+              },
+              "decl": {
+                "id": "0xf",
+                "kind": "RecordDecl",
+                "name": "__va_list_tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x10",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1,
+        "presumedFile": "declarations.c"
+      },
+      "isReferenced": true,
+      "name": "Number",
+      "type": {
+        "qualType": "int"
+      },
+      "inner": [
+        {
+          "id": "0x11",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x12",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Pointer",
+      "type": {
+        "qualType": "Number *"
+      },
+      "inner": [
+        {
+          "id": "0x13",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "Number *"
+          },
+          "inner": [
+            {
+              "id": "0x14",
+              "kind": "TypedefType",
+              "type": {
+                "qualType": "Number"
+              },
+              "decl": {
+                "id": "0x10",
+                "kind": "TypedefDecl",
+                "name": "Number"
+              },
+              "inner": [
+                {
+                  "id": "0x11",
+                  "kind": "BuiltinType",
+                  "type": {
+                    "qualType": "int"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x15",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Point",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x16",
+          "kind": "FieldDecl",
+          "name": "x",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x17",
+          "kind": "FieldDecl",
+          "name": "y",
+          "type": {
+            "qualType": "int"
+          },
+          "isBitfield": true,
+          "inner": [
+            {
+              "id": "0x18",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "5",
+              "inner": [
+                {
+                  "id": "0x19",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "5"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x1a",
+          "kind": "FieldDecl",
+          "name": "p",
+          "type": {
+            "desugaredQualType": "Number *",
+            "qualType": "Pointer",
+            "typeAliasDeclId": "0x12"
+          }
+        },
+        {
+          "id": "0x1b",
+          "kind": "RecordDecl",
+          "tagUsed": "struct",
+          "completeDefinition": true,
+          "inner": [
+            {
+              "id": "0x1c",
+              "kind": "FieldDecl",
+              "name": "in",
+              "type": {
+                "qualType": "int"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0x1d",
+          "kind": "FieldDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "struct Point::(anonymous at declarations.c:3:41)"
+          }
+        },
+        {
+          "id": "0x1e",
+          "kind": "IndirectFieldDecl",
+          "isImplicit": true,
+          "name": "in"
+        },
+        {
+          "id": "0x1f",
+          "kind": "RecordDecl",
+          "tagUsed": "union",
+          "completeDefinition": true,
+          "inner": [
+            {
+              "id": "0x20",
+              "kind": "FieldDecl",
+              "name": "i",
+              "type": {
+                "qualType": "int"
+              }
+            },
+            {
+              "id": "0x21",
+              "kind": "FieldDecl",
+              "name": "f",
+              "type": {
+                "qualType": "float"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0x22",
+          "kind": "FieldDecl",
+          "name": "u",
+          "type": {
+            "qualType": "union (unnamed at declarations.c:3:61)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x23",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "previousDecl": "0x15",
+      "name": "Point",
+      "tagUsed": "struct"
+    },
+    {
+      "id": "0x24",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Color",
+      "inner": [
+        {
+          "id": "0x25",
+          "kind": "EnumConstantDecl",
+          "name": "RED",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x26",
+          "kind": "EnumConstantDecl",
+          "name": "GREEN",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x27",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "5",
+              "inner": [
+                {
+                  "id": "0x28",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "5"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x29",
+          "kind": "EnumConstantDecl",
+          "name": "BLUE",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x2a",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "name": "counter",
+      "mangledName": "counter",
+      "type": {
+        "qualType": "int"
+      },
+      "storageClass": "extern"
+    },
+    {
+      "id": "0x2b",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "previousDecl": "0x2a",
+      "name": "counter",
+      "mangledName": "counter",
+      "type": {
+        "qualType": "int"
+      },
+      "storageClass": "extern"
+    },
+    {
+      "id": "0x2c",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "threaded",
+      "mangledName": "threaded",
+      "type": {
+        "qualType": "int"
+      },
+      "storageClass": "static",
+      "tls": "static",
+      "inner": [
+        {
+          "id": "0x2d",
+          "kind": "AlignedAttr",
+          "inner": [
+            {
+              "id": "0x2e",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "16",
+              "inner": [
+                {
+                  "id": "0x2f",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "16"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x30",
+      "kind": "StaticAssertDecl",
+      "loc": {
+        "offset": 1
+      },
+      "inner": [
+        {
+          "id": "0x31",
+          "kind": "ImplicitCastExpr",
+          "type": {
+            "qualType": "_Bool"
+          },
+          "valueCategory": "prvalue",
+          "castKind": "IntegralToBoolean",
+          "inner": [
+            {
+              "id": "0x32",
+              "kind": "BinaryOperator",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "==",
+              "inner": [
+                {
+                  "id": "0x33",
+                  "kind": "UnaryExprOrTypeTraitExpr",
+                  "type": {
+                    "desugaredQualType": "unsigned long",
+                    "qualType": "__size_t"
+                  },
+                  "valueCategory": "prvalue",
+                  "name": "sizeof",
+                  "argType": {
+                    "qualType": "int"
+                  }
+                },
+                {
+                  "id": "0x34",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "desugaredQualType": "unsigned long",
+                    "qualType": "__size_t"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralCast",
+                  "inner": [
+                    {
+                      "id": "0x35",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "4"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x36",
+          "kind": "StringLiteral",
+          "type": {
+            "qualType": "NULL TYPE"
+          },
+          "valueCategory": "lvalue",
+          "value": "\"size\""
+        }
+      ]
+    },
+    {
+      "id": "0x37",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Aligned",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x38",
+          "kind": "FieldDecl",
+          "name": "c",
+          "type": {
+            "qualType": "char"
+          }
+        },
+        {
+          "id": "0x39",
+          "kind": "FieldDecl",
+          "name": "packed",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x3a",
+              "kind": "PackedAttr"
+            }
+          ]
+        },
+        {
+          "id": "0x3b",
+          "kind": "FieldDecl",
+          "name": "aligned",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x3c",
+              "kind": "AlignedAttr",
+              "inner": [
+                {
+                  "id": "0x3d",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "32",
+                  "inner": [
+                    {
+                      "id": "0x3e",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "32"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x3f",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Wide",
+      "type": {
+        "qualType": "int"
+      },
+      "inner": [
+        {
+          "id": "0x11",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x40",
+          "kind": "AlignedAttr",
+          "inner": [
+            {
+              "id": "0x41",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "64",
+              "inner": [
+                {
+                  "id": "0x42",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "64"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x43",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "variadic",
+      "mangledName": "variadic",
+      "type": {
+        "qualType": "int (const char *, ...)"
+      },
+      "variadic": true,
+      "inner": [
+        {
+          "id": "0x44",
+          "kind": "ParmVarDecl",
+          "name": "text",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0x45",
+          "kind": "FormatAttr"
+        }
+      ]
+    },
+    {
+      "id": "0x46",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "name": "stop",
+      "mangledName": "stop",
+      "type": {
+        "qualType": "void (void)"
+      },
+      "inline": true,
+      "inner": [
+        {
+          "id": "0x47",
+          "kind": "C11NoReturnAttr"
+        }
+      ]
+    },
+    {
+      "id": "0x48",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "name": "clean",
+      "mangledName": "clean",
+      "type": {
+        "qualType": "void (int *)"
+      },
+      "inner": [
+        {
+          "id": "0x49",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "int *"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4a",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "definition",
+      "mangledName": "definition",
+      "type": {
+        "qualType": "int (int, Pointer, struct Point *)"
+      },
+      "inner": [
+        {
+          "id": "0x4b",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "shadowed",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x4c",
+          "kind": "ParmVarDecl",
+          "name": "q",
+          "type": {
+            "desugaredQualType": "Number *",
+            "qualType": "Pointer",
+            "typeAliasDeclId": "0x12"
+          }
+        },
+        {
+          "id": "0x4d",
+          "kind": "ParmVarDecl",
+          "name": "s",
+          "type": {
+            "qualType": "struct Point *"
+          }
+        },
+        {
+          "id": "0x4e",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x4f",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x50",
+                  "kind": "VarDecl",
+                  "name": "cleaned",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x51",
+                      "kind": "CharacterLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": 97
+                    },
+                    {
+                      "id": "0x52",
+                      "kind": "CleanupAttr",
+                      "cleanup_function": {
+                        "id": "0x48",
+                        "kind": "FunctionDecl",
+                        "name": "clean",
+                        "type": {
+                          "qualType": "void (int *)"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "0x53",
+                  "kind": "VarDecl",
+                  "name": "bound",
+                  "type": {
+                    "qualType": "int[shadowed]"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "0x54",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x55",
+                  "kind": "TypedefDecl",
+                  "name": "Row",
+                  "type": {
+                    "qualType": "int[shadowed]"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x56",
+                      "kind": "VariableArrayType",
+                      "type": {
+                        "qualType": "int[shadowed]"
+                      },
+                      "isVariablyModified": true,
+                      "inner": [
+                        {
+                          "id": "0x11",
+                          "kind": "BuiltinType",
+                          "type": {
+                            "qualType": "int"
+                          }
+                        },
+                        {
+                          "id": "0x57",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x58",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x4b",
+                                "kind": "ParmVarDecl",
+                                "name": "shadowed",
+                                "type": {
+                                  "qualType": "int"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x59",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x5a",
+                  "kind": "VarDecl",
+                  "name": "register_",
+                  "mangledName": "register_",
+                  "type": {
+                    "qualType": "const int *"
+                  },
+                  "storageClass": "static"
+                }
+              ]
+            },
+            {
+              "id": "0x5b",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x5c",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "parentDeclContextId": "0x1",
+                  "previousDecl": "0x2b",
+                  "name": "counter",
+                  "mangledName": "counter",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "storageClass": "extern"
+                }
+              ]
+            },
+            {
+              "id": "0x5d",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x5e",
+                  "kind": "RecordDecl",
+                  "name": "Local",
+                  "tagUsed": "struct",
+                  "completeDefinition": true,
+                  "inner": [
+                    {
+                      "id": "0x5f",
+                      "kind": "FieldDecl",
+                      "isReferenced": true,
+                      "name": "n",
+                      "type": {
+                        "desugaredQualType": "int",
+                        "qualType": "Number",
+                        "typeAliasDeclId": "0x10"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "0x60",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "local",
+                  "type": {
+                    "qualType": "struct Local"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x61",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "struct Local"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x62",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x63",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x5c",
+                                "kind": "VarDecl",
+                                "name": "counter",
+                                "type": {
+                                  "qualType": "int"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x64",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x65",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "desugaredQualType": "int",
+                    "qualType": "Number",
+                    "typeAliasDeclId": "0x10"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": ",",
+                  "inner": [
+                    {
+                      "id": "0x66",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "void"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x67",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "void (*)(void)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "FunctionToPointerDecay",
+                          "inner": [
+                            {
+                              "id": "0x68",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "void (void)"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x46",
+                                "kind": "FunctionDecl",
+                                "name": "stop",
+                                "type": {
+                                  "qualType": "void (void)"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x69",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "desugaredQualType": "int",
+                        "qualType": "Number",
+                        "typeAliasDeclId": "0x10"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x6a",
+                          "kind": "MemberExpr",
+                          "type": {
+                            "desugaredQualType": "int",
+                            "qualType": "Number",
+                            "typeAliasDeclId": "0x10"
+                          },
+                          "valueCategory": "lvalue",
+                          "name": "n",
+                          "isArrow": false,
+                          "referencedMemberDecl": "0x5f",
+                          "inner": [
+                            {
+                              "id": "0x6b",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "struct Local"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x60",
+                                "kind": "VarDecl",
+                                "name": "local",
+                                "type": {
+                                  "qualType": "struct Local"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

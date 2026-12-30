@@ -1,0 +1,36 @@
+trees
+0	TypedefDecl	name=Six	file=strings.c	type=char[6]	decl=3
+0	VarDecl	name=string_initializer	file=strings.c	type=char[6]	decl=4
+1	ParenExpr	type=char[4]	category=lvalue	init=char[6]
+2	StringLiteral	type=char[4]	category=lvalue	units=61 62 63
+0	VarDecl	name=string_braces	file=strings.c	type=char[4]	decl=5
+1	StringLiteral	type=char[4]	category=lvalue	units=61 62 63	init=char[4]
+0	VarDecl	name=string_typedef	file=strings.c	type=Six	desugared=char[6]	decl=6
+1	StringLiteral	type=char[3]	category=lvalue	units=78 79	init=Six
+0	VarDecl	name=string_literal	file=strings.c	type=char *	decl=7
+1	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+2	CompoundLiteralExpr	type=char[3]	category=lvalue
+3	ParenExpr	type=char[3]	category=lvalue	init=char[3]
+4	StringLiteral	type=char[3]	category=lvalue	units=61 62
+0	VarDecl	name=array_literal	file=strings.c	type=int[2]	decl=8
+1	ParenExpr	type=int[2]	category=lvalue
+2	CompoundLiteralExpr	type=int[2]	category=lvalue
+3	InitListExpr	type=int[2]	category=prvalue
+4	IntegerLiteral	type=int	category=prvalue	value=1	first=0	last=0
+4	IntegerLiteral	type=int	category=prvalue	value=2	first=1	last=1
+0	VarDecl	name=pointer_literal	file=strings.c	type=int *	decl=9
+1	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+2	CompoundLiteralExpr	type=int[2]	category=lvalue
+3	InitListExpr	type=int[2]	category=prvalue
+4	IntegerLiteral	type=int	category=prvalue	value=5	first=0	last=0
+4	IntegerLiteral	type=int	category=prvalue	value=6	first=1	last=1
+0	FunctionDecl	name=shadowing	file=strings.c	type=void (void)	decl=10
+1	CompoundStmt
+2	DeclStmt
+3	TypedefDecl	name=Six	type=char[3]	decl=1
+2	DeclStmt
+3	VarDecl	name=text	type=Six	desugared=char[3]	decl=2
+4	StringLiteral	type=char[3]	category=lvalue	units=61 62	init=Six
+0	VarDecl	name=after_shadowing	file=strings.c	type=Six	desugared=char[6]	decl=11
+1	StringLiteral	type=char[4]	category=lvalue	units=61 62 63	init=Six
+end	functions=1	declarations=9	nodes=34

@@ -396,7 +396,7 @@ FIELDS = {
                                  "argType": (SPELLING, "argtype")},
     "ArraySubscriptExpr": EXPRESSION,
     "MemberExpr": {**EXPRESSION, "name": (TEXT, "name"), "isArrow": (FLAG, "arrow"),
-                   "referencedMemberDecl": (NUMBER, "index"), "nonOdrUseReason": (MARK, None)},
+                   "referencedMemberDecl": (NUMBER, "decl"), "nonOdrUseReason": (MARK, None)},
     "CallExpr": EXPRESSION,
     "AtomicExpr": {**EXPRESSION, "name": (TEXT, "name")},
     "GenericSelectionExpr": EXPRESSION,
@@ -416,7 +416,8 @@ FIELDS = {
     "NoInitExpr": EXPRESSION,
     "DesignatedInitUpdateExpr": EXPRESSION,
     # Declarations
-    "VarDecl": {**STORED, "tls": (OWN, None), "init": (OWN, None)},
+    # `nrvo` is a mark for the code that is generated: the object is that of the caller.
+    "VarDecl": {**STORED, "tls": (OWN, None), "init": (OWN, None), "nrvo": (MARK, None)},
     "FunctionDecl": {**STORED, "variadic": (MARK, None)},
     "ParmVarDecl": STORED,
     "TypedefDecl": VALUE,
@@ -428,7 +429,13 @@ FIELDS = {
 }
 
 # The attributes whose class in Clang is not named as the attribute.
-ATTRIBUTES = {"RestrictAttr": "malloc", "AsmLabelAttr": "asm"}
+ATTRIBUTES = {"RestrictAttr": "malloc", "AsmLabelAttr": "asm",
+              "AnyX86NoCallerSavedRegistersAttr": "nocallersavedregisters",
+              "NoProfileFunctionAttr": "noprofileinstrumentfunction",
+              "ObjCNSObjectAttr": "nsobject", "OptimizeNoneAttr": "optnone",
+              "ReadOnlyPlacementAttr": "enforcereadonlyplacement",
+              "X86ForceAlignArgPointerAttr": "forcealignargpointer",
+              "XRayInstrumentAttr": "xrayalwaysinstrument"}
 # {class: (field, key)}: the arguments Clang shows and subc's dump has, but for `cleanup`.
 ATTRIBUTE_ARGUMENTS = {"AliasAttr": ("aliasee", "argument"),
                        "DeprecatedAttr": ("message", "argument"),
@@ -530,7 +537,10 @@ class Converter:
 
     def convert(self, j):
         """[(node, the nodes made for it)]: of a declaration of the file scope, then of the tags
-        that are declared in the values of its enumerators."""
+        that are declared in the values of its enumerators; of a `;` alone nothing."""
+        if j.get("kind") == "EmptyDecl" and j.keys() <= {"id", "kind", "at"}:
+            self.count_rule("empty-declaration")
+            return []
         self.after = [j]
         self.in_function = j.get("kind") == "FunctionDecl"
         res = []
@@ -644,15 +654,16 @@ class Converter:
         return rest
 
     def attribute(self, j):
-        """The node of an attribute, or None for one that is implicit or inherited."""
+        """The node of an attribute, or None for one that is implicit or inherited; that of a pragma
+        is implicit too."""
         kind = j["kind"]
-        if j.get("implicit") or j.get("inherited"):
+        if j.get("implicit") and kind != "LoopHintAttr" or j.get("inherited"):
             return None
         self.made += 1
         node = Node("Attr")
         name = ATTRIBUTES.get(kind) or kind[:-len("Attr")].lower()
         node.keys["name"] = name
-        known = {"id", "kind", "at", "inner"}
+        known = {"id", "kind", "at", "inner"} | ({"implicit"} if kind == "LoopHintAttr" else set())
         if kind in ATTRIBUTE_ARGUMENTS:
             field, key = ATTRIBUTE_ARGUMENTS[kind]
             known.add(field)
@@ -728,16 +739,7 @@ class Converter:
         self.children(node, inner if len(inner) == 3 else [inner[0], None, inner[1]])
 
     def LabelStmt(self, node, j, inner):
-        rest = [i for i in inner if not (i and is_attribute(i))]
-        if len(rest) != len(inner):
-            if self.major < 23:
-                raise ValueError("an attribute")
-            for i in inner:
-                if i not in rest:
-                    node.unknown += [f"field {f} of an attribute" for f in i
-                                     if f not in ("id", "kind", "at", "inner")]
-            self.count_rule("label-attribute")
-        self.children(node, rest)
+        self.children(node, self.attributes(node, inner))
 
     def ReturnStmt(self, node, j, inner):
         self.expect(inner, 0, 1)
@@ -843,9 +845,8 @@ class Converter:
             field = j["field"]
             if set(field) - {"name"} != {"id", "kind", "type"} or field["kind"] != "FieldDecl":
                 raise ValueError("field")
-            node.keys["field"] = field.get("name", "")
-            if not node.keys["field"]:
-                self.count_hidden("which anonymous member of a union a list initializes")
+            node.keys["field"] = field["name"]
+            node.keys["decl"] = address(field["id"])
         text = node.keys["type"].desugared
         length = 2 if re.match(r"(?:(?:const|volatile) )*_Complex ", text) and len(inner) > 1 \
             else array_length(text)
@@ -983,7 +984,9 @@ class Converter:
         self.attributes(node, inner)
 
     def FieldDecl(self, node, j, inner):
-        node.keys["decl"] = address(j["id"])
+        if j.get("isImplicit") and "name" in j:
+            raise ValueError("an implicit member with a name")
+        self.declared(node, {k: v for k, v in j.items() if k != "isImplicit"})
         rest = self.attributes(node, inner)
         self.expect(rest, 1 if j.get("isBitfield") else 0)
         if rest:

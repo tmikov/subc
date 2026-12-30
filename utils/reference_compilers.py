@@ -187,7 +187,8 @@ class Runner:
         without the newline); return (status, what consume() returned, stderr), status None if it
         could not run, ran out of time, was killed or went over one of the StreamLimits limits,
         with the reason in the place of stderr. Nothing of stdout is kept, and of stderr no more
-        than the limit. The time limit is that of the process and of consume() together; its whole
+        than the limit. The time limit is that of the process and of consume() together, which is
+        not interrupted: that it is over is seen when it asks for more, and at its end. The whole
         session is killed at the end, whatever that is. consume() reads to the end; an exception it
         raises goes to the caller, once the process is dead."""
         shown, late = " ".join(cmd), f"ran out of time ({self.timeout} s)"
@@ -210,6 +211,8 @@ class Runner:
             result = consume(itertools.chain.from_iterable(lines.blocks()))
             if not lines.ended:
                 raise StreamError("has more output than was read")
+            if time.monotonic() > deadline:
+                raise StreamError(late)
             p.wait(timeout=max(0.0, deadline - time.monotonic()))
         except StreamError as e:
             wrong = f"`{shown}` {e}"

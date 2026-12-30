@@ -1,0 +1,15 @@
+extern void stop(void) __attribute__((noreturn));
+void noreturn_type(void) { stop(); }
+struct { struct { int a; }; } unnamed_tag;
+int *const pointer_bracket[2];
+unsigned long size_names = sizeof(int);
+void atomic_cast(int x) { (_Atomic(int))x; }
+typedef int Callback(int);
+Callback *old_style(a) int a; { return 0; }
+void knr_typedef(void) { old_style(1); }
+typedef struct { int member; } Tagged;
+int typedef_tag(Tagged tagged) { return tagged.member; }
+extern void go_on(void);
+void (*noreturn_conversion)(void) = stop;
+void (*noreturn_address)(void) = &(stop);
+void (*no_conversion)(void) = go_on;

@@ -123,19 +123,630 @@
     },
     {
       "id": "0x10",
-      "kind": "FunctionDecl",
+      "kind": "TypedefDecl",
       "loc": {
         "offset": 1,
         "presumedFile": "builtins.c"
       },
-      "name": "classify_type",
-      "mangledName": "classify_type",
+      "isReferenced": true,
+      "name": "size_t",
+      "type": {
+        "qualType": "unsigned long"
+      },
+      "inner": [
+        {
+          "id": "0x11",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned long"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x12",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Callback",
       "type": {
         "qualType": "int (int)"
       },
       "inner": [
         {
-          "id": "0x11",
+          "id": "0x13",
+          "kind": "FunctionProtoType",
+          "type": {
+            "qualType": "int (int)"
+          },
+          "cc": "cdecl",
+          "inner": [
+            {
+              "id": "0x14",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "int"
+              }
+            },
+            {
+              "id": "0x14",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "int"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x15",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "isUsed": true,
+      "name": "memcpy",
+      "mangledName": "memcpy",
+      "type": {
+        "qualType": "void *(void *, const void *, unsigned long)"
+      },
+      "storageClass": "extern",
+      "inner": [
+        {
+          "id": "0x16",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "void *"
+          }
+        },
+        {
+          "id": "0x17",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "const void *"
+          }
+        },
+        {
+          "id": "0x18",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "unsigned long"
+          }
+        },
+        {
+          "id": "0x19",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0x1a",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "previousDecl": "0x15",
+      "name": "memcpy",
+      "mangledName": "memcpy",
+      "type": {
+        "qualType": "void *(void *, const void *, unsigned long)"
+      },
+      "inner": [
+        {
+          "id": "0x1b",
+          "kind": "ParmVarDecl",
+          "name": "to",
+          "type": {
+            "qualType": "void *restrict"
+          }
+        },
+        {
+          "id": "0x1c",
+          "kind": "ParmVarDecl",
+          "name": "from",
+          "type": {
+            "qualType": "const void *restrict"
+          }
+        },
+        {
+          "id": "0x1d",
+          "kind": "ParmVarDecl",
+          "name": "size",
+          "type": {
+            "desugaredQualType": "unsigned long",
+            "qualType": "size_t",
+            "typeAliasDeclId": "0x10"
+          }
+        },
+        {
+          "id": "0x1e",
+          "kind": "BuiltinAttr",
+          "inherited": true,
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0x1f",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "builtin_declaration",
+      "mangledName": "builtin_declaration",
+      "type": {
+        "qualType": "void *(void *, int *)"
+      },
+      "inner": [
+        {
+          "id": "0x20",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "to",
+          "type": {
+            "qualType": "void *"
+          }
+        },
+        {
+          "id": "0x21",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "from",
+          "type": {
+            "qualType": "int *"
+          }
+        },
+        {
+          "id": "0x22",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x23",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x24",
+                  "kind": "ConditionalOperator",
+                  "type": {
+                    "qualType": "void *"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0x25",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int *"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x26",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "qualType": "int *"
+                          },
+                          "valueCategory": "lvalue",
+                          "referencedDecl": {
+                            "id": "0x21",
+                            "kind": "ParmVarDecl",
+                            "name": "from",
+                            "type": {
+                              "qualType": "int *"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x27",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "void *"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x28",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "void *(*)(void *, const void *, unsigned long)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "FunctionToPointerDecay",
+                          "inner": [
+                            {
+                              "id": "0x29",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "void *(void *, const void *, unsigned long)"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x1a",
+                                "kind": "FunctionDecl",
+                                "name": "memcpy",
+                                "type": {
+                                  "qualType": "void *(void *, const void *, unsigned long)"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x2a",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "void *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x2b",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "void *"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x20",
+                                "kind": "ParmVarDecl",
+                                "name": "to",
+                                "type": {
+                                  "qualType": "void *"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x2c",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "const void *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BitCast",
+                          "inner": [
+                            {
+                              "id": "0x2d",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int *"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x2e",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "int *"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x21",
+                                    "kind": "ParmVarDecl",
+                                    "name": "from",
+                                    "type": {
+                                      "qualType": "int *"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x2f",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "unsigned long"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "IntegralCast",
+                          "inner": [
+                            {
+                              "id": "0x30",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "4"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x31",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "void *"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x32",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "void *(*)(void *, const void *, unsigned long)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "FunctionToPointerDecay",
+                          "inner": [
+                            {
+                              "id": "0x33",
+                              "kind": "ParenExpr",
+                              "type": {
+                                "qualType": "void *(void *, const void *, unsigned long)"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x34",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "void *(void *, const void *, unsigned long)"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "referencedDecl": {
+                                    "id": "0x1a",
+                                    "kind": "FunctionDecl",
+                                    "name": "memcpy",
+                                    "type": {
+                                      "qualType": "void *(void *, const void *, unsigned long)"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x35",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "void *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x36",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "void *"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x20",
+                                "kind": "ParmVarDecl",
+                                "name": "to",
+                                "type": {
+                                  "qualType": "void *"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x37",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "const void *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BitCast",
+                          "inner": [
+                            {
+                              "id": "0x38",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int *"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x39",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "int *"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x21",
+                                    "kind": "ParmVarDecl",
+                                    "name": "from",
+                                    "type": {
+                                      "qualType": "int *"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x3a",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "unsigned long"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "IntegralCast",
+                          "inner": [
+                            {
+                              "id": "0x3b",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "1"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x3c",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "isUsed": true,
+      "name": "strlen",
+      "mangledName": "strlen",
+      "type": {
+        "qualType": "unsigned long (const char *)"
+      },
+      "storageClass": "extern",
+      "inner": [
+        {
+          "id": "0x3d",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0x3e",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0x3f",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "previousDecl": "0x3c",
+      "name": "strlen",
+      "mangledName": "strlen",
+      "type": {
+        "qualType": "unsigned long (const char *)"
+      },
+      "inner": [
+        {
+          "id": "0x40",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0x41",
+          "kind": "BuiltinAttr",
+          "inherited": true,
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0x42",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "name": "printf",
+      "mangledName": "printf",
+      "type": {
+        "qualType": "int (const char *, ...)"
+      },
+      "storageClass": "extern",
+      "variadic": true,
+      "inner": [
+        {
+          "id": "0x43",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0x44",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        },
+        {
+          "id": "0x45",
+          "kind": "FormatAttr",
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0x46",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "previousDecl": "0x42",
+      "name": "printf",
+      "mangledName": "printf",
+      "type": {
+        "qualType": "int (const char *, ...)"
+      },
+      "variadic": true,
+      "inner": [
+        {
+          "id": "0x47",
+          "kind": "ParmVarDecl",
+          "name": "format",
+          "type": {
+            "qualType": "const char *restrict"
+          }
+        },
+        {
+          "id": "0x48",
+          "kind": "BuiltinAttr",
+          "inherited": true,
+          "implicit": true
+        },
+        {
+          "id": "0x49",
+          "kind": "FormatAttr",
+          "inherited": true
+        }
+      ]
+    },
+    {
+      "id": "0x4a",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "builtin_result",
+      "mangledName": "builtin_result",
+      "type": {
+        "qualType": "void (int, const char *)"
+      },
+      "inner": [
+        {
+          "id": "0x4b",
           "kind": "ParmVarDecl",
           "isUsed": true,
           "name": "x",
@@ -144,15 +755,404 @@
           }
         },
         {
-          "id": "0x12",
+          "id": "0x4c",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "text",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0x4d",
           "kind": "CompoundStmt",
           "inner": [
             {
-              "id": "0x13",
+              "id": "0x4e",
+              "kind": "CompoundAssignOperator",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "+=",
+              "computeLHSType": {
+                "qualType": "unsigned long"
+              },
+              "computeResultType": {
+                "qualType": "unsigned long"
+              },
+              "inner": [
+                {
+                  "id": "0x4f",
+                  "kind": "DeclRefExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "lvalue",
+                  "referencedDecl": {
+                    "id": "0x4b",
+                    "kind": "ParmVarDecl",
+                    "name": "x",
+                    "type": {
+                      "qualType": "int"
+                    }
+                  }
+                },
+                {
+                  "id": "0x50",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "unsigned long"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x51",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "unsigned long"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x52",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "unsigned long (*)(const char *)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "FunctionToPointerDecay",
+                          "inner": [
+                            {
+                              "id": "0x53",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "unsigned long (const char *)"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x3f",
+                                "kind": "FunctionDecl",
+                                "name": "strlen",
+                                "type": {
+                                  "qualType": "unsigned long (const char *)"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x54",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "const char *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x55",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "const char *"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x4c",
+                                "kind": "ParmVarDecl",
+                                "name": "text",
+                                "type": {
+                                  "qualType": "const char *"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x56",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "unsigned long"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "IntegralCast",
+                      "inner": [
+                        {
+                          "id": "0x57",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "1"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x58",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "builtin_fn_type",
+      "mangledName": "builtin_fn_type",
+      "type": {
+        "qualType": "double (double)"
+      },
+      "inner": [
+        {
+          "id": "0x59",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "x",
+          "type": {
+            "qualType": "double"
+          }
+        },
+        {
+          "id": "0x5a",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x5b",
               "kind": "ReturnStmt",
               "inner": [
                 {
-                  "id": "0x14",
+                  "id": "0x5c",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "double"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x5d",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "double"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x5e",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "double (*)(double)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BuiltinFnToFnPtr",
+                          "inner": [
+                            {
+                              "id": "0x5f",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "<builtin fn type>"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x60",
+                                "kind": "FunctionDecl",
+                                "name": "__builtin_fabs",
+                                "type": {
+                                  "qualType": "double (double)"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x61",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "double"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x62",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "double"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x59",
+                                "kind": "ParmVarDecl",
+                                "name": "x",
+                                "type": {
+                                  "qualType": "double"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x63",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "double"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x64",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "double (*)(double)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BuiltinFnToFnPtr",
+                          "inner": [
+                            {
+                              "id": "0x65",
+                              "kind": "ParenExpr",
+                              "type": {
+                                "qualType": "<builtin fn type>"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x66",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "<builtin fn type>"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "referencedDecl": {
+                                    "id": "0x60",
+                                    "kind": "FunctionDecl",
+                                    "name": "__builtin_fabs",
+                                    "type": {
+                                      "qualType": "double (double)"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x67",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "double"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x68",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "double"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x59",
+                                "kind": "ParmVarDecl",
+                                "name": "x",
+                                "type": {
+                                  "qualType": "double"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x60",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "isUsed": true,
+      "name": "__builtin_fabs",
+      "mangledName": "__builtin_fabs",
+      "type": {
+        "qualType": "double (double)"
+      },
+      "storageClass": "extern",
+      "inner": [
+        {
+          "id": "0x69",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "double"
+          }
+        },
+        {
+          "id": "0x6a",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        },
+        {
+          "id": "0x6b",
+          "kind": "NoThrowAttr",
+          "implicit": true
+        },
+        {
+          "id": "0x6c",
+          "kind": "ConstAttr",
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0x6d",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "classify_type",
+      "mangledName": "classify_type",
+      "type": {
+        "qualType": "int (int)"
+      },
+      "inner": [
+        {
+          "id": "0x6e",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "x",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x6f",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x70",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x71",
                   "kind": "CallExpr",
                   "type": {
                     "qualType": "int"
@@ -160,7 +1160,7 @@
                   "valueCategory": "prvalue",
                   "inner": [
                     {
-                      "id": "0x15",
+                      "id": "0x72",
                       "kind": "ImplicitCastExpr",
                       "type": {
                         "qualType": "int (*)()"
@@ -169,14 +1169,14 @@
                       "castKind": "BuiltinFnToFnPtr",
                       "inner": [
                         {
-                          "id": "0x16",
+                          "id": "0x73",
                           "kind": "DeclRefExpr",
                           "type": {
                             "qualType": "<builtin fn type>"
                           },
                           "valueCategory": "prvalue",
                           "referencedDecl": {
-                            "id": "0x17",
+                            "id": "0x74",
                             "kind": "FunctionDecl",
                             "name": "__builtin_classify_type",
                             "type": {
@@ -187,14 +1187,14 @@
                       ]
                     },
                     {
-                      "id": "0x18",
+                      "id": "0x75",
                       "kind": "DeclRefExpr",
                       "type": {
                         "qualType": "int"
                       },
                       "valueCategory": "lvalue",
                       "referencedDecl": {
-                        "id": "0x11",
+                        "id": "0x6e",
                         "kind": "ParmVarDecl",
                         "name": "x",
                         "type": {
@@ -211,7 +1211,7 @@
       ]
     },
     {
-      "id": "0x17",
+      "id": "0x74",
       "kind": "FunctionDecl",
       "loc": {
         "offset": 1
@@ -226,306 +1226,18 @@
       "storageClass": "extern",
       "inner": [
         {
-          "id": "0x19",
+          "id": "0x76",
           "kind": "BuiltinAttr",
           "implicit": true
         },
         {
-          "id": "0x1a",
+          "id": "0x77",
           "kind": "NoThrowAttr",
           "implicit": true
         },
         {
-          "id": "0x1b",
+          "id": "0x78",
           "kind": "ConstAttr",
-          "implicit": true
-        }
-      ]
-    },
-    {
-      "id": "0x1c",
-      "kind": "FunctionDecl",
-      "loc": {
-        "offset": 1
-      },
-      "name": "atomic_flag",
-      "mangledName": "atomic_flag",
-      "type": {
-        "qualType": "void (char *, int *)"
-      },
-      "inner": [
-        {
-          "id": "0x1d",
-          "kind": "ParmVarDecl",
-          "isUsed": true,
-          "name": "x",
-          "type": {
-            "qualType": "char *"
-          }
-        },
-        {
-          "id": "0x1e",
-          "kind": "ParmVarDecl",
-          "isUsed": true,
-          "name": "y",
-          "type": {
-            "qualType": "int *"
-          }
-        },
-        {
-          "id": "0x1f",
-          "kind": "CompoundStmt",
-          "inner": [
-            {
-              "id": "0x20",
-              "kind": "CallExpr",
-              "type": {
-                "qualType": "_Bool"
-              },
-              "valueCategory": "prvalue",
-              "inner": [
-                {
-                  "id": "0x21",
-                  "kind": "ImplicitCastExpr",
-                  "type": {
-                    "qualType": "_Bool (*)(volatile void *, int)"
-                  },
-                  "valueCategory": "prvalue",
-                  "castKind": "BuiltinFnToFnPtr",
-                  "inner": [
-                    {
-                      "id": "0x22",
-                      "kind": "DeclRefExpr",
-                      "type": {
-                        "qualType": "<builtin fn type>"
-                      },
-                      "valueCategory": "prvalue",
-                      "referencedDecl": {
-                        "id": "0x23",
-                        "kind": "FunctionDecl",
-                        "name": "__atomic_test_and_set",
-                        "type": {
-                          "qualType": "_Bool (volatile void *, int)"
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "0x24",
-                  "kind": "ImplicitCastExpr",
-                  "type": {
-                    "qualType": "volatile void *"
-                  },
-                  "valueCategory": "prvalue",
-                  "castKind": "BitCast",
-                  "inner": [
-                    {
-                      "id": "0x25",
-                      "kind": "ImplicitCastExpr",
-                      "type": {
-                        "qualType": "char *"
-                      },
-                      "valueCategory": "prvalue",
-                      "castKind": "LValueToRValue",
-                      "inner": [
-                        {
-                          "id": "0x26",
-                          "kind": "DeclRefExpr",
-                          "type": {
-                            "qualType": "char *"
-                          },
-                          "valueCategory": "lvalue",
-                          "referencedDecl": {
-                            "id": "0x1d",
-                            "kind": "ParmVarDecl",
-                            "name": "x",
-                            "type": {
-                              "qualType": "char *"
-                            }
-                          }
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "id": "0x27",
-                  "kind": "IntegerLiteral",
-                  "type": {
-                    "qualType": "int"
-                  },
-                  "valueCategory": "prvalue",
-                  "value": "5"
-                }
-              ]
-            },
-            {
-              "id": "0x28",
-              "kind": "CallExpr",
-              "type": {
-                "qualType": "void"
-              },
-              "valueCategory": "prvalue",
-              "inner": [
-                {
-                  "id": "0x29",
-                  "kind": "ImplicitCastExpr",
-                  "type": {
-                    "qualType": "void (*)(volatile void *, int)"
-                  },
-                  "valueCategory": "prvalue",
-                  "castKind": "BuiltinFnToFnPtr",
-                  "inner": [
-                    {
-                      "id": "0x2a",
-                      "kind": "DeclRefExpr",
-                      "type": {
-                        "qualType": "<builtin fn type>"
-                      },
-                      "valueCategory": "prvalue",
-                      "referencedDecl": {
-                        "id": "0x2b",
-                        "kind": "FunctionDecl",
-                        "name": "__atomic_clear",
-                        "type": {
-                          "qualType": "void (volatile void *, int)"
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "0x2c",
-                  "kind": "ImplicitCastExpr",
-                  "type": {
-                    "qualType": "volatile void *"
-                  },
-                  "valueCategory": "prvalue",
-                  "castKind": "BitCast",
-                  "inner": [
-                    {
-                      "id": "0x2d",
-                      "kind": "ImplicitCastExpr",
-                      "type": {
-                        "qualType": "int *"
-                      },
-                      "valueCategory": "prvalue",
-                      "castKind": "LValueToRValue",
-                      "inner": [
-                        {
-                          "id": "0x2e",
-                          "kind": "DeclRefExpr",
-                          "type": {
-                            "qualType": "int *"
-                          },
-                          "valueCategory": "lvalue",
-                          "referencedDecl": {
-                            "id": "0x1e",
-                            "kind": "ParmVarDecl",
-                            "name": "y",
-                            "type": {
-                              "qualType": "int *"
-                            }
-                          }
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "id": "0x2f",
-                  "kind": "IntegerLiteral",
-                  "type": {
-                    "qualType": "int"
-                  },
-                  "valueCategory": "prvalue",
-                  "value": "5"
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "0x23",
-      "kind": "FunctionDecl",
-      "loc": {
-        "offset": 1
-      },
-      "isImplicit": true,
-      "isUsed": true,
-      "name": "__atomic_test_and_set",
-      "mangledName": "__atomic_test_and_set",
-      "type": {
-        "qualType": "_Bool (volatile void *, int)"
-      },
-      "storageClass": "extern",
-      "inner": [
-        {
-          "id": "0x30",
-          "kind": "ParmVarDecl",
-          "type": {
-            "qualType": "volatile void *"
-          }
-        },
-        {
-          "id": "0x31",
-          "kind": "ParmVarDecl",
-          "type": {
-            "qualType": "int"
-          }
-        },
-        {
-          "id": "0x32",
-          "kind": "BuiltinAttr",
-          "implicit": true
-        },
-        {
-          "id": "0x33",
-          "kind": "NoThrowAttr",
-          "implicit": true
-        }
-      ]
-    },
-    {
-      "id": "0x2b",
-      "kind": "FunctionDecl",
-      "loc": {
-        "offset": 1
-      },
-      "isImplicit": true,
-      "isUsed": true,
-      "name": "__atomic_clear",
-      "mangledName": "__atomic_clear",
-      "type": {
-        "qualType": "void (volatile void *, int)"
-      },
-      "storageClass": "extern",
-      "inner": [
-        {
-          "id": "0x34",
-          "kind": "ParmVarDecl",
-          "type": {
-            "qualType": "volatile void *"
-          }
-        },
-        {
-          "id": "0x35",
-          "kind": "ParmVarDecl",
-          "type": {
-            "qualType": "int"
-          }
-        },
-        {
-          "id": "0x36",
-          "kind": "BuiltinAttr",
-          "implicit": true
-        },
-        {
-          "id": "0x37",
-          "kind": "NoThrowAttr",
           "implicit": true
         }
       ]

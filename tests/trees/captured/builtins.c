@@ -1,2 +1,9 @@
+typedef unsigned long size_t;
+typedef int Callback(int);
+void *memcpy(void *restrict to, const void *restrict from, size_t size);
+void *builtin_declaration(void *to, int *from) { return from ? memcpy(to, from, 4) : (memcpy)(to, from, 1); }
+size_t strlen(const char *);
+int printf(const char *restrict format, ...);
+void builtin_result(int x, const char *text) { x += strlen(text) + 1; }
+double builtin_fn_type(double x) { return __builtin_fabs(x) + (__builtin_fabs)(x); }
 int classify_type(int x) { return __builtin_classify_type(x); }
-void atomic_flag(char *x, int *y) { __atomic_test_and_set(x, 5); __atomic_clear(y, 5); }

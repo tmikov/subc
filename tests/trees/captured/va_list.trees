@@ -1,0 +1,43 @@
+trees
+0	RecordDecl	name=Holder	file=va_list.c	decl=8	tag=struct	complete=1
+1	FieldDecl	name=held	type=__builtin_va_list	desugared=struct __va_list	decl=6
+0	FunctionDecl	name=va_list_reference	file=va_list.c	type=int (int, ...)	decl=9
+1	ParmVarDecl	name=n	type=int	decl=4
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=__builtin_va_list	desugared=struct __va_list	decl=1
+4	null
+2	DeclStmt
+3	VarDecl	name=h	type=struct Holder	decl=2
+4	null
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(__builtin_va_list, ...)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=void (__builtin_va_list, ...)	category=prvalue	decl=3	declkind=FunctionDecl	name=__builtin_va_start	decltype=void (__builtin_va_list, ...)
+3	ImplicitCastExpr	type=__builtin_va_list	desugared=struct __va_list	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=__builtin_va_list	desugared=struct __va_list	category=lvalue	decl=1	declkind=VarDecl	name=a	decltype=__builtin_va_list
+3	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=n	decltype=int
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(__builtin_va_list, __builtin_va_list)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=void (__builtin_va_list, __builtin_va_list)	category=prvalue	decl=5	declkind=FunctionDecl	name=__builtin_va_copy	decltype=void (__builtin_va_list, __builtin_va_list)
+3	ImplicitCastExpr	type=__builtin_va_list	desugared=struct __va_list	category=prvalue	cast=LValueToRValue
+4	MemberExpr	type=__builtin_va_list	desugared=struct __va_list	category=lvalue	name=held	index=0	decl=6
+5	DeclRefExpr	type=struct Holder	category=lvalue	decl=2	declkind=VarDecl	name=h	decltype=struct Holder
+3	ImplicitCastExpr	type=__builtin_va_list	desugared=struct __va_list	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=__builtin_va_list	desugared=struct __va_list	category=lvalue	decl=1	declkind=VarDecl	name=a	decltype=__builtin_va_list
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(__builtin_va_list)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=void (__builtin_va_list)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_va_end	decltype=void (__builtin_va_list)
+3	ImplicitCastExpr	type=__builtin_va_list	desugared=struct __va_list	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=__builtin_va_list	desugared=struct __va_list	category=lvalue	decl=1	declkind=VarDecl	name=a	decltype=__builtin_va_list
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(__builtin_va_list)	category=prvalue	cast=BuiltinFnToFnPtr
+4	ParenExpr	type=void (__builtin_va_list)	category=prvalue
+5	DeclRefExpr	type=void (__builtin_va_list)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_va_end	decltype=void (__builtin_va_list)
+3	ImplicitCastExpr	type=__builtin_va_list	desugared=struct __va_list	category=prvalue	cast=LValueToRValue
+4	ParenExpr	type=__builtin_va_list	desugared=struct __va_list	category=lvalue
+5	MemberExpr	type=__builtin_va_list	desugared=struct __va_list	category=lvalue	name=held	index=0	decl=6
+6	DeclRefExpr	type=struct Holder	category=lvalue	decl=2	declkind=VarDecl	name=h	decltype=struct Holder
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=n	decltype=int
+end	functions=1	declarations=2	nodes=41

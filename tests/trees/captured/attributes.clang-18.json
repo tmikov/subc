@@ -1,0 +1,327 @@
+{
+  "id": "0x1",
+  "kind": "TranslationUnitDecl",
+  "inner": [
+    {
+      "id": "0x2",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__int128_t",
+      "type": {
+        "qualType": "__int128"
+      },
+      "inner": [
+        {
+          "id": "0x3",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "__int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__uint128_t",
+      "type": {
+        "qualType": "unsigned __int128"
+      },
+      "inner": [
+        {
+          "id": "0x5",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned __int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__NSConstantString",
+      "type": {
+        "qualType": "struct __NSConstantString_tag"
+      },
+      "inner": [
+        {
+          "id": "0x7",
+          "kind": "RecordType",
+          "type": {
+            "qualType": "struct __NSConstantString_tag"
+          },
+          "decl": {
+            "id": "0x8",
+            "kind": "RecordDecl",
+            "name": "__NSConstantString_tag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x9",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_ms_va_list",
+      "type": {
+        "qualType": "char *"
+      },
+      "inner": [
+        {
+          "id": "0xa",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "char *"
+          },
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xc",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_va_list",
+      "type": {
+        "qualType": "struct __va_list_tag[1]"
+      },
+      "inner": [
+        {
+          "id": "0xd",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "struct __va_list_tag[1]"
+          },
+          "size": 1,
+          "inner": [
+            {
+              "id": "0xe",
+              "kind": "RecordType",
+              "type": {
+                "qualType": "struct __va_list_tag"
+              },
+              "decl": {
+                "id": "0xf",
+                "kind": "RecordDecl",
+                "name": "__va_list_tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x10",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1,
+        "presumedFile": "attributes.c"
+      },
+      "name": "label_attribute",
+      "mangledName": "label_attribute",
+      "type": {
+        "qualType": "void (void)"
+      },
+      "inner": [
+        {
+          "id": "0x11",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x12",
+              "kind": "GotoStmt",
+              "targetLabelDeclId": "0x13"
+            },
+            {
+              "id": "0x14",
+              "kind": "LabelStmt",
+              "name": "end",
+              "declId": "0x13",
+              "inner": [
+                {
+                  "id": "0x15",
+                  "kind": "NullStmt"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x16",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "dropped_attribute",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x17",
+          "kind": "FieldDecl",
+          "name": "member",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x18",
+              "kind": "AnnotateAttr"
+            },
+            {
+              "id": "0x19",
+              "kind": "PackedAttr"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x1a",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "dropped_and_kept",
+      "mangledName": "dropped_and_kept",
+      "type": {
+        "qualType": "int (int)"
+      },
+      "inner": [
+        {
+          "id": "0x1b",
+          "kind": "ParmVarDecl",
+          "name": "x",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x1c",
+          "kind": "HotAttr"
+        },
+        {
+          "id": "0x1d",
+          "kind": "PureAttr"
+        }
+      ]
+    },
+    {
+      "id": "0x1e",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "loop_hint",
+      "mangledName": "loop_hint",
+      "type": {
+        "qualType": "void (int)"
+      },
+      "inner": [
+        {
+          "id": "0x1f",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "n",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x20",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x21",
+              "kind": "AttributedStmt",
+              "inner": [
+                {
+                  "id": "0x22",
+                  "kind": "LoopHintAttr",
+                  "implicit": true,
+                  "inner": [
+                    {
+                      "id": "0x23",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "4"
+                    }
+                  ]
+                },
+                {
+                  "id": "0x24",
+                  "kind": "LoopHintAttr",
+                  "implicit": true,
+                  "inner": [
+                    {}
+                  ]
+                },
+                {
+                  "id": "0x25",
+                  "kind": "WhileStmt",
+                  "inner": [
+                    {
+                      "id": "0x26",
+                      "kind": "UnaryOperator",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "isPostfix": true,
+                      "opcode": "--",
+                      "inner": [
+                        {
+                          "id": "0x27",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "lvalue",
+                          "referencedDecl": {
+                            "id": "0x1f",
+                            "kind": "ParmVarDecl",
+                            "name": "n",
+                            "type": {
+                              "qualType": "int"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x28",
+                      "kind": "NullStmt"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x29",
+      "kind": "EmptyDecl",
+      "loc": {
+        "offset": 1
+      }
+    }
+  ]
+}

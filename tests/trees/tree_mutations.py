@@ -6,6 +6,9 @@ tables here: those say what utils/compare-trees.py does not compare, and why.
 
 The changes are made from the captured text, not from the tables of the script: a field that a
 capture has and that the script does not compare fails here until it is in a table.
+
+Of the output of Clang 23 only what differs from that of Clang 18 is changed, and of subc's trees
+with it the declarations in which that is.
 """
 
 import importlib.util
@@ -14,7 +17,7 @@ import os
 import re
 import sys
 import tempfile
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAPTURED = os.path.join(HERE, "captured")
@@ -45,6 +48,7 @@ MARKS = {
     "variadic": "it is in the type", "parentDeclContextId": "it is where the node is",
     "typeAliasDeclId": "subc's dump has no number for the name of a type",
     "storageDuration": "of a wrapper", "loc": "a place", "range": "a place",
+    "nrvo": "what the code generator may do with the object",
 }
 # (kind, field): what is not compared of Clang's nodes of that kind.
 FIELDS = {
@@ -52,7 +56,6 @@ FIELDS = {
     ("CompoundAssignOperator", "computeLHSType.desugaredQualType"): "likewise",
     ("CompoundAssignOperator", "computeResultType.desugaredQualType"): "likewise",
     ("DeclRefExpr", "referencedDecl.type"): "its text is compared, the rest is the declaration's",
-    ("InitListExpr", "field.id"): "the name tells it",
     ("InitListExpr", "field.type"): "that of the member is compared where it is declared",
     ("CleanupAttr", "cleanup_function.type"): "that of the function is, where it is declared",
     ("FieldDecl", "isImplicit"): "a member is anonymous if it has no name",
@@ -72,21 +75,30 @@ WRAPPERS = ("ConstantExpr", "ExprWithCleanups", "MaterializeTemporaryExpr")
 # The keys of subc's nodes that Clang's output does not have.
 NOT_IN_CLANG = {
     ("CaseStmt", "constant"), ("CharacterLiteral", "prefix"), ("OffsetOfExpr", "of"),
-    ("TypeTraitExpr", "types"), ("Association", "desugared"),
+    ("TypeTraitExpr", "types"), ("Association", "desugared"), ("RecordDecl", "type"),
+    ("EnumDecl", "type"),
 }
+# The captures in which rules take nodes off the paths: a change is found anywhere in its file.
+RULED = ("types", "strings", "builtins", "atomics", "operands", "lists", "attributes", "va_list")
 
 Survivor = namedtuple("Survivor", "what where")
 
 
-# What the capture `rules` has that a rule changes: (the versions of Clang, the side, the name of
+# What a capture has that a rule changes: (the versions of Clang, the side, the name of
 # the rule, patterns for the path with the declaration before it, and for the change).
 SIZE = r"type\.desugaredQualType: unsigned long -> None"
 BY_RULE = [
     ((23,), "clang", "size-names: the text says what the desugared one does", r".*", SIZE),
     ((23,), "clang", "typedef-tag: without it this is what Clang 18 has", r"typedef_tag: .*",
      r"type\.desugaredQualType: struct Tagged -> None"),
-    ((23,), "clang", "label-attribute: subc's dump has none", r"label_attribute: .*/LabelStmt",
-     r"without its UnusedAttr|UnusedAttr twice"),
+    ((18,), "subc", "label-attribute: Clang 18 has none",
+     r"label_attribute: .*/LabelStmt(?:/Attr)?",
+     r"without (?:its Attr|name)|Attr twice|name: unused -> unusedX|a key that nobody knows"),
+    ((18, 23), "clang", "dropped-attribute: subc's dump need not have it",
+     r"(?:dropped_\w+|variadic|printf): F\w+Decl",
+     r"(?:without its )?(?:Hot|Format|Annotate)Attr(?: twice)?|a field that nobody knows"),
+    ((18, 23), "subc", "dropped-attribute: likewise", r"(?:dropped_and_kept|variadic): Decl",
+     r"without its Attr"),
     ((18, 23), "clang", "enumerator-tag: it is moved out", r"Enumerator_tag: EnumDecl",
      r"RecordDecl after the next"),
     ((18, 23), "subc", "atomic-call, atomic-flag: Clang has the name of the function alone",
@@ -102,21 +114,26 @@ BY_RULE = [
 # A comparison in this process
 
 
-def compare(clang_lines, trees, major, reader_of_subc=compare_trees.SubcDump):
-    """The Result of comparing the lines of Clang's output (bytes) with subc's text, or the
-    TreeError it ends in."""
+def declarations_of(clang_lines):
+    """What the script reads of the lines of Clang's output (bytes)."""
+    return compare_trees.DeclarationReader("@TEXT@", compare_trees.TreeLimits()).declarations(
+        clang_lines)
+
+
+def compare(clang_lines, trees, major, reader_of_subc=compare_trees.SubcDump, declarations=None):
+    """The Result of comparing the lines of Clang's output (bytes), or the declarations read of
+    them, with subc's text, or the TreeError it ends in."""
     result = compare_trees.Result()
     setup = compare_trees.Setup(None, None, "x86_64-linux-gnu", major, None, [], None, None,
                                 None, True, True, None)
-    reader = compare_trees.DeclarationReader("@TEXT@", compare_trees.TreeLimits())
     comparison = compare_trees.Comparison(major, result, True)
     with tempfile.NamedTemporaryFile(suffix=".trees") as f:
         f.write(trees.encode())
         f.flush()
         try:
             with reader_of_subc(f.name) as dump:
-                compare_trees.compare_declarations(setup, comparison,
-                                                   reader.declarations(clang_lines), dump)
+                compare_trees.compare_declarations(
+                    setup, comparison, declarations or declarations_of(clang_lines), dump)
         except compare_trees.TreeError as e:
             return e
     return result
@@ -142,6 +159,22 @@ def to_lines(tree):
     return json.dumps(tree, indent=2, ensure_ascii=False).encode().split(b"\n")
 
 
+class ClangDeclarations:
+    """What the script reads of Clang's output: of the declaration that is changed anew, as its
+    lines are now, of the others once."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        self.read = list(declarations_of(to_lines(tree)))
+
+    def with_changed(self, declaration):
+        """All of them; raises TreeError as the reader does."""
+        i = next(i for i, j in enumerate(self.tree["inner"]) if j is declaration)
+        alone = list(declarations_of(to_lines({**self.tree, "inner": [declaration]})))
+        # Its file may be that of the one before it, which Clang does not write again.
+        return self.read[:i] + [(self.read[i][0], j) for _, j in alone] + self.read[i + 1:]
+
+
 # ---------------------------------------------------------------------------------------------
 # The changes of Clang's side
 
@@ -151,7 +184,8 @@ IDS = ("id", "previousDecl", "declId", "targetLabelDeclId", "referencedMemberDec
 class Site:
     """A node of Clang's, and where it is."""
 
-    def __init__(self, node, parents):
+    def __init__(self, root, node, parents):
+        self.root = root  # the translation unit
         self.node = node
         self.parents = parents  # [the declaration of the file scope, ..., the parent]
 
@@ -177,7 +211,7 @@ def sites(tree):
         if not node or node.get("implicit") or node.get("inherited") or \
                 node.get("kind", "").endswith(("Type", "IndirectFieldDecl")):
             continue
-        res.append(Site(node, parents))
+        res.append(Site(tree, node, parents))
         if parents and (parents[-1].get("kind"), node.get("kind")) in HIDDEN or \
                 node.get("kind") == "OpaqueValueExpr":
             continue
@@ -359,7 +393,8 @@ def subc_changes(tree, lines):
             free = (kind, key) in NOT_IN_CLANG
             unsugared = free or key == "desugared" and "(unnamed at" in value
             if key == "decl":
-                of = next((x[9:] for x in parts if x.startswith("declkind=")), kind)
+                of = next((x[9:] for x in parts if x.startswith("declkind=")),
+                          "FieldDecl" if kind in ("MemberExpr", "InitListExpr") else kind)
                 new = next((n for n in numbers.get(of, []) if n != value), None)
                 if new is None:  # another number of a declaration means nothing
                     new, free = "99999", True
@@ -422,42 +457,86 @@ def found(result, path, name, what):
         root = path.endswith("Decl") and "/" not in path
         return any(d.declaration == name and (root or (d.path + "/").startswith(path + "/"))
                    for d in result.differences)
-    return any((name is None or d.declaration == name) and
+    # Its tag is in the name that a report gives to a tag without a name.
+    unnamed = "unnamed " if "tag" in what and name and name.startswith("unnamed ") else name
+    return any((name is None or d.declaration.startswith(unnamed) and
+                unnamed in (d.declaration, "unnamed ")) and
                (d.path in (path, path.rpartition("/")[0]) or "/" not in path + d.path)
                for d in result.differences)
+
+
+MAKERS = {("clang", "fields"): clang_changes, ("clang", "moves"): lambda t, _: clang_moves(t),
+          ("subc", "fields"): subc_changes, ("subc", "moves"): subc_moves}
+
+
+def signature(shown, site):
+    """What tells a change of Clang's output from another one, whatever its version: without ids."""
+    return title_of(site.declaration()), site.path(), re.sub("0x[0-9a-f]+", "", shown)
+
+
+def changes_of(name, major, side, what):
+    """Yield the changes of a capture that are to be found, each once: what MAKERS makes, but for
+    another version than 18 without those that are made with that one. Of subc's side these are the
+    ones at a node that differs in Clang's, or in the captures RULED, where the two sides have other
+    nodes, in a declaration that does."""
+    tree, lines = read_captured(name, major)
+    if major == 18:
+        yield from (c for c in MAKERS[side, what](tree, lines) if not c[2])
+        return
+    differing = set()
+    for kind in ("fields", "moves"):
+        make = MAKERS["clang", kind]
+        same = Counter(signature(c[0], c[1]) for c in make(*read_captured(name, 18)))
+        for change in make(tree, lines):
+            mark = signature(change[0], change[1])
+            if same[mark]:
+                same[mark] -= 1
+                continue
+            differing.update((mark[0], mark[:2]))
+            if side == "clang" and kind == what and not change[2]:
+                yield change
+        for mark, n in same.items():
+            if n:
+                differing.update((mark[0], mark[:2]))
+    if side == "subc":
+        for change in MAKERS[side, what](tree, lines):
+            path, name_of = change[1]
+            if not change[2] and (name_of if name in RULED else (name_of, path)) in differing:
+                yield change
 
 
 def run_changes(task):
     """(how many changes were made, the Survivors: those that were not found, or not at their node)
     of a part of the changes of a capture: task is (name, major, `clang` or `subc`, `fields` or
-    `moves`, which part, of how many, the differences there are without a change)."""
-    name, major, side, what, part, of, known = task
+    `moves`, which part, of how many)."""
+    name, major, side, what, part, of = task
     tree, lines = read_captured(name, major)
-    clang_text, text = to_lines(tree), "\n".join(lines) + "\n"
-    make = {("clang", "fields"): clang_changes, ("clang", "moves"): lambda t, _: clang_moves(t),
-            ("subc", "fields"): subc_changes, ("subc", "moves"): subc_moves}[side, what]
-    count, survivors = 0, []
-    for i, (shown, where, free, change) in enumerate(make(tree, lines)):
-        if i % of != part or free:
+    text = "\n".join(lines) + "\n"
+    count, survivors, clang = 0, [], None
+    for i, (shown, where, _, change) in enumerate(changes_of(name, major, side, what)):
+        if i % of != part:
             continue
         count += 1
         if side == "clang":
             declaration = title_of(where.declaration())
             path = where.path()
+            clang = clang or ClangDeclarations(where.root)
             back = change()
-            result = compare(to_lines(tree), text, major)
+            try:
+                result = compare(None, text, major,
+                                 declarations=clang.with_changed(where.declaration()))
+            except compare_trees.TreeError as e:
+                result = e
             back()
         else:
             path, declaration = where
-            result = compare(clang_text, "\n".join(change) + "\n", major)
-        if isinstance(result, compare_trees.Result):
-            result.differences = [d for d in result.differences if tuple(d) not in known]
+            clang = clang or ClangDeclarations(tree)
+            result = compare(None, "\n".join(change) + "\n", major, declarations=clang.read)
         where_is = f"{declaration}: {path}"
         by_rule = any(major in versions and side == s and re.fullmatch(place, where_is) and
                       re.fullmatch(changed, shown)
                       for versions, s, _, place, changed in BY_RULE)
-        if name != "everything":
-            # The rules take nodes off the path.
+        if name in RULED:
             ok = by_rule or not isinstance(result, compare_trees.Result) or \
                 bool(result.differences)
         else:
