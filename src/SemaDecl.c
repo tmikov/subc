@@ -358,8 +358,10 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
   bool valid = !d->invalid && !d->declInvalid && !ds.invalid && !attrs.invalid;
   if (valid && kind == DECL_VAR)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
-  // Clang checks the type of a typedef even if the declarator is invalid.
-  if ((valid || kind == DECL_TYPEDEF) && !checkVariablyModified(s, kind, &ds, d, &type))
+  // Clang checks the type of a typedef even if the declarator is invalid. That of an object that is
+  // invalid already is not checked, nor are the jumps because of it.
+  bool typeChecked = valid || kind == DECL_TYPEDEF;
+  if (typeChecked && !checkVariablyModified(s, kind, &ds, d, &type))
     valid = false;
   if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN && Sema_isVoidObject(type)) {
     reportIncompleteVar(s, d, type);
@@ -403,9 +405,10 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
   }
   if (kind == DECL_FUNCTION && !decl->invalid)
     Sema_checkPureUsage(s, decl);
-  Sema_declare(s, decl);
-  if (s->function && Sema_makesJumpScope(decl))
+  // Before the merge with an earlier declaration may drop its `cleanup`, as in Clang.
+  if (s->function && typeChecked && Sema_makesJumpScope(decl))
     s->function->hasJumpScope = true;
+  Sema_declare(s, decl);
   if (kind == DECL_FUNCTION) {
     Sema_checkMergedAttrs(s, decl, def == DEF_FULL);
     Sema_addBuiltinMarks(s, decl);

@@ -68,7 +68,8 @@ typedef struct FunctionState {
   /// The number of the calls in it so far that may run.
   unsigned callCount;
   /// Whether a declaration in the body so far makes a scope that no jump may enter (see
-  /// Sema_makesJumpScope()).
+  /// Sema_makesJumpScope()). As in Clang an object whose declarator or specifiers have an error
+  /// does not count: its scope is one only beside another that does.
   bool hasJumpScope;
   /// Whether there was a `goto` or a `switch` in the body so far.
   bool hasJump;
