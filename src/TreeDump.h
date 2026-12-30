@@ -49,10 +49,11 @@
 /// redeclaration too, but not those sema made itself; the tags declared in the declaration list of
 /// a function definition (`int f(a) struct S { int i; } a; {}`) are among them, before the
 /// function, and so are those declared in the parameters of a type, `struct S` of `typedef void
-/// F(struct S *);`, `void (*p)(struct S *);` or `void f(void (*)(struct S *));`. One declared in
-/// the parameters of a declared function itself, `void f(struct S *);`, has no line. What is
-/// declared in the braces of a tag is among the children of its definition alone. A declaration in
-/// a block is a child of its `DeclStmt`. All have these keys, in this order:
+/// F(struct S *);`, `void (*p)(struct S *);` or `void f(void (*)(struct S *));`. Of those declared
+/// in the parameters of a declared function itself only a structure or union without a name,
+/// `void f(struct { int i; } *);`, has a line, `struct S` of `void f(struct S *);` has none. What
+/// is declared in the braces of a tag is among the children of its definition alone. A declaration
+/// in a block is a child of its `DeclStmt`. All have these keys, in this order:
 ///
 /// - `name`, if it has one;
 /// - `file`, at depth 0: the file it is in, as `#line` has it;

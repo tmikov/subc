@@ -209,7 +209,8 @@ static void testListedTags(void) {
   Scope_pop(&f.scopes);
   Scope_declare(&f.scopes, decl(&f, DECL_FUNCTION, "f"), NS_ORDINARY);
   Scope_push(&f.scopes, SCOPE_PROTOTYPE);
-  Scope_listTag(&f.scopes, decl(&f, DECL_TAG, "W"));
+  Decl *inFunction = decl(&f, DECL_TAG, "W");
+  Scope_listTag(&f.scopes, inFunction);
   Scope_push(&f.scopes, SCOPE_TYPE_PROTOTYPE);
   Scope_listTag(&f.scopes, deep);
   Scope_pop(&f.scopes);
@@ -223,9 +224,10 @@ static void testListedTags(void) {
   Scope_pop(&f.scopes);
   Scope_pop(&f.scopes);
   const ListedTag *listed = Scope_listedTags(&f.scopes, &count);
-  TEST_ASSERT(count == 4, "those of the list and of the types at file scope");
+  TEST_ASSERT(count == 5, "those of the list and of the parameters at file scope");
   TEST_ASSERT(listed[0].decl == visible && listed[1].decl == inType, "in their order");
-  TEST_ASSERT(listed[2].decl == hidden && listed[3].decl == deep, "to the last");
+  TEST_ASSERT(listed[2].decl == hidden && listed[3].decl == inFunction, "a hidden one too");
+  TEST_ASSERT(listed[4].decl == deep, "to the last");
   TEST_ASSERT(listed[0].fileDeclsBefore == 1 && listed[2].fileDeclsBefore == 1, "after v");
   TEST_ASSERT(listed[3].fileDeclsBefore == 2, "after f");
   TEST_ASSERT(Scope_fileDeclCount(&f.scopes) == 2, "v and f alone at file scope");

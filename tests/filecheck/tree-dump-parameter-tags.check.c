@@ -1,7 +1,8 @@
-// RUN: %subc --target=x86_64-linux-gnu -w -fsyntax-only -Xsubc-dump-trees %s | tr '\t' '|' | grep -E '^(0|1\|(RecordDecl|FieldDecl|EnumConstantDecl)|2\|(RecordDecl|FieldDecl))\|' | sed -E 's/\|(file|type)=[^|]*//g' | %filecheck --match-full-lines %s
+// RUN: %subc --target=x86_64-linux-gnu -w -fsyntax-only -Xsubc-dump-trees %s | tr '\t' '|' | grep -E '^(0|1\|(RecordDecl|FieldDecl|EnumConstantDecl)|2\|(RecordDecl|FieldDecl))\|' | sed -E 's/\|(file|type|desugared)=[^|]*//g' | %filecheck --match-full-lines %s
 //
 // A tag declared in the parameters of a type has a line, before what is declared with it, or in the
-// structure it is a member's type in; one in the parameters of a declared function has none.
+// structure it is a member's type in; of those in the parameters of a declared function only a
+// structure or union without a name has one.
 #line 1 "t.c"
 typedef void Function(struct InTypedef *);
 int (*pointer)(struct InPointer { int x; } *, enum { ONE });
@@ -18,6 +19,8 @@ void body(void) {
   void (*local)(struct InBlock *);
   void inBlock(int, void (*)(struct InBlockFunction *));
 }
+void unnamed(struct { struct { int z; } q; struct Named { int w; } r; } *a,
+             union { int u; } b, enum { TWO } c);
 int size = sizeof(int (*)(struct InTypeName *));
 // CHECK: 0|RecordDecl|name=InTypedef|decl={{[0-9]+}}|tag=struct
 // CHECK-NEXT: 0|TypedefDecl|name=Function|decl={{[0-9]+}}
@@ -46,6 +49,14 @@ int size = sizeof(int (*)(struct InTypeName *));
 // CHECK-NEXT: 0|RecordDecl|name=InListed|decl={{[0-9]+}}|tag=struct
 // CHECK-NEXT: 0|FunctionDecl|name=listed|decl={{[0-9]+}}
 // CHECK-NEXT: 0|FunctionDecl|name=body|decl={{[0-9]+}}
+// CHECK-NEXT: 0|RecordDecl|decl={{[0-9]+}}|tag=struct|complete=1
+// CHECK-NEXT: 1|RecordDecl|decl={{[0-9]+}}|tag=struct|complete=1
+// CHECK-NEXT: 2|FieldDecl|name=z|decl={{[0-9]+}}
+// CHECK-NEXT: 1|FieldDecl|name=q|decl={{[0-9]+}}
+// CHECK-NEXT: 1|FieldDecl|name=r|decl={{[0-9]+}}
+// CHECK-NEXT: 0|RecordDecl|decl={{[0-9]+}}|tag=union|complete=1
+// CHECK-NEXT: 1|FieldDecl|name=u|decl={{[0-9]+}}
+// CHECK-NEXT: 0|FunctionDecl|name=unnamed|decl={{[0-9]+}}
 // CHECK-NEXT: 0|VarDecl|name=size|decl={{[0-9]+}}
 // CHECK-NEXT: 0|RecordDecl|name=InTypeName|decl={{[0-9]+}}|tag=struct
 // CHECK-NOT: {{.}}

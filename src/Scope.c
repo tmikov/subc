@@ -175,7 +175,7 @@ Decl *Scope_fileDecl(const Scopes *scopes, size_t i) {
 void Scope_listTag(Scopes *scopes, Decl *d) {
   assert(d->kind == DECL_TAG && "not a tag");
   ScopeKind kind = Scope_currentKind(scopes);
-  if (kind != SCOPE_DECLARATION_LIST && kind != SCOPE_TYPE_PROTOTYPE)
+  if (kind != SCOPE_DECLARATION_LIST && kind != SCOPE_TYPE_PROTOTYPE && kind != SCOPE_PROTOTYPE)
     return;
   for (size_t i = 1; i < scopes->depth_; ++i) {
     if (scopes->frames_[i].kind_ == SCOPE_BLOCK)

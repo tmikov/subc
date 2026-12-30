@@ -421,8 +421,9 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
     Scope_recordHidden(&s->scopes, d);
   // C has no scope for members: a tag declared in a member's type is declared where the record
   // is, and is one of the record's children (but not in the parameters of a declared function,
-  // where Clang has none of the tags in its tree).
-  if (scope != SCOPE_PROTOTYPE && !Sema_addTagChild(s, d))
+  // where Clang has only the structures and unions without a name in its tree).
+  bool isMoved = scope == SCOPE_PROTOTYPE && (name || kind == TY_ENUM);
+  if (!isMoved && !Sema_addTagChild(s, d))
     Scope_listTag(&s->scopes, d);
   // Those of a definition are taken when its body starts.
   if (head->use != TAG_DEFINITION && head->attrs.first) {

@@ -174,9 +174,10 @@ size_t Scope_fileDeclCount(const Scopes *scopes);
 Decl *Scope_fileDecl(const Scopes *scopes, size_t i);
 
 /// Record a tag just declared in the current scope for Scope_listedTags(), if that is the scope of
-/// a declaration list (SCOPE_DECLARATION_LIST) or of the parameters of a type
-/// (SCOPE_TYPE_PROTOTYPE), and no block is open. It is not visible at file scope, but Clang has it
-/// among the declarations there, as it has none of those in the parameters of a declared function.
+/// a declaration list (SCOPE_DECLARATION_LIST) or of parameters (SCOPE_TYPE_PROTOTYPE,
+/// SCOPE_PROTOTYPE), and no block is open. It is not visible at file scope, but Clang has it among
+/// the declarations there. Of those in the parameters of a declared function (SCOPE_PROTOTYPE) it
+/// has only the structures and unions without a name: the others are not to be given to this.
 ///
 /// \param scopes The stack, with a scope open (must not be NULL).
 /// \param d The tag, visible or hidden, not one declared in the braces of a structure or union
