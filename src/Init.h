@@ -273,7 +273,7 @@ typedef struct Init {
     struct Expr *expr;
     /// INIT_STRING.
     struct {
-      /// The string literal, as written (in parentheses, perhaps).
+      /// The string literal, as written (in parentheses or selected, perhaps).
       struct Expr *literal;
       /// The number of its characters copied into the array, its NUL included when there is room
       /// for it; the elements after them are zero.

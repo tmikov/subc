@@ -268,7 +268,7 @@ static bool readInit(
         failed = true;
         break;
       }
-      readChar(ev, Expr_ignoreParens(cur->u.string.literal), index, type, r);
+      readChar(ev, Expr_ignoreParensAndSelections(cur->u.string.literal), index, type, r);
       // The elements after the characters copied are zero.
       setRun(run, a, index >= cur->u.string.length ? baseLast : index);
       if (entries != local)

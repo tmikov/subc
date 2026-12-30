@@ -81,10 +81,11 @@ typedef enum StringInitKind {
   STRING_INIT_OTHER,
 } StringInitKind;
 
-/// Whether \p init, under parentheses, is a string literal that can initialize an array of type
-/// \p type (Clang's IsStringInit()): an array of known or unknown bound whose element type is a
-/// character type for a narrow literal, or compatible with the target's `wchar_t`, `char16_t` or
-/// `char32_t` for an `L`, `u` or `U` literal (SemaInit.c).
+/// Whether \p init, under parentheses or selected (see Expr_ignoreParensAndSelections()), is a
+/// string literal that can initialize an array of type \p type (Clang's IsStringInit()): an array
+/// of known or unknown bound whose element type is a character type for a narrow literal, or
+/// compatible with the target's `wchar_t`, `char16_t` or `char32_t` for an `L`, `u` or `U` literal
+/// (SemaInit.c).
 ///
 /// \param s The state.
 /// \param init An initializer expression (must not be NULL).
@@ -98,7 +99,7 @@ StringInitKind Sema_isStringInit(Sema *s, const Expr *init, QualType type);
 /// the NUL is silent) (SemaInit.c).
 ///
 /// \param s The state.
-/// \param literal The string literal, under parentheses perhaps.
+/// \param literal The string literal, under parentheses or selected perhaps.
 /// \param type The array type; an array of unknown bound is completed.
 /// \return the node.
 Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type);

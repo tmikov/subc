@@ -51,7 +51,7 @@ StringInitKind Sema_isStringInit(Sema *s, const Expr *init, QualType type) {
   ArrayBound bound = ArrayType_bound(type);
   if (bound != ARRAY_BOUND_CONSTANT && bound != ARRAY_BOUND_UNKNOWN)
     return STRING_INIT_OTHER;
-  const Expr *str = Expr_ignoreParens(init);
+  const Expr *str = Expr_ignoreParensAndSelections(init);
   if (str->kind != EXPR_STRING_LITERAL)
     return STRING_INIT_OTHER;
   const Target *target = TypeTable_target(s->types);
@@ -80,7 +80,7 @@ StringInitKind Sema_isStringInit(Sema *s, const Expr *init, QualType type) {
 }
 
 Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
-  const Expr *str = Expr_ignoreParens(literal);
+  const Expr *str = Expr_ignoreParensAndSelections(literal);
   uint64_t length = str->u.string.length;
   uint64_t copied = length + 1;
   if (ArrayType_bound(*type) == ARRAY_BOUND_UNKNOWN) {
@@ -256,7 +256,7 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
   case STRING_INIT_OTHER:
     break;
   }
-  const Expr *literal = Expr_ignoreParens(init);
+  const Expr *literal = Expr_ignoreParensAndSelections(init);
   ArrayBound bound = ArrayType_bound(type);
   if (!error && literal->kind == EXPR_COMPOUND_LITERAL && QualType_kind(init->type) == TY_ARRAY) {
     QualType from = init->type;
