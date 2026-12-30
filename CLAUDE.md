@@ -131,6 +131,24 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 # writes either, if nothing else fails. An input, or a target, of which nothing is compared fails.
 python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
     -I src -I external/hashmap --own src 'src/*.c'
+# In ctest: `trees_inputs`, the list tests/trees/inputs.txt on the four targets, with each known
+# version of Clang among several `--cc` (`--every-cc`), and `trees_own_sources`, src/*.c, with the
+# first known one; skipped (status 77) without one. `--exclude PATTERN` leaves inputs out. With
+# `--own DIR` only the declarations in DIR are judged and recorded (by the names in the line
+# markers: after a `#line` with another name a declaration is one of that file): what is found in
+# other files, the host's headers, is printed as "in other files" and fails only if nothing could be
+# compared (a body missing, nodes left out, output cut off, an unknown form). A changed input, dump
+# or rule changes the numbers of tests/trees/expected.txt: write them anew with both Clangs (18,
+# 23). Those of own.txt are the least; write it anew, once with each Clang, when the sources use a
+# rule or have a kind of what is not compared that is new, or after they have shrunk.
+SDKROOT=$PWD/tests/filecheck/Inputs/macos-bare-sdk python3 -B utils/compare-trees.py \
+    --subc cmake-build-debug/src/subc --cc clang --cc clang-23 --every-cc \
+    --target x86_64-linux-gnu --target aarch64-linux-gnu \
+    --target arm64-apple-macos --target x86_64-apple-macos \
+    --list tests/trees/inputs.txt --write-expected tests/trees/expected.txt
+python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
+    --target x86_64-linux-gnu --target aarch64-linux-gnu -I external/hashmap --own src \
+    --exclude 'src/*.templ.c' 'src/*.c' --write-expected tests/trees/own.txt
 
 # Write the captured trees of tests/trees/captured anew, after a change of the dump or of a C file
 # there (CLANG23 is a clang of LLVM 23)
@@ -394,6 +412,8 @@ cmake --build cmake-build-debug --target gen-templates
   function body of a parse while it is there) and `FloatFixture` (a
   `TypeTable` over one target, floating values written as their encodings, and a hostile
   floating-point environment). `test_parse_body_errors.c` breaks a token at a time of 60 functions.
+  A test with a limit of processor time takes it from `TEST_MAX_SECONDS()` (`test_common.h`), which
+  allows more under the address sanitizer.
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
@@ -414,6 +434,14 @@ cmake --build cmake-build-debug --target gen-templates
   wrote for them), the differences nearest to each rule (`tree_nearest.py`), and, with
   `tree_mutations.py`, a change of each field, key and node of the captured trees in turn, each of
   which must be found (the ctest test `compare_trees_script`).
+  `inputs/` are C files without headers that have each kind of node; `inputs.txt` lists them, with
+  the targets and versions of those that are not for all, and names in comments the `gnu-*.c`, which
+  subc does not support yet; `expected.txt` is what a run over them compares and `own.txt` what one
+  over `src/` compares at least, with the rules it uses, both written by the script (the ctest tests
+  `trees_inputs` and `trees_own_sources`; the latter not on x86-64 macOS, whose headers have `asm`).
+  `test_tree_kinds.py` has a row for each enumerator of `ExprKind`, `ExprOp`, `CastKind`, `StmtKind`
+  and `InitKind`, by which node it shows in the inputs: a new one needs a row and an input, and a
+  `gnu-*.c` that subc takes is to be listed (the ctest test `trees_kinds`).
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
   format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `const:TYPE` and
   `volatile:TYPE` qualified ones, `typedef NAME[DIM]...` and `object NAME[DIM]...` arrays), and
