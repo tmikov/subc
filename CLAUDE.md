@@ -286,7 +286,9 @@ cmake --build cmake-build-debug --target gen-templates
   recursion), `SemaStmt.c` (`SemaStmt.h`) the end of a full expression, conditions, `return`,
   `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its `case`s
   and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
-  (`Ident::label`); the expressions, as typed trees of `Expr` (`Expr.h`,
+  (`Ident::label`), `SemaJump.c` the jumps of a body into the scope of an object or a typedef name of
+  variably modified type, or of an object with `cleanup`; the expressions, as typed trees of `Expr`
+  (`Expr.h`,
   `Expr.c`, nodes sized by kind in the arena, implicit conversions as nodes; `ExprPrint.c` prints
   them as Clang's StmtPrinter, for diagnostics and type spellings): `SemaExpr.c` (declared in
   `SemaExpr.h`) literals and unary operators, `SemaExprTrait.c` `sizeof` and `_Alignof`, and Clang's
