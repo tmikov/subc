@@ -4,9 +4,10 @@
 /// values. `__builtin_constant_p` and the alignment builtins of an address; the bit operations
 /// (`__builtin_clz`, `__builtin_ctz`, `__builtin_popcount`, `__builtin_parity`, `__builtin_ffs`,
 /// `__builtin_clrsb`, with their `l` and `ll` forms, and `__builtin_bswap16/32/64`), a clz or ctz
-/// of 0 not a constant; `__builtin_expect` and `__builtin_expect_with_probability`, of which only
-/// the first argument is evaluated; `__builtin_fabs`, `__builtin_copysign`, `__builtin_fmax` and
-/// `__builtin_fmin` (`f` and `l` forms too); the classifications of a floating value
+/// of 0 not a constant; `__builtin_eh_return_data_regno`; `__builtin_expect` and
+/// `__builtin_expect_with_probability`, of which only the first argument is evaluated;
+/// `__builtin_fabs`, `__builtin_copysign`, `__builtin_fmax` and `__builtin_fmin` (`f` and `l` forms
+/// too); the classifications of a floating value
 /// (`__builtin_isnan`, `__builtin_isinf`, `__builtin_isfinite`, `__builtin_isnormal`,
 /// `__builtin_isinf_sign`, and `__builtin_fpclassify`, which evaluates only the argument the class
 /// selects), of the value as written, before its promotion to `double`; and `__builtin_strcmp`,
@@ -218,6 +219,7 @@ static unsigned foldedArity(BuiltinId id) {
   case BUILTIN_PARITY:
   case BUILTIN_FFS:
   case BUILTIN_CLRSB:
+  case BUILTIN_EH_RETURN_DATA_REGNO:
   case BUILTIN_BSWAP:
   case BUILTIN_FABS:
   case BUILTIN_ISNAN:
@@ -350,8 +352,8 @@ static unsigned bitLength64(uint64_t v) {
   return n;
 }
 
-/// The bit operations and `__builtin_bswap*` of an integer, in the width of its parameter's
-/// type: Clang's values; a clz or ctz of 0 is not a constant.
+/// The bit operations, `__builtin_bswap*` and `__builtin_eh_return_data_regno` of an integer, in
+/// the width of its parameter's type: Clang's values; a clz or ctz of 0 is not a constant.
 ///
 /// \param ev The evaluation.
 /// \param e The call.
@@ -406,6 +408,9 @@ static void foldBits(
     result = width - bitLength64(y) - 1;
     break;
   }
+  case BUILTIN_EH_RETURN_DATA_REGNO:
+    intResult(ev, e, Int128_fromS64(x <= 1 ? (int64_t)x : -1), r);
+    return;
   default:
     for (unsigned i = 0; i < width; i += 8)
       result |= ((x >> i) & 0xff) << (width - 8 - i);
@@ -759,6 +764,7 @@ bool SemaConst_foldBuiltin(
   case BUILTIN_PARITY:
   case BUILTIN_FFS:
   case BUILTIN_CLRSB:
+  case BUILTIN_EH_RETURN_DATA_REGNO:
   case BUILTIN_BSWAP:
   case BUILTIN_FABS:
   case BUILTIN_COPYSIGN:

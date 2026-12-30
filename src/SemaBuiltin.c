@@ -68,6 +68,7 @@ static const SpecialBuiltin kSpecial[] = {
     {"__builtin_clrsb", BUILTIN_CLRSB},
     {"__builtin_clrsbl", BUILTIN_CLRSB},
     {"__builtin_clrsbll", BUILTIN_CLRSB},
+    {"__builtin_eh_return_data_regno", BUILTIN_EH_RETURN_DATA_REGNO},
     {"__builtin_bswap16", BUILTIN_BSWAP},
     {"__builtin_bswap32", BUILTIN_BSWAP},
     {"__builtin_bswap64", BUILTIN_BSWAP},
