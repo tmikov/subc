@@ -78,8 +78,8 @@ typedef enum BuiltinId {
   /// equal to the sign bit, after it.
   BUILTIN_CLRSB,
   /// `int __builtin_eh_return_data_regno(int)`: the number of the register for one of the two
-  /// values
-  /// a handler of exceptions gets, the same as its argument on every target; -1 for another one.
+  /// values a handler of exceptions gets, the same as its argument on every target; -1 for
+  /// another one.
   BUILTIN_EH_RETURN_DATA_REGNO,
   /// `__builtin_bswap16`, `__builtin_bswap32`, `__builtin_bswap64`: the bytes reversed.
   BUILTIN_BSWAP,
