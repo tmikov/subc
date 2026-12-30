@@ -39,17 +39,11 @@ typedef enum Verdict {
 } Verdict;
 
 /// \param call A call.
-/// \return whether the function it names, maybe by `*f` or `&f`, has the attribute `const` or
-///   `pure`, or is a builtin with one: the call itself has no side effect.
+/// \return whether what it calls (see Expr_calleeDecl()) has the attribute `const` or `pure`, or is
+///   a builtin with one: the call itself has no side effect.
 static bool callsPureFunction(const Expr *call) {
-  const Expr *callee = Expr_ignoreParenImpCasts(call->u.call.callee);
-  if (callee->kind == EXPR_UNARY &&
-      (callee->u.unary.op == EXPR_OP_DEREF || callee->u.unary.op == EXPR_OP_ADDR))
-    callee = Expr_ignoreParenImpCasts(callee->u.unary.operand);
-  if (callee->kind != EXPR_DECL_REF)
-    return false;
-  const Decl *fn = callee->u.declRef.decl;
-  return fn->kind == DECL_FUNCTION && (fn->isConst || fn->isPure);
+  const Decl *callee = Expr_calleeDecl(call);
+  return callee && (callee->isConst || callee->isPure);
 }
 
 /// \param st The search.

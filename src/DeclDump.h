@@ -32,7 +32,7 @@
 /// structure, a union or an enumeration; a declaration of a tag that is nowhere defined says
 /// `incomplete`. Under a definition, indented:
 ///
-///     member <name|(anonymous)> '<type>' offset=N [invalid] [warn_unused_result]
+///     member <name|(anonymous)> '<type>' offset=N [invalid] [pure] [const] [warn_unused_result]
 ///
 ///     member <name|(unnamed bit-field)> '<type>' bit-offset=N width=W [invalid]
 ///
@@ -42,8 +42,8 @@
 /// of the structure or union of the definition. They are listed there only: the line of the
 /// definition of the anonymous member's type has no members under it, so that nested anonymous
 /// members are listed once. Under a function its parameters:
-/// `param <name|(unnamed)> '<type>' [invalid] [warn_unused_result]`, those of its type, unnamed,
-/// where the declaration writes none (`F f;` after `typedef int F(int);`).
+/// `param <name|(unnamed)> '<type>' [invalid] [pure] [const] [warn_unused_result]`, those of its
+/// type, unnamed, where the declaration writes none (`F f;` after `typedef int F(int);`).
 ///
 /// What the declaration of an object or a typedef of variably modified type evaluates where it is
 /// reached is under it, first, in the order in which it does: `bound <expr>` for the bound of an

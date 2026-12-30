@@ -58,9 +58,9 @@ typedef struct DeclAttrs {
   /// Whether an `alias` or `ifunc` was on the definition of a function, an error that makes the
   /// definition invalid.
   bool aliasOnDefinition;
-  /// Whether a function has `pure`.
+  /// Whether it has `pure`.
   bool isPure;
-  /// Whether a function has `const`.
+  /// Whether it has `const`.
   bool isConst;
   /// Whether it has `warn_unused_result`.
   bool warnUnusedResult;

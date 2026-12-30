@@ -24,8 +24,8 @@ static void parse(ParserFixture *f, const char *target, const char *src) {
   TestSourceMgr_clearDiagnostics(&f->pp.tsm);
 }
 
-/// The marks of functions, which a later declaration inherits and one after the definition does
-/// not give.
+/// The marks of functions and of pointers to them, which a later declaration inherits and one after
+/// the definition does not give.
 static void testFunctionMarks(void) {
   static const struct {
     const char *src;
@@ -60,6 +60,11 @@ static void testFunctionMarks(void) {
       {"int f(void) { return 0; } int f(void) __attribute__((const));", false, false, false},
       {"int (*f)(void) __attribute__((warn_unused_result));", false, false, true},
       {"typedef int f __attribute__((warn_unused_result));", false, false, true},
+      // Those of an object are said of the calls through it.
+      {"int (*f)(void) __attribute__((pure));", true, false, false},
+      {"int (*f)(void) __attribute__((const));", false, true, false},
+      {"extern int (*f)(void) __attribute__((const)); int (*f)(void);", false, true, false},
+      {"int (*f)(void) = 0; extern int (*f)(void) __attribute__((const));", false, false, false},
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;

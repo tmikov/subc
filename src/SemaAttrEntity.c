@@ -312,10 +312,10 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     return false;
   }
   case ATTR_PURE:
-    out->isPure = owner->kind == DECL_FUNCTION;
+    out->isPure = true;
     return true;
   case ATTR_CONST:
-    out->isConst = owner->kind == DECL_FUNCTION;
+    out->isConst = true;
     return true;
   case ATTR_WARN_UNUSED_RESULT: {
     QualType fn = functionTypeOf(*owner->type);

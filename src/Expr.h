@@ -698,6 +698,12 @@ static inline bool ExprOp_isComparison(ExprOp op) {
 /// \return the binary operator it applies: EXPR_OP_MUL for `*=`, ... EXPR_OP_OR for `|=`.
 ExprOp ExprOp_compoundBinary(ExprOp op);
 
+/// \param call A call (EXPR_CALL).
+/// \return the declaration of what it calls, seen through `*`, `&`, parentheses, implicit
+///   conversions and selections (Clang's getCalleeDecl()): a function, or the object, the parameter
+///   or the member that has the pointer to it; NULL for any other callee.
+const struct Decl *Expr_calleeDecl(const Expr *call);
+
 /// \param e An expression (must not be NULL).
 /// \return the declaration of the function a builtin call calls (`__builtin_expect(...)`), whose
 ///   callee is the builtin function's reference converted to a pointer; NULL for any other

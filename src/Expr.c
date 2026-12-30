@@ -305,6 +305,25 @@ const Expr *Expr_ignoreParenImpCasts(const Expr *e) {
   }
 }
 
+const Decl *Expr_calleeDecl(const Expr *call) {
+  const Expr *e = call->u.call.callee;
+  for (;;) {
+    e = Expr_ignoreParensAndSelections(e);
+    if (e->kind == EXPR_IMPLICIT_CAST)
+      e = e->u.cast.operand;
+    else if (
+        e->kind == EXPR_UNARY && (e->u.unary.op == EXPR_OP_DEREF || e->u.unary.op == EXPR_OP_ADDR))
+      e = e->u.unary.operand;
+    else
+      break;
+  }
+  if (e->kind == EXPR_DECL_REF)
+    return e->u.declRef.decl;
+  if (e->kind == EXPR_MEMBER && e->u.member.record.type)
+    return RecordType_member(e->u.member.record, e->u.member.memberIndex)->decl;
+  return NULL;
+}
+
 Decl *Expr_builtinCallee(const Expr *e) {
   if (e->kind != EXPR_CALL)
     return NULL;

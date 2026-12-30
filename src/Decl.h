@@ -280,10 +280,13 @@ typedef struct Decl {
   bool mayAlias : 1;
   /// Whether a function has the `pure` attribute, or is a builtin Clang knows to be so: a call has
   /// no effect but its value, which may depend on memory. A call whose value is not used does
-  /// nothing. Never with \c isConst.
+  /// nothing. Never with \c isConst. On what has a pointer to a function, an object, a parameter
+  /// or a member, it is said of the calls through it, and may be there with \c isConst; on any
+  /// other declaration it means nothing.
   bool isPure : 1;
   /// Whether a function has the `const` attribute, or is a builtin Clang knows to be so: the value
-  /// of a call depends on its arguments alone, and it has no effect.
+  /// of a call depends on its arguments alone, and it has no effect. On another declaration as \c
+  /// isPure.
   bool isConst : 1;
   /// Whether it has the `warn_unused_result` attribute: of a function, a call whose value is not
   /// used is worth a warning; of the first declaration of a tag (the one its type leads to, see
