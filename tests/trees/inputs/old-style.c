@@ -87,6 +87,10 @@ int proto(a, b)
 int a;
 char b;
 { return a + b; }
+int calls_proto(char c) {
+  proto;
+  return proto(c, 1) + (proto)(1, c);
+}
 
 // The tags of the declaration list are declared before the function.
 int tags(a, b, c)

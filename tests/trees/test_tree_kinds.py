@@ -50,17 +50,17 @@ def shown(kind, parent=None, **keys):
 
 
 def cast(name):
-    """The row of a conversion that is written as a cast, and made without one."""
+    """The row of a conversion that is made by a cast, and without one."""
     return implicit(name) + explicit(name)
 
 
 def implicit(name):
-    """The row of a conversion that is never one of a cast alone."""
+    """The row of a conversion that is made without a cast."""
     return shown("ImplicitCastExpr", cast=name)
 
 
 def explicit(name):
-    """The row of a conversion that only a cast makes."""
+    """The row of a conversion that is made by a cast."""
     return shown("CStyleCastExpr", cast=name)
 
 
@@ -88,7 +88,7 @@ ROWS = {
     "EXPR_ENUM_CONST": shown("DeclRefExpr", declkind="EnumConstantDecl"),
     "EXPR_PAREN": shown("ParenExpr"),
     "EXPR_UNARY": shown("UnaryOperator"),
-    "EXPR_BINARY": shown("BinaryOperator"),
+    "EXPR_BINARY": shown("BinaryOperator", op="+"),
     "EXPR_CONDITIONAL": shown("ConditionalOperator") + shown("BinaryConditionalOperator"),
     "EXPR_OPAQUE_VALUE": shown("OpaqueValueExpr"),
     "EXPR_CAST": shown("CStyleCastExpr"),
@@ -177,8 +177,8 @@ ROWS = {
     "CAST_BITCAST": cast("BitCast"),
     "CAST_POINTER_TO_BOOLEAN": cast("PointerToBoolean"),
     "CAST_POINTER_TO_INTEGRAL": explicit("PointerToIntegral"),
-    "CAST_INTEGRAL_TO_POINTER": explicit("IntegralToPointer"),
-    "CAST_TO_VOID": explicit("ToVoid"),
+    "CAST_INTEGRAL_TO_POINTER": cast("IntegralToPointer"),
+    "CAST_TO_VOID": cast("ToVoid"),
     "CAST_TO_UNION": explicit("ToUnion"),
     "CAST_FLOATING_REAL_TO_COMPLEX": cast("FloatingRealToComplex"),
     "CAST_FLOATING_COMPLEX_TO_REAL": cast("FloatingComplexToReal"),
@@ -211,7 +211,7 @@ ROWS = {
     # InitKind
     "INIT_EXPR": shown("ImplicitCastExpr", "VarDecl") + shown("ImplicitCastExpr", "InitListExpr"),
     "INIT_STRING": shown("StringLiteral", init=ANY),
-    "INIT_LIST": shown("InitListExpr") + shown("ImplicitValueInitExpr", "InitListExpr"),
+    "INIT_LIST": shown("InitListExpr", "VarDecl") + shown("ImplicitValueInitExpr", "InitListExpr"),
     "INIT_UPDATE": shown("DesignatedInitUpdateExpr") + shown("NoInitExpr", "InitListExpr"),
     "INIT_ATOMIC": "Clang refuses such an initializer, or has the list alone",
 }

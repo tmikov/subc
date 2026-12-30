@@ -86,3 +86,6 @@ long small = BEYOND_SMALL;
 enum Beyond beyond = BEYOND_SMALL;
 enum Unsigned { UNSIGNED_ALL = ~0u, UNSIGNED_LONG = ~0ul };
 enum Fixed : unsigned char { FIXED_ONE = 1, FIXED_LARGE = 255 } fixed = FIXED_LARGE;
+enum Announced : const short;
+enum Announced : short { ANNOUNCED = -1 };
+enum Never : size_t;

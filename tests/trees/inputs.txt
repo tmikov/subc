@@ -6,11 +6,13 @@
 inputs/anonymous-records.c
 inputs/atomics.c
 inputs/attributes.c
+inputs/bit-field-promotions.c
 inputs/bit-fields.c
 inputs/block-declarations.c
 inputs/builtins.c
 inputs/calls.c
 inputs/complex.c
+inputs/composite-types.c
 inputs/compound-literals.c
 inputs/declarations.c
 inputs/elvis.c
@@ -19,11 +21,13 @@ inputs/extensions.c
 inputs/implicit-casts.c
 inputs/initializers.c
 inputs/literals.c
+inputs/null-pointers.c
 inputs/old-style.c
 inputs/operators.c
 inputs/other-names.c
 inputs/pragmas.c
 inputs/predefined-identifiers.c
+inputs/qualified-operands.c
 inputs/statements.c
 inputs/tag-scopes.c
 inputs/type-operators.c
