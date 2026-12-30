@@ -98,14 +98,30 @@ void TreeWriter_typeKeys(TreeWriter *w, QualType type) {
   StringBuffer_done(&written);
 }
 
-void TreeWriter_keyEntity(TreeWriter *w, const char *name, const Decl *decl) {
+/// Append a key and the number of what a pointer stands for.
+///
+/// \param w The writer.
+/// \param name The key.
+/// \param entity The first declaration (Decl *) of an entity, or a member without a declaration
+///   (RecordMember *).
+static void keyNumberOf(TreeWriter *w, const char *name, const void *entity) {
   UintptrVoidTable *numbers = &w->d->numbers_;
   bool isNew;
-  UintptrVoidTableEntry *entry =
-      UintptrVoidTable_insertKey(numbers, (uintptr_t)decl->first, &isNew);
+  UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(numbers, (uintptr_t)entity, &isNew);
   if (isNew)
     entry->value = (void *)(uintptr_t)UintptrVoidTable_size(numbers);
   TreeDump_keyNumber(w->out, name, (uintptr_t)entry->value);
+}
+
+void TreeWriter_keyEntity(TreeWriter *w, const char *name, const Decl *decl) {
+  keyNumberOf(w, name, decl->first);
+}
+
+void TreeWriter_keyMember(TreeWriter *w, const RecordMember *member) {
+  if (member->decl)
+    TreeWriter_keyEntity(w, "decl", member->decl);
+  else
+    keyNumberOf(w, "decl", member);
 }
 
 void TreeWriter_keyName(TreeWriter *w, const Decl *decl) {
@@ -175,6 +191,8 @@ static void writeStmt(TreeWriter *w, const Stmt *s, unsigned depth) {
     TreeWriter_keyName(w, s->u.label.decl);
   }
   TreeWriter_endNode(w);
+  if (s->kind == STMT_LABEL)
+    TreeWriter_attrs(w, depth + 1, s->u.label.decl);
   if (s->kind == STMT_ATTRIBUTED) {
     for (const Attr *a = s->u.attributed.attrs; a; a = a->next)
       TreeWriter_attrNamed(w, depth + 1, a->info->name);
@@ -333,6 +351,7 @@ static void writeInit(TreeWriter *w, const Init *init, unsigned depth) {
     if (QualType_kind(init->type) == TY_UNION && member != SIZE_MAX) {
       const RecordMember *m = RecordType_member(init->type, member);
       TreeDump_key(w->out, "field", m->name ? m->name->data : "");
+      TreeWriter_keyMember(w, m);
     }
     TreeDump_keyFlag(w->out, "overridden", init->u.list.overridden != NULL);
   }
@@ -598,19 +617,27 @@ void TreeDump_addBody(void *context, const Decl *fn) {
   StringBuffer_pushBack(&d->bodies_, '\0');
 }
 
-/// Find the declarations of file scope that are children of a tag.
+/// Remember what is declared in the braces of a tag: the children of its definition.
 ///
 /// \param w The writer.
-static void collectInTags(TreeWriter *w) {
-  const Scopes *scopes = &w->d->s_->scopes;
-  size_t count = Scope_fileDeclCount(scopes);
-  for (size_t i = 0; i < count; ++i) {
-    const Decl *decl = Scope_fileDecl(scopes, i);
-    if (!TreeDump_isTagDefinition(decl))
-      continue;
-    for (unsigned k = 0; k < decl->u.tag.childCount; ++k)
-      UintptrVoidTable_set(&w->inTags, (uintptr_t)decl->u.tag.children[k], NULL);
-  }
+/// \param decl A declaration.
+static void collectInTag(TreeWriter *w, const Decl *decl) {
+  if (!TreeDump_isTagDefinition(decl))
+    return;
+  for (unsigned k = 0; k < decl->u.tag.childCount; ++k)
+    UintptrVoidTable_set(&w->inTags, (uintptr_t)decl->u.tag.children[k], NULL);
+}
+
+/// Write a declaration with its line at depth 0, if it has one.
+///
+/// \param w The writer.
+/// \param decl The declaration.
+/// \return whether it has one: not one sema made itself, nor a child of a tag.
+static bool writeOutermost(TreeWriter *w, const Decl *decl) {
+  if (decl->implicit || UintptrVoidTable_find(&w->inTags, (uintptr_t)decl))
+    return false;
+  writeTree(w, (TreeRef){TREE_DECL, TREE_PART, decl, 0, 0}, 0);
+  return true;
 }
 
 void TreeDump_print(TreeDump *d, StringBuffer *out) {
@@ -620,17 +647,23 @@ void TreeDump_print(TreeDump *d, StringBuffer *out) {
   size_t start = out->length;
   TreeWriter w;
   TreeWriter_init(&w, d, out);
-  collectInTags(&w);
   const Scopes *scopes = &d->s_->scopes;
   size_t count = Scope_fileDeclCount(scopes);
+  size_t listedCount;
+  const ListedTag *listed = Scope_listedTags(scopes, &listedCount);
+  for (size_t i = 0; i < count; ++i)
+    collectInTag(&w, Scope_fileDecl(scopes, i));
+  for (size_t i = 0; i < listedCount; ++i)
+    collectInTag(&w, listed[i].decl);
   size_t declarations = 0;
+  size_t next = 0;
   for (size_t i = 0; i < count; ++i) {
-    const Decl *decl = Scope_fileDecl(scopes, i);
-    if (decl->implicit || UintptrVoidTable_find(&w.inTags, (uintptr_t)decl))
-      continue;
-    ++declarations;
-    writeTree(&w, (TreeRef){TREE_DECL, TREE_PART, decl, 0, 0}, 0);
+    // The tags of a declaration list before the function, which was declared after them.
+    for (; next < listedCount && listed[next].fileDeclsBefore <= i; ++next)
+      declarations += writeOutermost(&w, listed[next].decl);
+    declarations += writeOutermost(&w, Scope_fileDecl(scopes, i));
   }
+  assert(next == listedCount && "a definition comes after its declaration list");
   TreeWriter_done(&w);
   size_t lines = 0;
   for (size_t i = start; i < out->length; ++i)

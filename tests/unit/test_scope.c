@@ -183,6 +183,38 @@ static void testDeclareAround(void) {
   ScopeFixture_done(&f);
 }
 
+/// The tags of a declaration list are recorded apart from the declarations of the file scope, each
+/// with the number of those before it: visible and hidden ones, but no parameter, nor what a
+/// parameter type list or a block in the list declares.
+static void testListedTags(void) {
+  ScopeFixture f;
+  ScopeFixture_init(&f);
+  size_t count;
+  Scope_listedTags(&f.scopes, &count);
+  TEST_ASSERT(count == 0, "no list yet");
+  Scope_declare(&f.scopes, decl(&f, DECL_VAR, "v"), NS_ORDINARY);
+  Decl *visible = decl(&f, DECL_TAG, "S"), *hidden = decl(&f, DECL_TAG, "T");
+  Scope_push(&f.scopes, SCOPE_DECLARATION_LIST);
+  Scope_declare(&f.scopes, visible, NS_TAG);
+  Scope_declare(&f.scopes, decl(&f, DECL_PARAM, "a"), NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_PROTOTYPE);
+  Scope_declare(&f.scopes, decl(&f, DECL_TAG, "U"), NS_TAG);
+  Scope_recordHidden(&f.scopes, decl(&f, DECL_TAG, "V"));
+  Scope_pop(&f.scopes);
+  Scope_recordHidden(&f.scopes, hidden);
+  Scope_pop(&f.scopes);
+  Scope_declare(&f.scopes, decl(&f, DECL_FUNCTION, "f"), NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_BLOCK);
+  Scope_declareAgain(&f.scopes, visible);
+  Scope_pop(&f.scopes);
+  const ListedTag *listed = Scope_listedTags(&f.scopes, &count);
+  TEST_ASSERT(count == 2, "the two tags of the list, once");
+  TEST_ASSERT(listed[0].decl == visible && listed[1].decl == hidden, "in their order");
+  TEST_ASSERT(listed[0].fileDeclsBefore == 1 && listed[1].fileDeclsBefore == 1, "after v");
+  TEST_ASSERT(Scope_fileDeclCount(&f.scopes) == 2, "v and f alone at file scope");
+  ScopeFixture_done(&f);
+}
+
 /// A parameter in a prototype scope hides a typedef of the same name (`typedef int T; void
 /// f(int T);`), until the prototype ends.
 static void testPrototypeShadowing(void) {
@@ -325,6 +357,7 @@ int test_scope_main(void) {
   testUndeclared();
   testBlockShadowing();
   testDeclareAround();
+  testListedTags();
   testPrototypeShadowing();
   testNameSpacesApart();
   testRedeclarationInScope();

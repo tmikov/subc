@@ -29,6 +29,7 @@ void Scopes_init(Scopes *scopes) {
   scopes->capacity_ = 0;
   VoidVector_init(&scopes->visible_);
   VoidVector_init(&scopes->fileDecls_);
+  GrowableBuffer_init(&scopes->listedTags_, 4 * sizeof(ListedTag));
 }
 
 void Scopes_done(Scopes *scopes) {
@@ -39,6 +40,7 @@ void Scopes_done(Scopes *scopes) {
   scopes->capacity_ = 0;
   VoidVector_done(&scopes->visible_);
   VoidVector_done(&scopes->fileDecls_);
+  GrowableBuffer_done(&scopes->listedTags_);
 }
 
 void Scope_push(Scopes *scopes, ScopeKind kind) {
@@ -73,6 +75,19 @@ ScopeKind Scope_currentKind(const Scopes *scopes) {
   return scopes->frames_[scopes->depth_ - 1].kind_;
 }
 
+/// Record a declaration just made in the innermost scope for those who want all of the file scope.
+///
+/// \param scopes The stack.
+/// \param d The declaration.
+static void record(Scopes *scopes, Decl *d) {
+  if (scopes->depth_ == 1) {
+    VoidVector_pushBack(&scopes->fileDecls_, d);
+  } else if (d->kind == DECL_TAG && Scope_currentKind(scopes) == SCOPE_DECLARATION_LIST) {
+    ListedTag listed = {d, scopes->fileDecls_.size};
+    GrowableBuffer_append(&scopes->listedTags_, &listed, sizeof(listed));
+  }
+}
+
 void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns) {
   assert(scopes->depth_ && "no scope is open");
   assert(d->ident && "an unnamed declaration cannot be visible");
@@ -83,8 +98,7 @@ void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns) {
   d->scopeDepth_ = (unsigned)scopes->depth_;
   *head = d;
   VoidVector_pushBack(&scopes->visible_, d);
-  if (scopes->depth_ == 1)
-    VoidVector_pushBack(&scopes->fileDecls_, d);
+  record(scopes, d);
 }
 
 void Scope_declareAround(Scopes *scopes, Decl *d, NameSpace ns, ScopeKind kind) {
@@ -125,8 +139,7 @@ void Scope_declareAgain(Scopes *scopes, Decl *d) {
 void Scope_recordHidden(Scopes *scopes, Decl *d) {
   assert(scopes->depth_ && "no scope is open");
   assert(d->scopeDepth_ == 0 && "a visible declaration");
-  if (scopes->depth_ == 1)
-    VoidVector_pushBack(&scopes->fileDecls_, d);
+  record(scopes, d);
 }
 
 Decl *Scope_lookup(const Ident *id, NameSpace ns) {
@@ -161,6 +174,11 @@ size_t Scope_fileDeclCount(const Scopes *scopes) {
 Decl *Scope_fileDecl(const Scopes *scopes, size_t i) {
   assert(i < scopes->fileDecls_.size && "index out of range");
   return scopes->fileDecls_.data[i];
+}
+
+const ListedTag *Scope_listedTags(const Scopes *scopes, size_t *count) {
+  *count = scopes->listedTags_.used / sizeof(ListedTag);
+  return (const ListedTag *)scopes->listedTags_.data;
 }
 
 size_t Scope_visibleCount(const Scopes *scopes) {

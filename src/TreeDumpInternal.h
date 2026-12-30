@@ -98,6 +98,13 @@ void TreeWriter_typeKeys(TreeWriter *w, QualType type);
 /// \param decl The declaration.
 void TreeWriter_keyEntity(TreeWriter *w, const char *name, const Decl *decl);
 
+/// Append the key `decl` and the number of a member of a structure or union, that of its
+/// declaration; one of a built-in record, which has none, has a number too.
+///
+/// \param w The writer.
+/// \param member The member.
+void TreeWriter_keyMember(TreeWriter *w, const RecordMember *member);
+
 /// Append a key and the name of a declaration, if it has one.
 ///
 /// \param w The writer.

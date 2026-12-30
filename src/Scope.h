@@ -16,6 +16,7 @@
 /// (see Scope_recordHidden()).
 
 #include "Decl.h"
+#include "GrowableBuffer.h"
 #include "IdentTable.h"
 #include "VoidVector.h"
 
@@ -32,6 +33,8 @@ typedef enum ScopeKind {
   SCOPE_CONTROL,
   /// The parameters of a function declarator that is not part of a definition.
   SCOPE_PROTOTYPE,
+  /// The declaration list of a definition with an identifier list (C11 6.9.1p6).
+  SCOPE_DECLARATION_LIST,
 } ScopeKind;
 
 /// One open scope. All fields are private.
@@ -41,6 +44,14 @@ typedef struct ScopeFrame {
   /// The index in Scopes::visible_ of the first declaration the scope made visible.
   size_t start_;
 } ScopeFrame;
+
+/// A tag declared in the declaration list of a function definition.
+typedef struct ListedTag {
+  /// The declaration.
+  Decl *decl;
+  /// The number of declarations of the file scope made before it (see Scope_fileDecl()).
+  size_t fileDeclsBefore;
+} ListedTag;
 
 /// The stack of open scopes of one compilation. All fields are private.
 typedef struct Scopes {
@@ -55,6 +66,8 @@ typedef struct Scopes {
   VoidVector visible_;
   /// vector<Decl *>: the declarations of the file scope, in order, the hidden ones included.
   VoidVector fileDecls_;
+  /// vector<ListedTag>: the tags of the declaration lists, in order, the hidden ones included.
+  GrowableBuffer listedTags_;
 } Scopes;
 
 /// Initialize a stack with no scope open.
@@ -155,6 +168,13 @@ size_t Scope_fileDeclCount(const Scopes *scopes);
 /// \return the declaration of the file scope at \p i, in the order they were made, hidden ones
 ///   included.
 Decl *Scope_fileDecl(const Scopes *scopes, size_t i);
+
+/// \param scopes The stack (must not be NULL).
+/// \param count Set to the number of tags.
+/// \return the tags declared in the declaration lists of functions (SCOPE_DECLARATION_LIST), which
+///   are no declarations of the file scope, in the order they were made; valid until the next
+///   declaration.
+const ListedTag *Scope_listedTags(const Scopes *scopes, size_t *count);
 
 /// \param scopes The stack (must not be NULL).
 /// \return the number of declarations the open scopes made visible (see Scope_visible()).

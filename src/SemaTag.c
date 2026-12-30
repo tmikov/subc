@@ -402,7 +402,9 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
   }
   if (!TagType_decl(type))
     TagType_setDecl(type, d);
-  if ((name || kind == TY_ENUM) && !prev && Scope_currentKind(&s->scopes) == SCOPE_PROTOTYPE) {
+  ScopeKind scope = Scope_currentKind(&s->scopes);
+  if ((name || kind == TY_ENUM) && !prev &&
+      (scope == SCOPE_PROTOTYPE || scope == SCOPE_DECLARATION_LIST)) {
     StringBuffer sb;
     StringBuffer_init(&sb);
     appendTagTypeQuoted(s, type, nameRange.start, &sb);
@@ -420,7 +422,7 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
     Scope_recordHidden(&s->scopes, d);
   // C has no scope for members: a tag declared in a member's type is declared where the record
   // is, and is one of the record's children (but in a prototype, which is a scope of its own).
-  if (Scope_currentKind(&s->scopes) != SCOPE_PROTOTYPE)
+  if (scope != SCOPE_PROTOTYPE)
     Sema_addTagChild(s, d);
   // Those of a definition are taken when its body starts.
   if (head->use != TAG_DEFINITION && head->attrs.first) {

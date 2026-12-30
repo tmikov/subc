@@ -223,12 +223,14 @@ void TreeWriter_decl(TreeWriter *w, const Decl *decl, unsigned depth) {
   bool isAssert = decl->kind == DECL_STATIC_ASSERT;
   if (decl->kind == DECL_TYPEDEF)
     TreeWriter_typeKeys(w, TypedefType_underlying(decl->type));
+  else if (isTag && !decl->ident)
+    TreeDump_keyType(out, "type", decl->type);
   else if (!isTag && !isAssert && decl->kind != DECL_LABEL)
     TreeWriter_typeKeys(w, decl->type);
   storageKeys(w, decl);
   TreeDump_keyFlag(out, "inline", decl->isInline);
   TreeDump_keyFlag(out, "noreturn", decl->noreturn);
-  if (!isAssert && decl->kind != DECL_FIELD)
+  if (!isAssert)
     TreeWriter_keyEntity(w, "decl", decl);
   TreeDump_keyFlag(out, "previous", decl->prev != NULL);
 

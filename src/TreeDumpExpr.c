@@ -235,6 +235,7 @@ static void exprKeys(TreeWriter *w, const Expr *e) {
     TreeDump_key(out, "name", m->name ? m->name->data : "");
     TreeDump_keyFlag(out, "arrow", e->u.member.arrow);
     TreeDump_keyNumber(out, "index", e->u.member.memberIndex);
+    TreeWriter_keyMember(w, m);
     return;
   }
   case EXPR_GENERIC:
@@ -280,6 +281,7 @@ void TreeWriter_expr(TreeWriter *w, const Expr *e, unsigned depth) {
   TreeDump_key(w->out, "category", "prvalue");
   const RecordMember *m = RecordType_member(e->type, e->u.unionArg.memberIndex);
   TreeDump_key(w->out, "field", m->name ? m->name->data : "");
+  TreeWriter_keyMember(w, m);
   StringBuffer_pushBack(w->out, '\n');
 }
 

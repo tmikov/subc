@@ -37,26 +37,30 @@
 /// ## Numbers of declarations
 ///
 /// `decl=` is a number for each entity: all declarations of an object, a function, a typedef name
-/// or a tag have the same one, in blocks too; a label has one as well (`label=`). A number may
-/// stand for a declaration that has no line: a builtin function, or a tag or an enumerator declared
-/// in a parameter list or, in a body, in a type name (`AA` of `(enum { AA })1; AA;`).
+/// or a tag have the same one, in blocks too; each member of a structure or union has one, and a
+/// label has one as well (`label=`). A number may stand for a declaration that has no line: a
+/// builtin function, a member of a built-in record (`gp_offset`), or a tag, a member or an
+/// enumerator declared in a parameter type list or, in a body, in a type name (`AA` of
+/// `(enum { AA })1; AA;`).
 ///
 /// ## Declarations
 ///
 /// Those of depth 0 are the declarations of the file scope in the order of the source, each
-/// redeclaration too, but not those sema made itself; what is declared in the braces of a tag is
-/// among the children of its definition alone. A declaration in a block is a child of its
-/// `DeclStmt`. All have these keys, in this order:
+/// redeclaration too, but not those sema made itself; the tags declared in the declaration list of
+/// a function definition (`int f(a) struct S { int i; } a; {}`) are among them, before the
+/// function. What is declared in the braces of a tag is among the children of its definition alone.
+/// A declaration in a block is a child of its `DeclStmt`. All have these keys, in this order:
 ///
 /// - `name`, if it has one;
 /// - `file`, at depth 0: the file it is in, as `#line` has it;
-/// - `type` and `desugared`, but for a `StaticAssertDecl` and a tag: of a `TypedefDecl` those of
-///   the type it names;
+/// - `type` and `desugared`, but for a `StaticAssertDecl`: of a `TypedefDecl` those of the type it
+///   names; of a tag `type` alone, if it has no name: that spelling has its place, by which the
+///   types name it;
 /// - `storage`: `extern`, `static`, `auto` or `register`, if it is written;
 /// - `tls=1` with `_Thread_local`, `inline=1` with `inline`, `noreturn=1` for a function with
 ///   `_Noreturn` or the attribute, or that declares a builtin that does not return (`exit`), and
 ///   for each later declaration of one, without them too;
-/// - `decl`, but for a `FieldDecl` and a `StaticAssertDecl`;
+/// - `decl`, but for a `StaticAssertDecl`;
 /// - `previous=1` if there is an earlier declaration of the entity.
 ///
 /// The kinds, with the keys and the children each has besides:
@@ -119,8 +123,8 @@
 ///   the second, for the declaration in the condition that C++ has);
 /// - `CaseStmt`: the constant, the last one of a GNU range, the statement; key `constant`: the
 ///   value of the first; `DefaultStmt`: the statement;
-/// - `LabelStmt`: the statement; `GotoStmt`: none; both with the keys `label`, a number, and
-///   `name`;
+/// - `LabelStmt`: an `Attr` for each attribute of the label, then the statement; `GotoStmt`: none;
+///   both with the keys `label`, a number, and `name`;
 /// - `ReturnStmt`: the value;
 /// - `AttributedStmt`: an `Attr` for each attribute (key `name` alone), then the statement.
 ///
@@ -152,7 +156,8 @@
 ///   `argtype`: the type, if one is written, whose bounds (see above) are the children; else the
 ///   operand;
 /// - `ArraySubscriptExpr`: the operands as written; `MemberExpr`: `name` (empty for an anonymous
-///   member), `arrow=1`, `index`: that of the member in its record; what it is a member of;
+///   member), `arrow=1`, `index`: that of the member in its record, `decl`: its number; what it is
+///   a member of;
 /// - `CallExpr`: the function, the arguments: also a call of an atomic builtin, Clang's
 ///   `AtomicExpr`;
 /// - `GenericSelectionExpr`: `controltype` if a type is written in the place of the controlling
@@ -183,11 +188,11 @@
 ///   have one node (those of a GNU range) are one entry, and so are those that are initialized to
 ///   zero because nothing is written for them. Of a complex type they are likewise its two parts.
 ///   Of a structure there is a child for each member that has a name or is anonymous, and of a
-///   scalar one, or none for `{}`. Of a union there is the key `field`, the name of the member that
-///   is initialized (empty for an anonymous one), and its initializer; for `{}` it is the first
-///   member and has none, and a union without members has no `field`. With `overridden=1` the list
-///   was the updater of a `DesignatedInitUpdateExpr` until it initialized another member of a
-///   union: Clang still has that node;
+///   scalar one, or none for `{}`. Of a union there are the keys `field`, the name of the member
+///   that is initialized (empty for an anonymous one), and `decl`, its number, and its initializer;
+///   for `{}` it is the first member and has none, and a union without members has neither key.
+///   With `overridden=1` the list was the updater of a `DesignatedInitUpdateExpr` until it
+///   initialized another member of a union: Clang still has that node;
 /// - `ImplicitValueInitExpr`: zero, for what nothing is written for; no child;
 /// - `NoInitExpr`: the same in the updater of a `DesignatedInitUpdateExpr`: what the base gives it;
 /// - `DesignatedInitUpdateExpr`: a value and what later designators changed of it: the base, then
@@ -213,7 +218,8 @@ typedef struct TreeDump {
   StringBuffer bodies_;
   /// Where the lines of the body of each function (Decl *) start in \c bodies_.
   UintptrVoidTable starts_;
-  /// The number of each entity met so far, by its first declaration (Decl *), from 1.
+  /// The number of each entity met so far, by its first declaration (Decl *) or, of a member of a
+  /// built-in record, by its RecordMember *, from 1.
   UintptrVoidTable numbers_;
 } TreeDump;
 

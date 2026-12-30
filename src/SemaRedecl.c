@@ -783,6 +783,7 @@ bool Sema_declare(Sema *s, Decl *d) {
     declareOrdinary(s, d);
     return true;
   case SCOPE_PROTOTYPE:
+  case SCOPE_DECLARATION_LIST:
     assert(d->kind == DECL_PARAM && "only parameters are declared in a prototype");
     declareParam(s, d);
     return true;

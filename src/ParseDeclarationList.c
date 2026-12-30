@@ -71,7 +71,7 @@ static bool parseListedDeclaration(Parser *p, DeclChunk *c, size_t *next) {
 void Parser_parseDeclarationList(Parser *p, DeclChunk *c) {
   assert(c->u.function.identList && "an identifier list");
   Sema_startListedParams(p->sema_, c);
-  Sema_pushScope(p->sema_, SCOPE_PROTOTYPE);
+  Sema_pushScope(p->sema_, SCOPE_DECLARATION_LIST);
   size_t next = 0;
   bool more = true;
   while (more && Parser_isDeclarationSpecifier(p, Parser_tok(p)))
