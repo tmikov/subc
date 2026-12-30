@@ -80,7 +80,8 @@
 /// - `value`, of `aligned` and `_Alignas`: the alignment, that of the target for `aligned` alone;
 /// - `argument`: the first argument, if attrs.def has it as a string literal (that of `section`,
 ///   `alias` or `deprecated`, not that of `visibility`); the label of `asm`;
-/// - `function` and `decl`, of `cleanup`: the name and the number of the function.
+/// - `function` and `decl`, of `cleanup`: the name and the number of its function; of several the
+///   first one is called.
 ///
 /// Those of a tag are what its definition has in the end, each once, with `value` for `aligned` and
 /// no `argument`; only its definition shows them. `transparent_union` is one of a union's, also if

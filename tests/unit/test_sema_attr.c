@@ -197,16 +197,18 @@ static void readBody(BodyReader *r, Stmt *body) {
 }
 
 /// `cleanup` on the objects of a block: the function it names, but on one that is not automatic
-/// or with a bad argument.
+/// or with a bad argument; of several, that of the first without an error.
 static void testCleanup(void) {
   static const char kSrc[] =
-      "void done(int *); int object;\n"
+      "void done(int *); int object; void other(int *);\n"
       "void f(void) {\n"
       "  int a __attribute__((cleanup(done))), b;\n"
       "  int __attribute__((cleanup(done))) c, d;\n"
       "  static int e __attribute__((cleanup(done)));\n"
       "  int g __attribute__((cleanup(object))), h __attribute__((cleanup(missing)));\n"
       "  char *i __attribute__((cleanup(done)));\n"
+      "  int j __attribute__((cleanup(done), cleanup(other)));\n"
+      "  int k __attribute__((cleanup(object), cleanup(other), cleanup(done)));\n"
       "  __attribute__((nomerge)) done(&a);\n"
       "  __attribute__((unknown)) done(&b);\n"
       "  __attribute__((nomerge)) done(missing);\n"
@@ -218,7 +220,7 @@ static void testCleanup(void) {
   BodyReader r;
   BodyReader_parse(&f, kSrc, &r, readBody);
   static const char kExpected[] =
-      "a=done b=none c=done d=done e=none g=none h=none i=none "
+      "a=done b=none c=done d=done e=none g=none h=none i=none j=done k=other "
       "nomerge nomerge error nomerge nomerge ";
   if (strcmp(r.text.data, kExpected) != 0)
     printf("  got: %s\n", r.text.data);

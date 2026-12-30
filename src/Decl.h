@@ -203,7 +203,8 @@ typedef struct DeclExtra {
   /// The number of \c inherited.
   size_t inheritedCount;
   /// The function of the `cleanup` attribute of an automatic object, which is called with the
-  /// address of the object where its scope is left; NULL for none.
+  /// address of the object where its scope is left; NULL for none. Of several it is that of the
+  /// first one, as in Clang; of those after the declarator GCC takes the last one.
   struct Decl *cleanup;
   /// On the first declaration of a function, where it is first used (see Decl::used) while it has
   /// no definition and needs one in this translation unit (with internal linkage, or `inline`):

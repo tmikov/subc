@@ -52,9 +52,8 @@ static Int128 alignmentOf(TreeWriter *w, const Attr *a) {
 ///
 /// \param w The writer.
 /// \param depth Its depth.
-/// \param decl The declaration.
 /// \param a The attribute.
-static void writeAttr(TreeWriter *w, unsigned depth, const Decl *decl, const Attr *a) {
+static void writeAttr(TreeWriter *w, unsigned depth, const Attr *a) {
   if (a->kind == ATTR_ALIGNED || a->kind == ATTR_ALIGNAS) {
     writeAlignment(w, depth, a->info ? a->info->name : "_Alignas", alignmentOf(w, a));
     return;
@@ -65,8 +64,10 @@ static void writeAttr(TreeWriter *w, unsigned depth, const Decl *decl, const Att
     StringBuffer_append(w->out, "\targument=");
     TreeDump_appendEscaped(w->out, a->arg.string.data, a->arg.string.length);
   }
-  const Decl *function = Decl_extra(decl)->cleanup;
-  if (a->kind == ATTR_CLEANUP && function) {
+  if (a->kind == ATTR_CLEANUP) {
+    // Decl_extra() has the function of the first one alone.
+    assert(a->arg.expr->kind == EXPR_DECL_REF && "sema has checked it");
+    const Decl *function = a->arg.expr->u.declRef.decl;
     TreeDump_key(w->out, "function", Decl_name(function));
     TreeWriter_keyEntity(w, "decl", function);
   }
@@ -78,7 +79,7 @@ void TreeWriter_attrs(TreeWriter *w, unsigned depth, const Decl *decl) {
   for (size_t i = 0; i < extra->attrCount; ++i) {
     // As in Clang, that of a typedef is the union's.
     if (extra->attrs[i]->kind != ATTR_TRANSPARENT_UNION)
-      writeAttr(w, depth, decl, extra->attrs[i]);
+      writeAttr(w, depth, extra->attrs[i]);
   }
   // Two that sema keeps as flags alone.
   if (decl->packed)

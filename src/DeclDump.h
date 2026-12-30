@@ -22,9 +22,9 @@
 /// type), neither for a redefinition, which is not one. `invalid` is there where Clang's
 /// declaration is invalid. `<attributes>` are what changes layout or the symbol, or what calls and
 /// scopes do with it: `packed`, `pure`, `const` and `warn_unused_result` (the marks of Decl, also
-/// those a builtin has), `cleanup=<function>`, `aligned=N` (the larger of `aligned` and
-/// `_Alignas`), `asm="name"` (`"`, `\` and non-printable bytes escaped). The line and the column
-/// are those of the name, without a file name.
+/// those a builtin has), `cleanup=<function>` (that of the first one), `aligned=N` (the larger of
+/// `aligned` and `_Alignas`), `asm="name"` (`"`, `\` and non-printable bytes escaped). The line and
+/// the column are those of the name, without a file name.
 ///
 /// `<layout>` is `size=N align=N` in bytes, for an object or a typedef of a complete type (the
 /// alignment of an object is the one its attributes give it; an array with an error in its bound,

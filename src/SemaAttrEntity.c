@@ -264,7 +264,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
   switch (a->kind) {
   case ATTR_CLEANUP: {
     Decl *fn = cleanupFunction(s, a, *owner->type);
-    if (fn)
+    if (!out->cleanup)
       out->cleanup = fn;
     return fn != NULL;
   }
