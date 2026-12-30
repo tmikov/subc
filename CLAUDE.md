@@ -231,6 +231,8 @@ cmake --build cmake-build-debug --target gen-templates
   typedef sugar, sizes and alignments; `TypeCompat.c` compatible (also but for their qualifiers) and
   composite types, and the type an argument is converted to,
   `TypeAtomic.c` the atomic types,
+  `TypeNoReturn.c` the type that the attribute `noreturn` makes of one with a function type under
+  pointers and arrays (it is part of a function type; `_Noreturn` is `Decl::noreturn`),
   `TypeSize.c` complete types, sizes and alignments,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
   enumerations, GCC's on Linux and Clang's on macOS, `TypeArith.c` the integer promotions and the
