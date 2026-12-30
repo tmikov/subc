@@ -91,6 +91,13 @@ class Case:
         check(old in text, f"{name} has {old!r}")
         self.write(f"captured/{name}", text.replace(old, new, count))
 
+    def compiler(self, name: str, version: str) -> None:
+        """Install a fake compiler with that name, of a version as in FAKE_VERSION."""
+        path = os.path.join(self.bin, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"#!/bin/sh\nFAKE_VERSION={version} exec clang \"$@\"\n")
+        os.chmod(path, 0o755)
+
     def run(self, *args: str, env: Optional[Dict[str, str]] = None, cc: str = "clang"):
         """Run the script; an argument that names a capture stands for its C file."""
         e = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_")}
@@ -271,6 +278,25 @@ def test_versions(c: Case) -> None:
                                              env={"FAKE_VERSION": "gcc"}), 77)
 
 
+def test_several_compilers(c: Case) -> None:
+    """Of several --cc the first Clang whose version is known runs, no other."""
+    for name, version in (("clang-17", "17"), ("clang-23", "23"), ("gcc", "gcc"),
+                          ("broken", "none")):
+        c.compiler(name, version)
+    p = c.run("names", "--cc", "gcc", "--cc", "clang-17", "--cc", "clang-23", "--cc", "clang",
+              cc="no-such-clang")
+    expect("the first that is known", p, 0, "x86_64-linux-gnu clang-23: compared 1 inputs")
+    check("clang-18" not in p.stdout and "skipped" not in p.stdout, "no other one", shown(p))
+    p = c.run("names", "--cc", "clang-17", "--cc", "gcc", cc="no-such-clang")
+    expect("none is known", p, 77, "there is no 'no-such-clang'", "from clang 17.1.0 are not known",
+           "`gcc` is no Clang but gcc 4.0.0")
+    expect("the first Clang with --any-version", c.run("names", "--any-version", "--cc", "clang-17",
+                                                       "--cc", "clang", cc="gcc"),
+           0, "clang-17: compared 1 inputs")
+    expect("a compiler that does not work before one that is known",
+           c.run("names", "--cc", "clang", cc="broken"), 2, "`broken` does not work")
+
+
 def test_setup(c: Case) -> None:
     """A setup that cannot work, and one in which nothing is compared."""
     empty = c.write("empty.list", "# nothing\n\n")
@@ -288,6 +314,10 @@ def test_setup(c: Case) -> None:
             ("a file that is not there", [c.path("none.c")], "no file "),
             ("a list that is not there", ["--list", c.path("none")], "cannot read"),
             ("a file twice", [names, c.path("captured/n*.c")], "is named twice"),
+            ("--exclude of nothing", [names, "--exclude", c.path("captured/*.x")],
+             "--exclude leaves out nothing: "),
+            ("--exclude of all", [names, "--exclude", names],
+             "nothing to compare: every file is left out"),
             ("a word nobody knows", ["--list", c.write("w", "captured/names.c target=x\n")],
              "w:1: 'target=x' is not understood"),
             ("a target nobody knows", ["--list", c.write("t", "captured/names.c targets=x\n")],
@@ -321,6 +351,17 @@ def test_list(c: Case) -> None:
            "compared 3 inputs")
     expect("a list, another target", c.run("--list", listed, "--target", "arm64-apple-macos"), 0,
            "compared 2 inputs")
+
+
+def test_exclude(c: Case) -> None:
+    """--exclude leaves files out by their path, those of a pattern and of a list."""
+    files = c.path("captured/[fn]*.c")
+    expect("a pattern", c.run(files), 0, "compared 2 inputs")
+    expect("without one", c.run(files, "--exclude", c.path("captured/f*.c")), 0,
+           "compared 1 inputs")
+    listed = c.write("inputs.list", "captured/[fn]*.c\ncaptured/types.c\n")
+    expect("of a list", c.run("--list", listed, "--exclude", c.path("captured/n*.c"), "--exclude",
+                              c.path("captured/types.c")), 0, "compared 1 inputs")
 
 
 def test_refusals(c: Case) -> None:

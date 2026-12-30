@@ -3,12 +3,14 @@
 compare-trees.py - compares the typed trees subc makes of C files with Clang's, node by node:
 every declaration of the file scope, and the body of every function.
 
-    compare-trees.py --subc SUBC --cc CLANG [--target NAME]... [-I DIR]... [-j N] [--any-version]
-                     [--list FILE [--expected FILE | --write-expected FILE]] [-v] [--keep DIR]
-                     [--own DIR [--floor FILE | --write-expected FILE]] [FILE...]
+    compare-trees.py --subc SUBC --cc CLANG [--cc CLANG]... [--target NAME]... [-I DIR]... [-j N]
+                     [--any-version] [--list FILE [--expected FILE | --write-expected FILE]] [-v]
+                     [--keep DIR] [--own DIR [--floor FILE | --write-expected FILE]]
+                     [--exclude PATTERN]... [FILE...]
 
 Each file is preprocessed by `subc -E`; `subc -Xsubc-dump-trees` (its format is in src/TreeDump.h)
-and `clang -ast-dump=json` get the same text, for each target, that of CLANG if none is named.
+and `clang -ast-dump=json` get the same text, for each target, that of CLANG if none is named. Of
+several --cc the first one whose differences from subc are known is CLANG.
 What is compared of each node is in the tables of utils/tree_clang.py; a difference that is meant is
 a rule of utils/tree_rules.py. Whatever else differs is reported, a line for the first of each
 declaration, with -v for all of them:
@@ -20,7 +22,8 @@ compared, how often each rule was used, and how much of what is not in the outpu
 was met. The last line is `TREES: OK` or `TREES: FAILED`. An input of which no declaration was
 compared fails, and so does a target for which nothing was.
 
-A FILE may be a pattern with `*`, `?` and `**`. A file of --list has an input per line, the path (or
+A FILE may be a pattern with `*`, `?` and `**`, and --exclude leaves out the files of one, of which
+at least one must be an input. A file of --list has an input per line, the path (or
 a pattern) relative to that file, and after it, where they are not the usual ones:
 
     targets=NAME,...  the only targets it is for
@@ -52,9 +55,9 @@ those of --floor with --own, and leaves the others as they are; if anything else
 nothing.
 
 Exit status: 0 if all is equal, 1 for a difference or a file that could not be compared, 2 for a
-setup that cannot work, such as nothing to compare, and 77 if CLANG is not there, is no Clang or
-is one whose differences from subc are not known (--any-version takes the rules of the nearest one
-that is). It needs Python 3.8 or later.
+setup that cannot work, such as nothing to compare, and 77 if each CLANG is not there, is no Clang
+or is one whose differences from subc are not known (with --any-version the first Clang will do, by
+the rules of the nearest one that is). It needs Python 3.8 or later.
 """
 
 import argparse
@@ -410,6 +413,14 @@ def read_inputs(args):
     inputs += [Input(f, f, None, None, {}) for pattern in args.files for f in expand(pattern)]
     if not inputs:
         raise SetupError("nothing to compare: no file is named")
+    for pattern in args.exclude:
+        out = set(map(os.path.realpath, glob.glob(pattern, recursive=True)))
+        left = [i for i in inputs if os.path.realpath(i.path) not in out]
+        if len(left) == len(inputs):
+            raise SetupError(f"--exclude leaves out nothing: {pattern}")
+        inputs = left
+    if not inputs:
+        raise SetupError("nothing to compare: every file is left out")
     twice = [name for name, n in Counter(os.path.realpath(i.path) for i in inputs).items() if n > 1]
     if twice:
         raise SetupError(f"{twice[0]} is named twice")
@@ -534,7 +545,8 @@ def parse_arguments(argv):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--subc", required=True, help="the subc to check")
-    parser.add_argument("--cc", required=True, metavar="CLANG", help="the command of a Clang")
+    parser.add_argument("--cc", required=True, action="append", metavar="CLANG",
+                        help="the command of a Clang (repeated: the first that is known runs)")
     parser.add_argument("--target", action="append", choices=TARGETS, help="a target (repeated)")
     parser.add_argument("-I", dest="includes", action="append", default=[], metavar="DIR",
                         help="a directory of headers, for the preprocessor (repeated)")
@@ -543,6 +555,8 @@ def parse_arguments(argv):
     parser.add_argument("--any-version", action="store_true",
                         help="use the rules of the nearest known version for another Clang")
     parser.add_argument("--list", metavar="FILE", help="the inputs")
+    parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                        help="leave out the inputs it matches (repeated)")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--expected", metavar="FILE", help="what is compared, exactly")
     recorded.add_argument("--floor", metavar="FILE", help="what is compared at least under --own")
@@ -579,16 +593,28 @@ def parse_arguments(argv):
 
 
 def find_clang(args, runner, empty):
-    """(the command, the Compiler) for each target, the major version whose rules it gets, and a
-    reason to skip instead. Raises SetupError if a Clang is there but does not work."""
-    cmd = shlex.split(args.cc)
+    """(the command, the Compiler) for each target, and the major version whose rules it gets, of
+    the first --cc that will do; or an empty list and the reasons to skip. Raises SetupError if a
+    Clang is there but does not work."""
+    reasons = []
+    for cc in args.cc:
+        chosen, major, reason = check_command(args, cc, runner, empty)
+        if chosen:
+            return chosen, major, None
+        reasons.append(reason)
+    return [], None, "; ".join(reasons)
+
+
+def check_command(args, cc, runner, empty):
+    """What find_clang() returns, for one command."""
+    cmd = shlex.split(cc)
     if not cmd or shutil.which(cmd[0]) is None:
-        return [], None, f"there is no {args.cc!r}"
+        return [], None, f"there is no {cc!r}"
     commands = [cmd + [f"--target={t}"] for t in args.target or []] or [cmd]
     # A GCC does not know `--target`.
     compiler = probe(runner, cmd, empty)
     if compiler is not None and compiler.clang_version() is None:
-        return [], None, f"`{args.cc}` is no Clang but {compiler.version}"
+        return [], None, f"`{cc}` is no Clang but {compiler.version}"
     chosen = []
     for i, command in enumerate(commands):
         compiler = probe(runner, command, empty)
