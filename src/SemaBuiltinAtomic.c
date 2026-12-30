@@ -861,6 +861,11 @@ static bool checkAssumeAligned(Sema *s, TypecheckedCall *call) {
     break;
   case CONST_STATUS_UNKNOWN:
     return false;
+  case CONST_STATUS_INVALID:
+    // Of an integer type, its value is one this host cannot compute, which was reported.
+    if (QualType_isIntegerType(args[1]->type))
+      return false;
+    // fall through
   default:
     Sema_error(s, loc, "argument to '__builtin_assume_aligned' must be a constant integer");
     return false;
