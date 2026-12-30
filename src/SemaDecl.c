@@ -327,7 +327,7 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
   d->overloadable =
       AttrList_has(&ds.attrs, ATTR_OVERLOADABLE) || AttrList_has(&d->attrs, ATTR_OVERLOADABLE);
   QualType base = Sema_declSpecToType(s, &ds, d->nameRange.start, &d->invalid);
-  QualType type = Sema_typeForDeclarator(s, base, d);
+  QualType type = Sema_typeForDeclarator(s, &ds, base, d);
   const DeclChunk *fn = d->chunkCount && d->chunks[0].kind == CHUNK_FUNCTION ? &d->chunks[0] : NULL;
   DeclKind kind = ds.storageClass == SC_TYPEDEF ? DECL_TYPEDEF
       : QualType_kind(type) == TY_FUNCTION      ? DECL_FUNCTION
@@ -466,7 +466,7 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   d->overloadable =
       AttrList_has(&ds.attrs, ATTR_OVERLOADABLE) || AttrList_has(&d->attrs, ATTR_OVERLOADABLE);
   QualType base = Sema_declSpecToType(s, &ds, d->nameRange.start, &d->invalid);
-  QualType type = Sema_typeForDeclarator(s, base, d);
+  QualType type = Sema_typeForDeclarator(s, &ds, base, d);
   // Declared before its attributes are taken, as in Clang; its type is given below.
   Decl *decl = Decl_create(s->alloc, DECL_PARAM, d->ident, d->nameRange, declRange(&ds, d), type);
   if (d->ident) {

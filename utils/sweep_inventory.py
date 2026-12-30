@@ -13,9 +13,10 @@ The inventory has the declarations at file scope and the ones inside their recor
   bit-field its group of objects, with the width and the type of the AST;
 - each typedef name: an assertion of its type;
 - each object and function: a declaration of it with its type, but for an `overloadable` function.
-A type in which the AST has an unnamed structure, union or enumeration cannot be written in C: a
-member of one needs no assertion of its type, a typedef name, an object or a function the one that
-it is there. What Clang declares itself is not in the inventory. The AST does not tell a tag, or a
+A type in which the AST has an unnamed structure, union or enumeration cannot be written in C, nor
+one with `noreturn`, but for that of a function type itself, which is written without it: a member
+of one needs no assertion of its type, a typedef name, an object or a function the one that it is
+there. What Clang declares itself is not in the inventory. The AST does not tell a tag, or a
 constant, declared in a prototype from one of file scope, nor a typedef name of an incomplete type
 or a function type from another: compare() gives for each thing that is missing a question to
 Clang, which excuses it if no later declaration can name it. For a type, the question is whether
@@ -58,9 +59,10 @@ OPAQUE_TYPES = {"BlockPointerType", "FunctionProtoType", "FunctionNoProtoType", 
                 "ExtVectorType", "ComplexType", "BuiltinType", "EnumType"}
 # The structure of `va_list`, which has no name in C.
 VA_LIST_TAG = "struct __va_list_tag"
-# What Clang adds to the type of a function that does not return; subc's types do not have it.
+# What the spelling of the type of a function that does not return has after its parameters.
 NORETURN = " __attribute__((noreturn))"
-# The same of a parameter, a block that its function does not keep.
+# What Clang writes before the type of a parameter, a block that its function does not keep; subc's
+# types do not have it.
 NOESCAPE = "__attribute__((noescape)) "
 # A `typeof` in the spelling of a type, which stands for a type that it does not tell.
 TYPEOF_RE = re.compile(r"\b(?:__)?typeof(?:__|_unqual)? ?\(")
@@ -170,15 +172,29 @@ def spelling(spelled):
     text = spelled["qualType"]
     if TYPEOF_RE.search(text):
         text = spelled.get("desugaredQualType", text)
-    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NORETURN, "")
-                                               .replace(NOESCAPE, "")))
+    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NOESCAPE, "")))
     text = without_parentheses(text)
     return text.replace(VA_LIST_TAG, rc.reached("__builtin_va_list", "[0]", True))
 
 
 def is_c(text):
     """Whether a type from spelling() can be written in C."""
-    return "(unnamed)" not in text
+    return "(unnamed)" not in text and NORETURN not in text
+
+
+def without_own_noreturn(text):
+    """A type from spelling() without the `noreturn` of the function type that it is: the one after
+    the parameters that are the closest to where the name would be."""
+    at = text.find("(")
+    while at >= 0 and text.endswith("_Atomic", 0, at):
+        at = text.find("(", closing(text, at) + 1)
+    while at >= 0 and text[at + 1:at + 2] in ("*", "^"):
+        # The parameters are in these parentheses, or it is no function type but a pointer.
+        at = text.find("(", at + 1, closing(text, at))
+    if at < 0:
+        return text
+    end = closing(text, at) + 1
+    return text[:end] + text[end + len(NORETURN):] if text.startswith(NORETURN, end) else text
 
 
 def compatible(what, ty):
@@ -286,8 +302,9 @@ class Inventory:
                 self.pseudo_tags.add(ty)
             if re.fullmatch(r"[\w$]+(?: [\w$]+)*", ty):
                 self.names.setdefault(name, ty.split())
+            written = without_own_noreturn(ty)
             self.declared.setdefault(name, Declared(
-                ty, None if unnamed or not is_c(ty) else compatible(name, ty)))
+                ty, None if unnamed or not is_c(written) else compatible(name, written)))
         elif kind in ("VarDecl", "FunctionDecl"):
             name = node["name"]
             ty = spelling(node["type"])
@@ -297,8 +314,9 @@ class Inventory:
             elif "OverloadableAttr" in attributes:
                 return
             thread = "_Thread_local " if "tls" in node else ""
+            written = without_own_noreturn(ty)
             self.declared[name] = Declared(
-                ty, f"extern {thread}__typeof__({ty}) {name};" if is_c(ty) else None,
+                ty, f"extern {thread}__typeof__({written}) {name};" if is_c(written) else None,
                 "BuiltinAttr" in attributes)
 
     @staticmethod
@@ -473,7 +491,7 @@ class Inventory:
         typedef name, `struct T`. And to a function that Clang knows (is_builtin) it gives Clang's
         own type, without `restrict`, and with `unsigned long` for `size_t` and the like: both
         types are compared without it, and with what a typedef name of a name stands for."""
-        if not is_c(found) and is_c(wanted):
+        if "(unnamed)" in found and "(unnamed)" not in wanted:
             wanted = TAG_RE.sub(lambda m: f"{m.group(1)} (unnamed)"
                                 if m.group() in self.pseudo_tags else m.group(), wanted)
         found, wanted = TOKEN_RE.findall(found), TOKEN_RE.findall(wanted)

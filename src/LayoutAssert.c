@@ -112,30 +112,48 @@ static void assertMemberType(Asserter *a, QualType t) {
     StringBuffer_remove(a->out_, start, a->out_->length - start);
 }
 
+/// Write the type that a typedef name, an object or a function is compared with. An attribute
+/// `noreturn` of a function type itself is left out: the two types are compatible.
+///
+/// \param a The state.
+/// \param t The type as declared.
+/// \param type Receives the type compared with (initialized, empty).
+/// \param whole Receives \p t (initialized, empty) if \p type is not all of it, or if there is
+///   none.
+/// \return whether there is one: that \p type is C.
+static bool printCompared(Asserter *a, QualType t, StringBuffer *type, StringBuffer *whole) {
+  if (QualType_printTypeName(t, isFileScopeTag, type))
+    return true;
+  StringBuffer_appendStringBuffer(whole, type);
+  if (!Type_isNoReturn(t.type))
+    return false;
+  StringBuffer_clear(type);
+  return QualType_printTypeName(
+      TypeTable_withNoReturn(a->s_->types, t, false), isFileScopeTag, type);
+}
+
 /// Append the assertion that the typedef name \c name_ is the type \p t, or if that type cannot be
-/// written, one that it is a type at all, with \p t in a comment.
+/// written, one that it is a type at all; with \p t in a comment, unless the assertion has it.
 ///
 /// \param a The state.
 /// \param t The type as declared.
 static void assertTypedef(Asserter *a, QualType t) {
   const char *name = a->name_.data;
-  StringBuffer type;
+  StringBuffer type, whole;
   StringBuffer_init(&type);
-  if (QualType_printTypeName(t, isFileScopeTag, &type))
-    StringBuffer_appendSprintf(
-        a->out_,
-        "_Static_assert(__builtin_types_compatible_p(%s, %s), \"type %s\");\n",
-        name,
-        type.data,
-        name);
-  else
-    StringBuffer_appendSprintf(
-        a->out_,
-        "_Static_assert(__builtin_types_compatible_p(%s, %s), \"name %s\"); /* %s */\n",
-        name,
-        name,
-        name,
-        type.data);
+  StringBuffer_init(&whole);
+  bool isC = printCompared(a, t, &type, &whole);
+  StringBuffer_appendSprintf(
+      a->out_,
+      "_Static_assert(__builtin_types_compatible_p(%s, %s), \"%s %s\");",
+      name,
+      isC ? type.data : name,
+      isC ? "type" : "name",
+      name);
+  if (whole.length)
+    StringBuffer_appendSprintf(a->out_, " /* %s */", whole.data);
+  StringBuffer_pushBack(a->out_, '\n');
+  StringBuffer_done(&whole);
   StringBuffer_done(&type);
 }
 
@@ -512,8 +530,9 @@ static void visitTypedef(Asserter *a, const Decl *d) {
 }
 
 /// Append the declaration of an object or a function once more, with its type, at the last of its
-/// declarations, or if that type cannot be written, with the type it has, and the type in the
-/// comment; nothing for an `overloadable` function, whose every declaration needs the attribute.
+/// declarations, or if that type cannot be written, with the type it has; with the type in the
+/// comment, unless the declaration has it; nothing for an `overloadable` function, whose every
+/// declaration needs the attribute.
 ///
 /// \param a The state.
 /// \param d The declaration of an object or a function.
@@ -522,20 +541,22 @@ static void redeclare(Asserter *a, const Decl *d) {
     return;
   const char *name = Decl_name(d);
   const char *specifiers = d->storage & SC_THREAD_LOCAL ? "extern _Thread_local" : "extern";
-  StringBuffer type;
+  StringBuffer type, whole;
   StringBuffer_init(&type);
-  if (QualType_printTypeName(d->type, isFileScopeTag, &type))
-    StringBuffer_appendSprintf(
-        a->out_, "%s __typeof__(%s) %s; /* type %s */\n", specifiers, type.data, name, name);
-  else
-    StringBuffer_appendSprintf(
-        a->out_,
-        "%s __typeof__(%s) %s; /* name %s: %s */\n",
-        specifiers,
-        name,
-        name,
-        name,
-        type.data);
+  StringBuffer_init(&whole);
+  bool isC = printCompared(a, d->type, &type, &whole);
+  StringBuffer_appendSprintf(
+      a->out_,
+      "%s __typeof__(%s) %s; /* %s %s",
+      specifiers,
+      isC ? type.data : name,
+      name,
+      isC ? "type" : "name",
+      name);
+  if (whole.length)
+    StringBuffer_appendSprintf(a->out_, ": %s", whole.data);
+  StringBuffer_append(a->out_, " */\n");
+  StringBuffer_done(&whole);
   StringBuffer_done(&type);
 }
 

@@ -353,6 +353,11 @@ bool AttrList_has(const AttrList *list, AttrKind kind);
 /// \return the first attribute of \p list of kind \p kind, or NULL.
 const Attr *AttrList_find(const AttrList *list, AttrKind kind);
 
+/// \param a The first one of the attributes to look at, those after it too (NULL for none).
+/// \return whether one of them makes a function type one that does not return: `noreturn` without
+///   an argument, which is an error.
+bool Attr_hasNoReturn(const Attr *a);
+
 /// \param list A list (must not be NULL).
 /// \return whether an attribute of \p list is one subc rejects where it is written (see
 ///   ATTR_REJECT).

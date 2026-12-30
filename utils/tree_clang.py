@@ -1022,12 +1022,11 @@ class Converter:
 
     def FunctionDecl(self, node, j, inner):
         self.declared(node, j)
-        # An attribute, or a part of the type; what only a later declaration has is inherited.
+        # The attribute `noreturn` is a part of the type.
         noreturn = [i for i in inner if i.get("kind") == "C11NoReturnAttr"]
         if any(set(i) - {"id", "kind", "at", "inherited"} for i in noreturn):
             raise ValueError("C11NoReturnAttr")
-        if noreturn or \
-                node.keys["type"].text.endswith(" __attribute__((noreturn))"):
+        if noreturn:
             node.keys["noreturn"] = "1"
         rest = self.attributes(node, [i for i in inner if i.get("kind") != "C11NoReturnAttr"])
         body = [i for i in rest if i.get("kind") == "CompoundStmt"]

@@ -94,6 +94,11 @@ def again(name: str, ty: str) -> str:
     return f"extern __typeof__({ty}) {name}; /* type {name} */"
 
 
+def whole(line: str, ty: str) -> str:
+    """Return an assertion on a declared type with the whole type, ty, in the comment."""
+    return line.replace(" */", f": {ty} */") if line.endswith(" */") else f"{line} /* {ty} */"
+
+
 def there(name: str, ty: str) -> str:
     """Return the assertion on a typedef name whose type ty cannot be written."""
     return (f'_Static_assert(__builtin_types_compatible_p({name}, {name}), "name {name}"); '

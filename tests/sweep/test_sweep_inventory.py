@@ -8,6 +8,7 @@ Usage: test_sweep_inventory.py [PATTERN]   (runs the cases whose names contain P
 """
 
 import json
+import re
 import sys
 from typing import List, Optional, Tuple
 
@@ -15,7 +16,7 @@ import parse_case
 from parse_case import (A, A_ASSERTS, A_H, B, B_H, CLEAN, Case, D, D_CLEAN, D_H, ELEMENT, VA_LIST,
                         again, array, bits, check, config, declared, dropped, enum, expect,
                         expect_kind, field, group, member, named, of, offset, record, signed, size,
-                        there, there_again, typed, typedef, value)
+                        there, there_again, typed, typedef, value, whole)
 
 import reference_compilers
 import sweep_inventory
@@ -195,6 +196,38 @@ def case_types(c: Case) -> None:
                 run(asserts=D["asserts"] + [line],
                     ast=D["ast"] + [declared("Function", "behind", "int (typeof (1))")]), "layout",
                 "FAIL a.h: layout: type behind: int (), but Clang's AST has int (typeof (1))")
+    # What does not return has that in its type: of a function in the comment, of a pointer there
+    # alone.
+    ends, pointer = ("void (int) __attribute__((noreturn))",
+                     "void (*)(int) __attribute__((noreturn))")
+    ast = D["ast"] + [declared("Function", "ends", ends), typedef("Ends", text=ends),
+                      declared("Var", "handler", pointer), typedef("Handler", text=pointer),
+                      record("Has", [field("f", pointer)])]
+    sizes = size("Handler") + size("struct Has") + [offset("struct Has", "f")]
+    questions = {"sizeof(Ends)": "invalid application of 'sizeof' to a function type"}
+    lines = {"ends": whole(again("ends", "void (int)"), ends),
+             "Ends": whole(named("Ends", "void (int)"), ends),
+             "handler": there_again("handler", pointer), "Handler": there("Handler", pointer)}
+
+    def run_ends(**changes: str) -> Tuple[int, str]:
+        return run(asserts=D["asserts"] + sizes + list({**lines, **changes}.values()), ast=ast,
+                   clang={"unknown": questions})
+
+    expect("the types of what does not return", run_ends(), 0)
+    for name, line, says in (
+            ("ends", again("ends", "void (int)"), "type ends: void (int), but Clang's AST has "
+             + ends),
+            ("Ends", named("Ends", "void (int)"), "type Ends: void (int), but Clang's AST has "
+             + ends),
+            ("handler", again("handler", "void (*)(int)"), "type handler: void (*)(int), but "
+             "Clang's AST has " + pointer),
+            ("Handler", there("Handler", "void (*)(int)"), "name Handler: void (*)(int), but "
+             "Clang's AST has " + pointer)):
+        expect_kind(f"without `noreturn`: {line}", run_ends(**{name: line}), "layout",
+                    f"FAIL a.h: layout: {says}")
+    for name, line in (("ends", there_again("ends", ends)), ("Ends", there("Ends", ends))):
+        expect_kind(f"a type that can be compared: {line}", run_ends(**{name: line}), "omitted",
+                    f"FAIL a.h: omitted: no assertion type {name}")
     # An error that is not about the type is no answer.
     for error in ("unknown type name 'L'", "'L' is unavailable"):
         expect_kind(f"a declaration with the error `{error}`",
@@ -348,8 +381,10 @@ def case_inventory(c: Case) -> None:
     for spelled, wanted in (
             ("int (int, int (*)[n][3])", "int (int, int (*)[*][3])"),
             ("int (*)[n[0] + 1]", "int (*)[*]"), ("int[*]", "int[*]"), ("char[]", "char[]"),
-            ("void (int) __attribute__((noreturn))", "void (int)"),
-            ("void (*(int))(void) __attribute__((noreturn))", "void (*(int))(void)"),
+            ("void (int) __attribute__((noreturn))", "void (int) __attribute__((noreturn))"),
+            ("void ((int) __attribute__((noreturn)))", "void (int) __attribute__((noreturn))"),
+            ("void (*((int) __attribute__((noreturn))))(void)",
+             "void (*(int) __attribute__((noreturn)))(void)"),
             ("void (int, __attribute__((noescape)) void (^)(int))", "void (int, void (^)(int))"),
             ("char (*)", "char *"), ("char (*const)", "char *const"), ("char (*(*))", "char **"),
             ("int (*[3])", "int *[3]"), ("int ([3])", "int [3]"), ("char ((*))[3]", "char (*)[3]"),
@@ -365,6 +400,19 @@ def case_inventory(c: Case) -> None:
             ("typeof (x) *", "typeof (x) *"), ("struct typeof_s", "struct typeof_s")):
         found = sweep_inventory.spelling({"qualType": spelled})
         check(f"inventory: the type {spelled}", found == wanted, repr(found))
+    # The `noreturn` of a function type itself, `@`, and of others, `%`.
+    for spelled in ("void (int)@", "void (void (*)(int)%)@", "void (void (*)(int)%)",
+                    "void (*(int)@)(void)", "void (*(int))(void)%", "void (*(int)@)(void)%",
+                    "void (*const (*(int)@)[2])(void)%", "_Atomic(int) (int)@", "int",
+                    "int *(void)", "void (*)(int)%", "void (*const[2])(int)%",
+                    "void (*(*)(int)%)(void)", "void (*(*)(int))(void)%",
+                    "const _Atomic(void (*)(int)%) *(int)@", "void (^(int)@)(char)"):
+        ty, own = (re.sub("[@%]", lambda m: marks[m.group()], spelled)
+                   for marks in ({"@": sweep_inventory.NORETURN, "%": sweep_inventory.NORETURN},
+                                 {"@": "", "%": sweep_inventory.NORETURN}))
+        found = sweep_inventory.without_own_noreturn(ty)
+        check(f"inventory: the type {ty} without its own `noreturn`", found == own, repr(found))
+        check(f"inventory: whether {own} is C", sweep_inventory.is_c(own) == ("%" not in spelled))
     found = sweep_inventory.spelling({"qualType": "typeof(x)", "desugaredQualType": "long"})
     check("inventory: the type behind a `typeof`", found == "long", repr(found))
     # A structure without a tag by its first typedef name, but not another of that tag; typedef
@@ -427,6 +475,8 @@ def case_forms(c: Case) -> None:
              named("F", "int (*(void))(char, ...)"), again("f", "void (int (*)(void))"),
              "extern _Thread_local __typeof__(int) t; /* type t */",
              there("T", "struct (unnamed) *"), there_again("x", "struct (unnamed) (*)(void)"),
+             whole(named("F", "int (void)"), "int (void) __attribute__((noreturn))"),
+             whole(again("f", "int (void)"), "int (void) __attribute__((noreturn))"),
              "extern _Thread_local __typeof__(x) x; /* name x: enum (unnamed) */"]
     right += member("struct S", "a.b", "int[2]") + member("T", "a", "T *")
     right += member("A", "[0][0].b", "int", element, "b")
@@ -467,6 +517,8 @@ def case_forms(c: Case) -> None:
                      (member("struct S", "m@.b", "int", "__typeof__((0, ((struct S *)0)->m))",
                              "b")[1], "int"),
                      (again("f", "int (*(void))[2]"), "int (*(void))[2]"),
+                     (whole(again("f", "int (void)"), "int (void) x"), "int (void) x"),
+                     (whole(named("T", "int (void)"), "int (void) x"), "int (void) x"),
                      (there("T", "struct (unnamed) *"), "struct (unnamed) *"),
                      (there_again("x", "struct (unnamed) *"), "struct (unnamed) *")):
         found = reference_compilers.type_of(line)

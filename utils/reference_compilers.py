@@ -66,9 +66,10 @@ SIMPLE_RE = re.compile(
     r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\4\) <= 0\) == [01], '
     r'(?:clang: )?value \4'
     r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), (?:(?:clang|c23|clang23): )?type \5')
-# An object or a function declared once more, which is an assertion of its type: the type, the name
-# and the message.
-DECLARED_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((.+)\) (\S+); /\* (type \2) \*/")
+# An object or a function declared once more, which is an assertion of its type: the type, the name,
+# the message and what the type is, if that is more: a function type with `noreturn`.
+DECLARED_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((.+)\) (\S+); "
+                         r"/\* (type \2)(?:: (.+))? \*/")
 # One whose type cannot be written, and the assertion of such a typedef name: the name, the message
 # and what the type is.
 PRESENT_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((\S+)\) \1; "
@@ -76,9 +77,11 @@ PRESENT_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((\S+)\) \1; "
 PRESENT_NAME_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\((\S+), \1\), '
                              r'"(name \1)"\); /\* (.+) \*/')
 # The type in an assertion of a declared type; before it is a typedef name or the `__typeof__` of a
-# member, whose `->` is the last one.
+# member, whose `->` is the last one. What the type is may come after that of a typedef name, as
+# above.
 TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\('
-                     r'(?:__typeof__\(.+->[^ ,]+\)|[^ ,]+), (.+)\), "type [^"]+"\);')
+                     r'(?:__typeof__\(.+->[^ ,]+\)|[^ ,]+), (.+)\), "type [^"]+"\);'
+                     r'(?: /\* (.+) \*/)?')
 # What GCC and Clang say of one whose type is not that of the declaration before it.
 CONFLICT_RE = re.compile(r"conflicting type|redeclar.* as different kind|with a different type"
                          r"|as different kind of symbol|thread-local declaration of ")
@@ -510,6 +513,9 @@ def message_of(line):
     m = PRESENT_RE.fullmatch(line) or PRESENT_NAME_RE.fullmatch(line)
     if m:
         return m.group(2)
+    m = TYPE_RE.fullmatch(line)
+    if m and m.group(2):
+        line = line[:line.rindex(" /*")]
     m = ASSERT_RE.fullmatch(line)
     if not m:
         return None
@@ -535,10 +541,10 @@ def message_of(line):
 
 def type_of(line):
     """The declared type that an assertion of subc gives, or None if it is not about one."""
-    for pattern, group in ((DECLARED_RE, 1), (TYPE_RE, 1), (PRESENT_RE, 3), (PRESENT_NAME_RE, 3)):
+    for pattern, group in ((DECLARED_RE, 4), (TYPE_RE, 2), (PRESENT_RE, 3), (PRESENT_NAME_RE, 3)):
         m = pattern.fullmatch(line)
         if m:
-            return m.group(group)
+            return m.group(group) or m.group(1)
     return None
 
 

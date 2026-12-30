@@ -255,7 +255,8 @@ static QualType decodeType(Sema *s, const char **str) {
 }
 
 /// The function type of an entry, as Clang's GetBuiltinType() makes it: the return type, the
-/// parameters, `...`; no parameter but `...` is a function without a prototype.
+/// parameters, `...`; no parameter but `...` is a function without a prototype. That of a function
+/// that does not return, such as `exit` and `abort`, has the attribute `noreturn`.
 ///
 /// \param s The state.
 /// \param index The entry.
@@ -275,9 +276,9 @@ static QualType entryType(Sema *s, int index) {
     assert(count < 16 && "room for the parameters");
     params[count++] = p;
   }
-  if (!count && variadic)
-    return TypeTable_function(s->types, ret, NULL, 0, false, false);
-  return TypeTable_function(s->types, ret, params, count, variadic, true);
+  bool prototyped = count || !variadic;
+  QualType t = TypeTable_function(s->types, ret, params, count, variadic && prototyped, prototyped);
+  return TypeTable_withNoReturn(s->types, t, strchr(kTable[index].attrs, 'r') != NULL);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,8 +341,6 @@ void Sema_addBuiltinMarks(Sema *s, Decl *d) {
     index = Sema_findBuiltin(Decl_name(d));
   }
   const char *attrs = kTable[index].attrs;
-  if (strchr(attrs, 'r'))
-    d->noreturn = true;
   const char *name = kTable[index].name;
   bool isLinux = TypeTable_target(s->types)->os == TARGET_SYS_LINUX;
   if (strncmp(name, "__builtin_", 10) == 0)
@@ -359,23 +358,6 @@ Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {
   return declareBuiltin(s, id, range, &isNew);
 }
 
-/// Append the type of a builtin as Clang spells it, in quotes: that of one that does not return has
-/// the attribute.
-///
-/// \param out Receives the text.
-/// \param name The builtin's name.
-/// \param type Its type.
-static void appendBuiltinType(StringBuffer *out, const char *name, QualType type) {
-  int index = Sema_findBuiltin(name);
-  if (index < 0 || !strchr(kTable[index].attrs, 'r')) {
-    QualType_printQuoted(type, out);
-    return;
-  }
-  StringBuffer_append(out, "'");
-  QualType_print(type, out);
-  StringBuffer_append(out, " __attribute__((noreturn))'");
-}
-
 Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
   bool isNew;
   Decl *d = declareBuiltin(s, id, range, &isNew);
@@ -388,7 +370,7 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
     StringBuffer_init(&noteText);
     StringBuffer_appendSprintf(
         &text, "call to undeclared library function '%s' with type ", entry->name);
-    appendBuiltinType(&text, entry->name, d->type);
+    QualType_printQuoted(d->type, &text);
     StringBuffer_append(&text, "; ISO C99 and later do not support implicit function declarations");
     DiagnosticInfo info = {
         .kind = DIAG_KIND_WARNING,
@@ -418,11 +400,7 @@ bool Sema_isUndeclared(const Ident *id) {
 }
 
 void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type) {
-  StringBuffer text;
-  StringBuffer_init(&text);
-  appendBuiltinType(&text, name, type);
-  Sema_note(s, loc, "'%s' is a builtin with type %s", name, text.data);
-  StringBuffer_done(&text);
+  Sema_note(s, loc, "'%s' is a builtin with type %T", name, type);
 }
 
 void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
@@ -450,6 +428,9 @@ bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
   // One with the attribute `overloadable` and other parameters is another function.
   if (d->overloadable && !Sema_isSameOverload(d->type, t))
     return true;
+  // It has the attribute of the builtin, even if it has another type.
+  if (Type_isNoReturn(t.type))
+    d->type = TypeTable_withNoReturn(s->types, d->type, true);
   if (QualType_compatible(d->type, t)) {
     // It has the prototype of the builtin, which its calls are checked against.
     if (!FunctionType_isPrototyped(d->type))

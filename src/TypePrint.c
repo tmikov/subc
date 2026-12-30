@@ -38,7 +38,8 @@ typedef struct Printer {
   /// To print a type name of C (see QualType_printTypeName()), tells whether a tag can be named;
   /// NULL to print as Clang does.
   TagNameTest isNamed;
-  /// Set, with \c isNamed, when the type has a tag that cannot be named: the text is no C.
+  /// Set, with \c isNamed, when the type has a tag that cannot be named or the attribute
+  /// `noreturn`: the text is no C.
   bool unnamed;
   /// What to print in the brackets of the next array, before its bound: qualifiers and `static`,
   /// each with a space after it; NULL for nothing.
@@ -203,7 +204,7 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
 /// \param out Receives the text.
 static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *out);
 
-/// Append to \p decl the parameter list of the function type \p f.
+/// Append to \p decl the parameter list of the function type \p f, and its attribute.
 ///
 /// \param p The printer.
 /// \param f A function type.
@@ -223,6 +224,10 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
   else if (f->u.function.prototyped && f->u.function.count == 0)
     StringBuffer_append(decl, "void");
   StringBuffer_pushBack(decl, ')');
+  if (f->u.function.noReturn) {
+    StringBuffer_append(decl, " __attribute__((noreturn))");
+    p->unnamed = true;
+  }
 }
 
 /// Append the brackets of a `[*]` array or one with a size expression to \p decl: `[*]`, `[]` for

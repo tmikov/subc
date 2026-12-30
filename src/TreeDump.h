@@ -62,8 +62,8 @@
 ///   types name it;
 /// - `storage`: `extern`, `static`, `auto` or `register`, if it is written;
 /// - `tls=1` with `_Thread_local`, `inline=1` with `inline`, `noreturn=1` for a function with
-///   `_Noreturn` or the attribute, or that declares a builtin that does not return (`exit`), and
-///   for each later declaration of one, without them too;
+///   `_Noreturn`, and for each later declaration of one, without it too (the attribute `noreturn`
+///   is in the type);
 /// - `decl`, but for a `StaticAssertDecl`;
 /// - `previous=1` if there is an earlier declaration of the entity.
 ///
@@ -101,8 +101,8 @@
 /// Those of a tag are what its definition has in the end, each once, with `value` for `aligned` and
 /// no `argument`; only its definition shows them. `transparent_union` is one of a union's, also if
 /// a typedef of the union has it. Those an earlier declaration has are not repeated on a later one.
-/// `noreturn` and `_Noreturn` are the key above. An attribute subc drops from a parameter, a member
-/// or a typedef name is not there.
+/// `_Noreturn` is the key above, `noreturn` a part of the type. An attribute subc drops from a
+/// parameter, a member or a typedef name is not there.
 ///
 /// ## Bounds
 ///

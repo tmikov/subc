@@ -47,6 +47,7 @@ extern int test_token_stream_main(void);
 extern int test_token_stream_api_main(void);
 extern int test_type_main(void);
 extern int test_type_compat_main(void);
+extern int test_type_noreturn_main(void);
 extern int test_type_atomic_main(void);
 extern int test_type_atomic_layout_main(void);
 extern int test_decl_main(void);
@@ -155,6 +156,7 @@ static Test tests[] = {
     {"token_stream_api", test_token_stream_api_main},
     {"type_table", test_type_main},
     {"type_compat", test_type_compat_main},
+    {"type_noreturn", test_type_noreturn_main},
     {"type_atomic", test_type_atomic_main},
     {"type_atomic_layout", test_type_atomic_layout_main},
     {"decl", test_decl_main},

@@ -1,7 +1,8 @@
 /// \file Type.c
 /// The type table: unique types, qualifiers and typedefs (sizes and alignments are in TypeSize.c,
 /// printing in TypePrint.c, compatibility and composite types in TypeCompat.c, atomic types in
-/// TypeAtomic.c, the built-in typedefs in TypeBuiltin.c).
+/// TypeAtomic.c, the built-in typedefs in TypeBuiltin.c, the function type under pointers and
+/// arrays that an attribute is for in TypeNoReturn.c).
 
 #include "Type.h"
 
@@ -83,7 +84,8 @@ static bool sameStructure(const Type *a, const Type *b) {
     if (!QualType_equals(a->u.function.ret, b->u.function.ret) ||
         a->u.function.count != b->u.function.count ||
         a->u.function.variadic != b->u.function.variadic ||
-        a->u.function.prototyped != b->u.function.prototyped)
+        a->u.function.prototyped != b->u.function.prototyped ||
+        a->u.function.noReturn != b->u.function.noReturn)
       return false;
     for (size_t i = 0; i < a->u.function.count; ++i) {
       if (!QualType_equals(a->u.function.params[i], b->u.function.params[i]))
@@ -461,6 +463,7 @@ static QualType adjustParam(TypeTable *tt, QualType param) {
 /// \param count Their number.
 /// \param variadic Whether the parameters end in `...`.
 /// \param prototyped Whether it has a prototype.
+/// \param noReturn Whether it has the attribute `noreturn`.
 /// \return the function type.
 static const Type *makeFunction(
     TypeTable *tt,
@@ -468,7 +471,8 @@ static const Type *makeFunction(
     const QualType *params,
     size_t count,
     bool variadic,
-    bool prototyped) {
+    bool prototyped,
+    bool noReturn) {
   Type probe;
   memset(&probe, 0, sizeof(probe));
   probe.kind = TY_FUNCTION;
@@ -477,13 +481,14 @@ static const Type *makeFunction(
   probe.u.function.count = count;
   probe.u.function.variadic = variadic;
   probe.u.function.prototyped = prototyped;
+  probe.u.function.noReturn = noReturn;
   probe.variablyModified = QualType_isVariablyModified(ret);
   probe.error = ret.type->error;
   // As in Clang, a function type without a prototype is known whatever it returns.
   if (!prototyped && probe.error > TYPE_ERROR_CONTAINED)
     probe.error = TYPE_ERROR_CONTAINED;
   uint64_t h = hashQualType(hashMix(0, TY_FUNCTION), ret);
-  h = hashMix(hashMix(hashMix(h, count), variadic), prototyped);
+  h = hashMix(hashMix(hashMix(hashMix(h, count), variadic), prototyped), noReturn);
   for (size_t i = 0; i < count; ++i) {
     h = hashQualType(h, params[i]);
     probe.error = worseError(probe.error, params[i]);
@@ -504,8 +509,8 @@ static const Type *makeFunction(
     canonical = canonical && QualType_equals(canonParams[i], params[i]);
   }
   if (!canonical) {
-    probe.canon =
-        (QualType){makeFunction(tt, canonRet, canonParams, count, variadic, prototyped), 0};
+    probe.canon = (QualType){
+        makeFunction(tt, canonRet, canonParams, count, variadic, prototyped, noReturn), 0};
   }
   if (canonParams != local)
     free(canonParams);
@@ -530,10 +535,34 @@ QualType TypeTable_function(
   QualType *adjusted = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
   for (size_t i = 0; i < count; ++i)
     adjusted[i] = adjustParam(tt, params[i]);
-  const Type *t = makeFunction(tt, ret, adjusted, count, variadic, prototyped);
+  const Type *t = makeFunction(tt, ret, adjusted, count, variadic, prototyped, false);
   if (adjusted != local)
     free(adjusted);
   return (QualType){t, 0};
+}
+
+QualType TypeTable_withNoReturn(TypeTable *tt, QualType function, bool noReturn) {
+  assert(QualType_kind(function) == TY_FUNCTION && "not a function type");
+  if (Type_isNoReturn(function.type) == noReturn)
+    return function;
+  const Type *f = QualType_desugarTop(function).type;
+  if (f->kind == TY_ALIGNED)
+    f = f->u.aligned.underlying;
+  const Type *made = makeFunction(
+      tt,
+      f->u.function.ret,
+      f->u.function.params,
+      f->u.function.count,
+      f->u.function.variadic,
+      f->u.function.prototyped,
+      noReturn);
+  QualType t = {made, 0};
+  return function.type->error > made->error ? TypeTable_withError(tt, t, function.type->error) : t;
+}
+
+bool Type_isNoReturn(const Type *t) {
+  const Type *f = QualType_canonBase((QualType){t, 0});
+  return f->kind == TY_FUNCTION && f->u.function.noReturn;
 }
 
 /// \param tt The table.

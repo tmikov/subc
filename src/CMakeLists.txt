@@ -56,6 +56,7 @@ add_library(c99core STATIC
     TypeAtomic.c
     TypeBuiltin.c
     TypeCompat.c
+    TypeNoReturn.c
     TypePrint.c
     TypeSize.c
     Attr.c

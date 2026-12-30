@@ -39,7 +39,7 @@ static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **
     return vp;
   }
   // Clang prefers the second operand's type.
-  QualType pointee = QualType_withQuals(TypeTable_composite(s->types, ur, ul), quals);
+  QualType pointee = QualType_withQuals(TypeTable_conditionalComposite(s->types, ur, ul), quals);
   QualType common = block ? TypeTable_blockPointer(s->types, pointee) : Sema_pointerTo(s, pointee);
   *lhs = Sema_implicitCast(s, *lhs, common, CAST_BITCAST);
   *rhs = Sema_implicitCast(s, *rhs, common, CAST_BITCAST);

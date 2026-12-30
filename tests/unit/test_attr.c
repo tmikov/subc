@@ -178,7 +178,9 @@ static void testDeclarations(void) {
       g->prev && !g->ownAsmLabel &&
           StringRef_equals(Decl_extra(g)->asmLabel, StringRef_fromCString("gg")),
       "the label inherited");
-  TEST_ASSERT(g->noreturn && !g->prev->noreturn, "noreturn on the redeclaration");
+  TEST_ASSERT(
+      Type_isNoReturn(g->type.type) && !Type_isNoReturn(g->prev->type.type) && !g->noreturn,
+      "noreturn in the type of the redeclaration, which has no `_Noreturn`");
   TEST_ASSERT(
       g->deprecated &&
           StringRef_equals(Decl_extra(g)->deprecatedMessage, StringRef_fromCString("use h")),

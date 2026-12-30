@@ -256,8 +256,8 @@ typedef struct Decl {
   /// declarations before its definition has it, as for \c alignedAttr. On the declaration that
   /// defines a tag, once its body is complete, whether the definition has it.
   bool packed : 1;
-  /// Whether it has `_Noreturn` or the `noreturn` attribute, or is a function that declares a
-  /// builtin that does not return, such as `exit` and `abort`.
+  /// Whether it has `_Noreturn`. The attribute `noreturn` is in the type of a function instead (see
+  /// Type_isNoReturn()), as is what a builtin like `exit` and `abort` has.
   bool noreturn : 1;
   /// Whether it has the `inline` specifier.
   bool isInline : 1;

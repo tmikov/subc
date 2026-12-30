@@ -109,7 +109,6 @@ class Comparison(NodeRules):
         self.explicit = set()  # those with one that is written
         self.unseen = {}  # {id referred to and not declared so far: (kind, name)}
         self.judged_uses = set()  # the first declarations that one that is judged refers to
-        self.no_return = set()  # subc's numbers of the functions with the key `noreturn`
         self.names = {}  # {subc's number: what to call it}
         # {id of a member: (its index in the record, its name)}, by its declaration or else by the
         # first node that names it.
@@ -398,9 +397,6 @@ class Comparison(NodeRules):
         kind = frame.a.kind
         if x is None and (kind, key) in NOT_IN_CLANG:
             self.result.not_in_clang[NOT_IN_CLANG[kind, key]] += 1
-        elif kind == "CStyleCastExpr" and (key, x, y) == ("cast", "BitCast", "NoOp") and \
-                self.takes_noreturn(frame.a):
-            self.rule("noreturn-conversion", frame)
         elif key == "bits" and y == "unknown" and x is not None and len(x) not in HOST_FORMATS:
             self.result.not_in_subc["the value of a floating literal, not computed on this "
                                     "host"] += 1
@@ -747,8 +743,6 @@ class Comparison(NodeRules):
             else:
                 self.report(frame, "the types of implicit parameters", implicit,
                             b.keys["type"].text)
-        if "noreturn" in b.keys:
-            self.no_return.add(number)
         called = name
         if is_tag and not name:
             spelled = b.keys.pop("type", None)
@@ -821,10 +815,6 @@ class Comparison(NodeRules):
             self.result.not_in_clang["the index of a member whose declaration is not there"] += 1
         elif self.members[j_id] != here:
             self.report(frame, "index", self.members[j_id][0], index)
-
-    def never_returns(self, j_id):
-        """Whether subc has the key `noreturn` at the function with Clang's id."""
-        return self.numbers.get(self.roots.get(j_id)) in self.no_return
 
     # Attributes
 

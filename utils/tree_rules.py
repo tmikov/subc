@@ -22,7 +22,6 @@ from tree_subc import PLACE_KEYS
 
 QUALIFIER = r"(?:const|volatile|restrict)"
 BRACKET_RE = re.compile(rf"\*({QUALIFIER}(?: {QUALIFIER})*)\[")
-NORETURN = " __attribute__((noreturn))"
 # The tags and the functions around an unnamed tag, which Clang writes before it.
 SCOPE = r"(?:[\w$]+(?:\(\))?|\((?:unnamed|anonymous)(?: \w+)?(?: at .*?:\d+:\d+)?\))::"
 UNNAMED_RE = re.compile(rf"\b(struct|union|enum) (?:{SCOPE})*"
@@ -47,7 +46,6 @@ def plain_unnamed(text):
 # The rules about the text of a type: they change what Clang writes; `unnamed-tag` also what subc
 # does, as both have two forms.
 TEXT_CHANGES = {
-    "noreturn-type": lambda t: t.replace(NORETURN, ""),
     "unnamed-tag": plain_unnamed,
     "pointer-bracket": lambda t: BRACKET_RE.sub(r"*\1 [", t),
     "size-names": lambda t: re.sub(r"\b__(size|ptrdiff)_t\b", lambda m: "unsigned long"
@@ -69,8 +67,6 @@ OLD = (18,)
 
 RULES = [
     # The text of a type
-    Rule("noreturn-type", "Clang has `noreturn` in the type of a function; in subc it belongs to "
-         "the declaration (key `noreturn`, compared there)", ALL, ALL, ALL, "type"),
     Rule("unnamed-tag", "Clang writes what is around an unnamed tag, its keyword twice, and "
          "`anonymous`; the keyword and the place are compared", ALL, ALL, ALL, "type"),
     Rule("pointer-bracket", "`*const[2]` of Clang is `*const [2]` in subc (src/TypePrint.c)", ALL,
@@ -130,10 +126,6 @@ RULES = [
     Rule("label-attribute", "Clang 18's output does not have the attributes of a label", OLD,
          ("LabelStmt",), ALL, "attribute"),
     # A node of one side
-    Rule("noreturn-conversion", "Clang converts a pointer to a function that does not return to "
-         "one without `noreturn` in its type, which subc's types never have (issue 01a29be4-96d1); "
-         "a cast to that type is then a BitCast in Clang, and changes nothing in subc",
-         ALL, ("ImplicitCastExpr", "CStyleCastExpr"), ALL, "node, cast"),
     Rule("string-braces", "the braces around a string that initializes a whole array are a list in "
          "Clang", ALL, ("InitListExpr",), ("VarDecl", "CompoundLiteralExpr"), "node"),
     Rule("loop-hint", "a `#pragma clang loop` makes an AttributedStmt of the loop after it in "
@@ -440,8 +432,8 @@ class NodeRules:
         """Take off the nodes at a frame that only one side has there by a rule."""
         for rule in (self.enumeration_cast, self.struct_member_read, self.classified_argument,
                      self.atomic_float, self.complex_operand, self.atomic_builtin,
-                     self.elided_update, self.union_update, self.noreturn_conversion,
-                     self.string_braces, self.loop_hint, self.va_list_read):
+                     self.elided_update, self.union_update, self.string_braces, self.loop_hint,
+                     self.va_list_read):
             rule(frame)
 
     def enumeration_cast(self, frame):
@@ -569,24 +561,6 @@ class NodeRules:
             self.skip(0)
             self.leave_out(frame, 0, base, "the union that another member of it replaces")
             self.rule("union-update", frame, a)
-
-    def noreturn_conversion(self, frame):
-        """noreturn-conversion: the implicit conversion of the pointer to the function."""
-        a, b = frame.a, frame.b
-        if is_cast(a, "BitCast") and not is_cast(b, "BitCast") and self.takes_noreturn(a):
-            self.strip(frame, 0, "noreturn-conversion")
-
-    def takes_noreturn(self, cast):
-        """Whether a conversion of Clang's is that of a pointer to a function that does not return,
-        to the same type but for `noreturn`."""
-        value = without_parens(cast.kids[0])
-        if not is_cast(value, "FunctionToPointerDecay") and \
-                (value.kind, value.keys.get("op")) != ("UnaryOperator", "&"):
-            return False
-        function = without_parens(value.kids[0])
-        to, of = cast.keys["type"].desugared, value.keys["type"].desugared
-        return function.kind == "DeclRefExpr" and self.never_returns(function.keys["decl"]) and \
-            to != of and to == of.replace(NORETURN, "")
 
     def string_braces(self, frame):
         """string-braces: the list with the string."""

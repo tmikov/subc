@@ -21,8 +21,10 @@
 ///     _Static_assert(__builtin_offsetof(X, path) == N, "offsetof X path");
 ///     _Static_assert(__builtin_types_compatible_p(X, T), "type X");
 ///     _Static_assert(__builtin_types_compatible_p(__typeof__(((X *)0)->path), T), "type X path");
+///     _Static_assert(__builtin_types_compatible_p(X, T), "type X"); /* U */
 ///     _Static_assert(__builtin_types_compatible_p(X, X), "name X"); /* U */
 ///     extern __typeof__(T) NAME; /* type NAME */
+///     extern __typeof__(T) NAME; /* type NAME: U */
 ///     extern __typeof__(NAME) NAME; /* name NAME: U */
 ///     _Static_assert((unsigned long long)(C) == 0x...ULL && ((C) <= 0) == B, "value C");
 ///     _Static_assert(_Generic(C, type: 1, default: 0), "clang: type C");
@@ -86,6 +88,14 @@
 /// without a tag: no C, but to be compared with the reference's own words. So is T: a compiler
 /// confirms that it is compatible with the reference's type, not that it is the same (`int ()`
 /// for `int (int)`, `int[]` for `int[3]`, `unsigned int` for an enumeration).
+///
+/// Nor can a type that has the attribute `noreturn` outside of a typedef name be written: GCC
+/// ignores the attribute in a type name, and Clang takes it in one place where GCC does not, and
+/// not where it prints it itself. Of such a type a member has no assertion, and a typedef name and
+/// an object have the one with `name`, with the attribute in U. Only that of a function type
+/// itself is no obstacle, as the type without it is compatible with it, in both compilers: T is
+/// without it (`extern __typeof__(void (int)) exit; /* type exit: void (int)
+/// __attribute__((noreturn)) */`).
 ///
 /// The time to write either output is linear in the number of the declarations and the length of
 /// the text. So it is for a chain of typedef names, each of a pointer to the one before: one line

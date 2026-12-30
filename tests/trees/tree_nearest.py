@@ -9,12 +9,6 @@ from typing import List
 # {rule: [(the capture, Clang's version, the side, the declaration, what is changed in it, into
 # what, what is reported)]}: differences that are like the one of the rule, and are none of its.
 NEAREST = {
-    "noreturn-type": [
-        ("types", 18, "clang", "stop", "void (void) __attribute__((noreturn))",
-         "void (int) __attribute__((noreturn))", "stop: FunctionDecl: type"),
-        ("types", 18, "clang", "stop", " __attribute__((noreturn))", "",
-         "stop: FunctionDecl: noreturn: - | 1"),
-        ("types", 18, "subc", "stop", "\tnoreturn=1", "", "stop: FunctionDecl: noreturn: 1 | -")],
     "unnamed-tag": [
         ("types", 18, "subc", "unnamed struct", "types.c:3:10)", "types.c:3:11)",
          "FieldDecl: type"),
@@ -260,22 +254,6 @@ NEAREST = {
          "VarDecl: attribute: annotate | -"),
         ("attributes", 18, "subc", "dropped_parameter", "name=suppress", "name=fallthrough",
          "AttributedStmt: attribute: suppress | -")],
-    "noreturn-conversion": [
-        ("types", 18, "clang", "noreturn_conversion", '"castKind": "BitCast"', '"castKind": "NoOp"',
-         "ImplicitCastExpr: "),
-        ("types", 18, "clang", "noreturn_conversion", '"qualType": "void (*)(void)"',
-         '"qualType": "void (*)(int)"', "noreturn_conversion: "),
-        ("types", 18, "subc", "stop", "\tnoreturn=1", "", "noreturn_conversion: ImplicitCastExpr"),
-        ("types", 18, "subc", "stop", "\tnoreturn=1", "",
-         "noreturn_address: UnaryOperator: kind: ImplicitCastExpr | UnaryOperator"),
-        ("types", 18, "subc", "stop", "\tnoreturn=1", "",
-         "noreturn_cast: CompoundStmt/CStyleCastExpr: cast: BitCast | NoOp"),
-        ("types", 18, "clang", "noreturn_cast", '"qualType": "void (*)(void)"',
-         '"qualType": "void (*)(int)"', "noreturn_cast: CompoundStmt/CStyleCastExpr: cast: "),
-        ("types", 18, "subc", "noreturn_cast", "cast=NoOp", "cast=ToVoid",
-         "noreturn_cast: CompoundStmt/CStyleCastExpr: cast: BitCast | ToVoid"),
-        ("types", 18, "clang", "noreturn_cast", '"castKind": "BitCast"',
-         '"castKind": "IntegralToPointer"', "CStyleCastExpr: cast: IntegralToPointer | NoOp")],
     "string-braces": [
         ("strings", 18, "subc", "string_braces", "units=61 62 63", "units=61 62 64",
          "StringLiteral: units"),

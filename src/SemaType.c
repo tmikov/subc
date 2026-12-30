@@ -402,12 +402,32 @@ static void warnStrictPrototypes(Sema *s, const Declarator *d) {
   }
 }
 
-QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d) {
+/// \param d A declarator.
+/// \return the index of its function derivation closest to the name; Declarator::chunkCount without
+///   one.
+static size_t firstFunctionChunk(const Declarator *d) {
+  size_t i = 0;
+  while (i < d->chunkCount && d->chunks[i].kind != CHUNK_FUNCTION)
+    ++i;
+  return i;
+}
+
+QualType Sema_typeForDeclarator(Sema *s, const DeclSpec *ds, QualType base, Declarator *d) {
+  // The function derivation that the attributes of the whole declaration are for.
+  size_t noReturn = d->chunkCount;
+  bool isWhole = Attr_hasNoReturn(ds->attrs.first) || Attr_hasNoReturn(d->attrs.first);
+  if (isWhole)
+    noReturn = firstFunctionChunk(d);
   QualType t = base;
+  if (d->noReturn || (isWhole && noReturn == d->chunkCount))
+    t = TypeTable_withNoReturnUnder(s->types, base);
+  // Whether the next function derivation has an attribute written before it.
+  bool isNext = d->noReturn && !QualType_hasFunctionUnder(base);
   for (size_t i = d->chunkCount; i-- > 0;) {
     const DeclChunk *c = &d->chunks[i];
     switch (c->kind) {
     case CHUNK_POINTER: {
+      isNext = isNext || c->u.pointer.noReturn;
       if (c->u.pointer.block) {
         t = blockPointerType(s, d, c, t);
         break;
@@ -421,6 +441,9 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d) {
       break;
     case CHUNK_FUNCTION:
       t = functionType(s, d, c, t);
+      if (isNext || c->u.function.noReturn || i == noReturn)
+        t = TypeTable_withNoReturn(s->types, t, true);
+      isNext = false;
       break;
     }
   }

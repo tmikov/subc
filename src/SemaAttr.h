@@ -29,8 +29,6 @@ typedef struct DeclAttrs {
   /// 0, or the largest value of those with an error in them, for
   /// Sema_checkAlignasUnderalignment().
   unsigned errorAlign;
-  /// Whether a function has `noreturn`.
-  bool noreturn;
   /// Whether it has `deprecated`.
   bool deprecated;
   /// The message of `deprecated`; {NULL, 0} for none.
