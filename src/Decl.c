@@ -73,6 +73,11 @@ const char *Decl_name(const Decl *d) {
   return d->ident->name->data;
 }
 
+bool Decl_isNoReturn(const Decl *d) {
+  assert(d->kind == DECL_FUNCTION && "a function");
+  return d->noreturn || Type_isNoReturn(d->type.type);
+}
+
 const DeclExtra *Decl_extra(const Decl *d) {
   static const DeclExtra kNone = {.deprecatedMessage = {NULL, 0}};
   return d->extra ? d->extra : &kNone;

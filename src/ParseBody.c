@@ -284,9 +284,13 @@ Stmt *Parser_parseCompound(Parser *p) {
     if (stmt)
       ParserStack_push(&p->stmtItems_, &stmt, sizeof(stmt));
   }
-  if (!Parser_closeBracket(p, &br))
+  SMLoc closeLoc = Parser_tokLoc(p);
+  if (!Parser_closeBracket(p, &br)) {
+    closeLoc = NULL;
     hasError = true;
+  }
   Stmt *s = Stmt_create(p->sema_->cur, STMT_COMPOUND, (SMRange){br.openLoc, p->prevEnd_});
+  s->u.compound.closeLoc = closeLoc;
   s->hasError = hasError;
   size_t count = ParserStack_count(&p->stmtItems_, sizeof(Stmt *)) - first;
   if (count) {

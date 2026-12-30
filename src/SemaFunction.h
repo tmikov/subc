@@ -8,6 +8,10 @@
 
 #include "Sema.h"
 
+/// \param id The name of a function or an object at file scope.
+/// \return whether it is `main`.
+bool Sema_isMain(const Ident *id);
+
 /// The checks of Clang's CheckMain() in C, in its order: on the specifiers, `static` (a warning),
 /// `inline` (an error), `_Noreturn` (an extension warning on by default, with a note); a return
 /// type other than `int` (`'main' must return 'int'` where the type specifiers start); for a

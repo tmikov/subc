@@ -243,12 +243,6 @@ static bool checkVariablyModified(
   return false;
 }
 
-/// \param id An identifier.
-/// \return whether it is `main`.
-static bool isMain(const Ident *id) {
-  return StringRef_equals(id->name->str, StringRef_fromCString("main"));
-}
-
 /// \param fn A function derivation.
 /// \return whether one of its parameters is invalid.
 static bool hasInvalidParam(const DeclChunk *fn) {
@@ -367,7 +361,7 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     reportIncompleteVar(s, d, type);
     valid = false;
   }
-  if (valid && kind == DECL_FUNCTION && isMain(d->ident) && !Sema_checkMain(s, &ds, d, type))
+  if (valid && kind == DECL_FUNCTION && Sema_isMain(d->ident) && !Sema_checkMain(s, &ds, d, type))
     valid = false;
   if (!valid && !d->invalid)
     d->declInvalid = true;
@@ -443,7 +437,7 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     if (fn)
       Sema_checkDefinitionParams(s, fn);
   }
-  if (kind == DECL_VAR && isMain(d->ident) && decl->linkage == LINKAGE_EXTERNAL) {
+  if (kind == DECL_VAR && Sema_isMain(d->ident) && decl->linkage == LINKAGE_EXTERNAL) {
     SourceMgr_reportWarning(
         s->sm,
         declRange(&ds, d).start,

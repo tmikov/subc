@@ -131,7 +131,8 @@ static void testStates(void) {
        true,
        false,
        "error 1:1 'main' is not allowed to be declared inline / warning 1:8 'main' is not allowed "
-       "to be declared _Noreturn / note 1:8 remove '_Noreturn'"},
+       "to be declared _Noreturn / note 1:8 remove '_Noreturn' / "
+       "warning 1:35 function 'main' declared 'noreturn' should not return"},
       {"void a;",
        "a",
        "void",

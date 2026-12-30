@@ -339,6 +339,8 @@ static const FlowRow kRows[] = {
 
 /// The rows of the table being tested.
 static const FlowRow *gRows;
+/// The fixture that parses them.
+static ParserFixture gFixture;
 /// The number of bodies read: the first is of CONTEXT, that of `out`, each other one of a row.
 static size_t gRead;
 /// Whether each `case` is reached.
@@ -376,8 +378,23 @@ static uintptr_t markOf(UintptrVoidTable *marks, const Expr *e) {
   return (uintptr_t)UintptrVoidTable_find(marks, (uintptr_t)e)->value;
 }
 
+/// Take the diagnostics since the last body.
+///
+/// \return what they say of the end of the function.
+static FlowEnd warnedOf(void) {
+  TestSourceMgr *tsm = &gFixture.pp.tsm;
+  FlowEnd end = END_DEAD;
+  if (TestSourceMgr_hasWarningContaining(tsm, "does not return a value in all control paths"))
+    end = END_SOME;
+  else if (TestSourceMgr_hasWarningContaining(tsm, "does not return a value"))
+    end = END_ALL;
+  TestSourceMgr_clearDiagnostics(tsm);
+  return end;
+}
+
 /// Analyse a body and compare what control comes to with its row (a BodyReader::read).
 static void checkRow(BodyReader *r, Stmt *body) {
+  FlowEnd warned = warnedOf();
   if (gRead++ == 0)
     return;
   const FlowRow *row = &gRows[gRead - 2];
@@ -412,6 +429,11 @@ static void checkRow(BodyReader *r, Stmt *body) {
     printf("  %s: %s %d, expected %s %d\n", row->body, found, (int)end, row->marks, (int)row->end);
     gSame = false;
   }
+  // The walk that sema made has each `case` as it is.
+  if (!gCasesLive && warned != row->end) {
+    printf("  %s: warned of %d, expected %d\n", row->body, (int)warned, (int)row->end);
+    gSame = false;
+  }
 }
 
 /// Check the rows of a table.
@@ -437,15 +459,14 @@ static void checkRows(const FlowRow *rows, size_t count, bool casesLive) {
   gRead = 0;
   gCasesLive = casesLive;
   gSame = true;
-  ParserFixture f;
   BodyReader r;
-  BodyReader_parse(&f, src.data, &r, checkRow);
-  TEST_ASSERT(!SourceMgr_hasErrors(&f.pp.tsm.sm), "no errors");
+  BodyReader_parse(&gFixture, src.data, &r, checkRow);
+  TEST_ASSERT(!SourceMgr_hasErrors(&gFixture.pp.tsm.sm), "no errors");
   TEST_ASSERT(gRead == count + 1, "every row");
   TEST_ASSERT(gSame, "control comes to what it comes to in Clang's graph");
-  BodyReader_expectClosed(&f);
+  BodyReader_expectClosed(&gFixture);
   StringBuffer_done(&r.text);
-  ParserFixture_done(&f);
+  ParserFixture_done(&gFixture);
   StringBuffer_done(&src);
 }
 
@@ -580,6 +601,18 @@ static void testWaiting(void) {
   checkGiven(
       "void f(int n) { n = n << 40; return; n = n << 41; } void g(int n) { n = n << 42; }",
       SHIFT("1:23") SEP SHIFT("1:75"));
+  // The end of the function comes after what waited, by the same walk.
+  checkGiven(
+      "int f(int n) { if (n) return n << 40; n = n << 41; }",
+      SHIFT("1:32") SEP SHIFT("1:45") SEP
+      "warning 1:52 non-void function does not return a value in all control paths");
+  checkGiven(
+      "int f(int n) { return n; n = n << 41; } int g(int n) { n = 1; }",
+      "warning 1:63 non-void function does not return a value");
+  checkGiven(
+      "_Noreturn void f(int n) { while (n) return; } _Noreturn void g(void) { for (;;) ; }",
+      "warning 1:37 function 'f' declared 'noreturn' should not return" SEP
+      "warning 1:45 function declared 'noreturn' should not return");
   // After an error each is given; an undeclared label and a jump into a scope are errors too.
   checkGiven(
       "void f(int n) { return; n = n << 40; } int a = b; void g(int n) { return; n = n << 41; }",

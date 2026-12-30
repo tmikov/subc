@@ -47,9 +47,13 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 /// that it has a prototype: of a definition with an identifier list, or with `()` after such a one,
 /// Clang warns that it has none, and of the declaration before it if that has none either, unless
 /// the definition was warned of where it was declared; then the jumps in it (see
-/// Sema_checkJumps()), and at last the warnings are given that waited for the end of the body, but
-/// for those about what control never comes to (see Sema_analyzeFlow()). There is no current
-/// function any more.
+/// Sema_checkJumps()), and the warnings are given that waited for the end of the body, but for
+/// those about what control never comes to (see Sema_analyzeFlow()). There is no current function
+/// any more. At last, unless an error came before, it is reported at the `}` that control comes to
+/// it: of a function that returns a value, but for `main`, `non-void function does not return a
+/// value`, with `in all control paths` if a `return` or a call that does not return is reached; of
+/// one with `_Noreturn` or the attribute `noreturn`, `function declared 'noreturn' should not
+/// return`.
 ///
 /// \param s The state (must not be NULL).
 /// \param body The body, or NULL if nothing is left of it.
@@ -165,7 +169,8 @@ bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e);
 /// should return a value`, an error by default; with one in a function that returns none, `void
 /// function 'f' should not return a value`, an error by default, the value converted to `void`, or
 /// for one of type `void` the extension `void function 'f' should not return void expression`; all
-/// at the `return`.
+/// at the `return`. Before those, in a function declared not to return the warning `function 'f'
+/// declared 'noreturn' should not return` there.
 ///
 /// \param s The state, in a function body (must not be NULL).
 /// \param range From the `return` to the end of its value; the caller adds the `;`.

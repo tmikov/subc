@@ -411,7 +411,7 @@ static bool isNoReturnCall(Sema *s, const Expr *call) {
   const Decl *callee = Expr_calleeDecl(call);
   if (!callee || callee->kind != DECL_FUNCTION)
     return false;
-  return callee->noreturn || Type_isNoReturn(callee->type.type) ||
+  return Decl_isNoReturn(callee) ||
       (call->u.call.argCount && isBuiltin(s, callee, "__builtin_assume") &&
        Sema_foldsToFalse(s, call->u.call.args[0]));
 }

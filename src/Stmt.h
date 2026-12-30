@@ -88,6 +88,8 @@ typedef struct Stmt {
       struct Stmt **items;
       /// The number of \c items.
       size_t count;
+      /// Where its `}` starts; NULL if it was lost to an error.
+      SMLoc closeLoc;
     } compound;
     /// STMT_DECL.
     struct {

@@ -529,6 +529,11 @@ void Decl_setParamType(
 /// \return its name, NUL-terminated.
 const char *Decl_name(const Decl *d);
 
+/// \param d A function (must not be NULL).
+/// \return whether it is declared not to return, by `_Noreturn` or by the attribute `noreturn` in
+///   its type.
+bool Decl_isNoReturn(const Decl *d);
+
 /// \param d A declaration (must not be NULL).
 /// \return the data of its rarely used attributes, all empty if it has none (never NULL).
 const DeclExtra *Decl_extra(const Decl *d);
