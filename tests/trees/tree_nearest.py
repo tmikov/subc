@@ -107,7 +107,12 @@ NEAREST = {
         ("atomics", 18, "clang", "atomic_call", '"value": "2"', '"value": "3"',
          "CallExpr/IntegerLiteral: value: 3 | 2"),
         ("atomics", 18, "subc", "atomic_call", "cast=BuiltinFnToFnPtr", "cast=NoOp",
-         "kind: AtomicExpr | CallExpr")],
+         "kind: AtomicExpr | CallExpr"),
+        # What is not selected is not called.
+        ("atomics", 18, "subc", "atomic_selected", "chosen=1", "chosen=2",
+         "kind: AtomicExpr | CallExpr"),
+        ("atomics", 18, "subc", "atomic_selected", "name=__atomic_fetch_add",
+         "name=__atomic_fetch_sub", "kind: AtomicExpr | CallExpr")],
     "atomic-flag": [
         ("atomics", 23, "clang", "atomic_flag", '"castKind": "BitCast"',
          '"castKind": "IntegralToPointer"', "ImplicitCastExpr"),
@@ -213,7 +218,11 @@ NEAREST = {
         ("va_list", 18, "both", "va_list_reference", "__builtin_va_end", "__builtin_va_ends",
          "ImplicitCastExpr: type: "),
         ("va_list", 18, "subc", "va_list_reference", "cast=LValueToRValue", "cast=NoOp",
-         "ImplicitCastExpr")],
+         "ImplicitCastExpr"),
+        ("va_list", 18, "both", "va_list_selected", "__builtin_va_copy", "__builtin_va_copies",
+         "ImplicitCastExpr: type: "),
+        ("va_list", 18, "both", "va_list_selected", "__builtin_va_end", "__builtin_va_ends",
+         "ImplicitCastExpr: kind: ")],
     "array-literal": [
         ("strings", 18, "clang", "pointer_literal", '"lvalue"', '"prvalue"',
          "ImplicitCastExpr/CompoundLiteralExpr: category: prvalue | lvalue"),
@@ -300,7 +309,11 @@ NEAREST = {
         ("builtins", 23, "clang", "classify_decayed", '"int (*)(void)"', '"int (void)"',
          "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr"),
         ("builtins", 23, "clang", "classify_decayed", '"castKind": "FunctionToPointerDecay"',
-         '"castKind": "BitCast"', "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr")],
+         '"castKind": "BitCast"', "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr"),
+        ("builtins", 23, "subc", "classify_selected", "chosen=1", "chosen=2",
+         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr"),
+        ("builtins", 23, "both", "classify_selected", "__builtin_classify_type", "__builtin_other",
+         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr")],
 }
 
 

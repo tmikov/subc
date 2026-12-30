@@ -153,7 +153,7 @@ def test_equal_all(c: Case) -> None:
         p = c.run(*CAPTURES[:-1], env={"FAKE_VERSION": version})
         expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 18 inputs")
         p = c.run("va_list", "--target", "aarch64-linux-gnu", env={"FAKE_VERSION": version})
-        expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 13\n")
+        expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 23\n")
 
 
 def test_targets(c: Case) -> None:

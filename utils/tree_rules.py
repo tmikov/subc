@@ -356,14 +356,16 @@ def is_unused(parent, index):
 
 
 def function_named(node):
-    """The name of the function that a node refers to, under conversions, or None."""
-    while node.kind in ("ImplicitCastExpr", "ParenExpr") and node.kids:
-        node = node.kids[0]
+    """The name of the function that a node refers to, under conversions and those of
+    is_selection(), or None."""
+    node = selected(node)
+    while node.kind == "ImplicitCastExpr" and node.kids:
+        node = selected(node.kids[0])
     return node.keys.get("name") if node.kind == "DeclRefExpr" else None
 
 
 def callee_of(call):
-    """The name of the function that a call names directly, or None."""
+    """The name of the function that a call names directly, maybe selected, or None."""
     return function_named(call.kids[0]) if call.kind == "CallExpr" and call.kids else None
 
 
@@ -491,7 +493,7 @@ class NodeRules:
             return
         callee = b.kids[0]
         if not is_cast(callee, "BuiltinFnToFnPtr") or \
-                callee.kids[0].keys.get("declkind") != "FunctionDecl":
+                selected(callee.kids[0]).keys.get("declkind") != "FunctionDecl":
             return
         flag = callee_of(b) in FLAG_BUILTINS
         name = "atomic-flag" if flag else "atomic-call"
