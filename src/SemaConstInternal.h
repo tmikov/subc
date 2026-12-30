@@ -91,15 +91,21 @@ typedef struct Evaluation {
   /// Whether the side effects before a value are ignored, as Clang's EM_IgnoreSideEffects has it:
   /// an evaluated comma has the value of its right operand whatever the left one is, and an
   /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
-  /// Both arms of a `a ? b : c` whose condition has no value are evaluated, for their problems.
   /// The evaluation then succeeds if the root has a value, whatever \c state says.
   bool ignoreSideEffects;
-  /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was
-  /// ignored.
+  /// Whether side effects may have been skipped so far, as Clang's HasSideEffects: the evaluation
+  /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
+  /// `__builtin_constant_p` after that is never 1.
   bool sideEffects;
-  /// Whether the operands of an assignment of integers, which has no value, are evaluated all the
-  /// same, for the overflows in them (see Sema_checkIntOverflow()).
-  bool walksAssignments;
+  /// Whether the evaluation goes on where nothing can give the whole a value any more, for the
+  /// overflows in what is left (see Sema_checkIntOverflow()), as Clang's does with
+  /// CheckingForUndefinedBehavior: to the other operand of a binary operator or a subscript, to
+  /// both arms of a `a ? b : c` whose condition has no value, and to the operands of an assignment
+  /// of integers.
+  bool goesOn;
+  /// Whether a `__builtin_constant_p` was evaluated without \c ignoreSideEffects, here or in a
+  /// compound literal read: it may have no value with it.
+  bool usesConstantP;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
@@ -185,6 +191,11 @@ void SemaConst_reportOverflows(Sema *s);
 ///   member access, the location of the pointer operand of a subscript, the start of anything
 ///   else (a cast, a conditional, a call, an implicit conversion, a parenthesized expression).
 SMLoc SemaConst_exprLoc(const Expr *e);
+
+/// \param done The results of nodes.
+/// \param count Their number.
+/// \return whether each has a value (SemaConstBuiltin.c).
+bool SemaConst_haveValues(const NodeResult *done, unsigned count);
 
 /// \param r A result.
 /// \param truth Receives whether its value is true.
@@ -440,7 +451,8 @@ const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i);
 /// \param i The index of its next child (see SemaConst_builtinChildCount()).
 /// \param done The results of its children before \p i.
 /// \return whether child \p i is evaluated: not the operand of `__builtin_constant_p`, which is
-///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects.
+///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects, nor what
+///   is after an argument without a value.
 bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done);
 
 /// Fold a call of one of the builtins SemaConstBuiltin.c lists from the values of its children,

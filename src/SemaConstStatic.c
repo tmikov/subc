@@ -19,8 +19,8 @@
 ///
 /// \param s The state.
 /// \param e The expression, an rvalue.
-/// \param found If it initializes an automatic object, receives what the evaluation reports, after
-///   what is there; NULL if not.
+/// \param found If it initializes an automatic object, whether side effects are ignored, and
+///   receives what the evaluation reports, after what is there; NULL if not.
 /// \param out Receives the value (may be NULL).
 /// \return whether it is a constant.
 static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue *out) {
@@ -29,15 +29,21 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
+  if (found) {
+    ev.ignoreSideEffects = found->ignoreSideEffects;
+    ev.sideEffects = found->sideEffects;
+  }
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
   if (found) {
     if (!r.hasValue && !ev.state.failed)
       SemaConst_recordFailure(&ev, true, NULL);
-    ConstInitProblem problem = {ev.state, ev.noteLoc};
+    ConstInitProblem problem = {
+        .state = ev.state, .loc = ev.noteLoc, .usesConstantP = ev.usesConstantP};
     SemaConst_recordProblem(found, true, &problem);
+    found->sideEffects = ev.sideEffects;
   }
-  if (!r.hasValue || ev.state.failed)
+  if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects))
     return false;
   if (r.value.kind == CONST_VALUE_ADDRESS && !found && !ConstAddress_isGlobal(&r.value.u.a))
     return false;
@@ -267,13 +273,13 @@ static SMLoc checkLeaf(
 ///
 /// \param s The state.
 /// \param updates The updates (const Init *) of an initializer.
-/// \param automatic Whether the object is automatic: the values are kept, nothing is reported (what
-///   Clang evaluates is the list alone).
+/// \param found If the object is automatic, whether side effects are ignored (see checkInit());
+///   nothing is reported (what Clang evaluates is the list alone). NULL if it is not.
 /// \param cacheValues Whether to keep the values of the leaves.
 /// \return where the first expression of which something is left is that is not constant; NULL if
 ///   there is none.
 static SMLoc
-checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cacheValues) {
+checkReplaced(Sema *s, const GrowableBuffer *updates, const Evaluation *found, bool cacheValues) {
   GrowableBuffer leaves;
   GrowableBuffer_init(&leaves, 16 * sizeof(SemaConstLeaf));
   SemaConst_replacedLeaves(updates, &leaves);
@@ -286,8 +292,9 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
     memcpy(&leaf, leaves.data + i, sizeof(leaf));
     Evaluation dropped;
     SemaConst_start(&dropped, s);
+    dropped.ignoreSideEffects = found && found->ignoreSideEffects;
     const Expr *literal;
-    SMLoc loc = checkLeaf(s, &leaf, automatic ? &dropped : NULL, cacheValues, &literal);
+    SMLoc loc = checkLeaf(s, &leaf, found ? &dropped : NULL, cacheValues, &literal);
     // Not walked, as it may have such updates too: it is a constant if it has a value.
     if (literal && !evaluateRvalue(s, leaf.init->u.expr, NULL, NULL))
       loc = SemaConst_exprLoc(leaf.init->u.expr);
@@ -307,8 +314,8 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
 ///
 /// \param s The state.
 /// \param init The tree.
-/// \param found If the object is automatic, receives what is reported (see checkLeaf()); NULL if it
-///   is not.
+/// \param found If the object is automatic, whether side effects are ignored, and receives what is
+///   reported (see checkLeaf()); NULL if it is not.
 /// \param cacheValues Whether the values are kept.
 /// \return where the first expression in it is that is not constant; NULL if there is none.
 static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues) {
@@ -378,7 +385,7 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     }
   }
   if (!loc && updates.used)
-    loc = checkReplaced(s, &updates, found != NULL, cacheValues);
+    loc = checkReplaced(s, &updates, found, cacheValues);
   GrowableBuffer_done(&work);
   GrowableBuffer_done(&updates);
   UintptrVoidTable_done(&seen);
@@ -400,10 +407,24 @@ const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cac
   Evaluation found;
   SemaConst_start(&found, s);
   checkInit(s, init, &found, cacheValues);
-  if (!found.state.failed && found.state.problem == CONST_PROBLEM_NONE)
+  if (!found.state.failed && found.state.problem == CONST_PROBLEM_NONE && !found.usesConstantP)
     return NULL;
   ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
-  *problem = (ConstInitProblem){found.state, found.noteLoc};
+  *problem = (ConstInitProblem){
+      .state = found.state, .loc = found.noteLoc, .usesConstantP = found.usesConstantP};
+  if (!found.state.failed && !found.usesConstantP) {
+    problem->hasWarnedValues = problem->hasWarnedValuesLater = true;
+    return problem;
+  }
+  // Clang evaluates it with what reads it, for a warning with its side effects ignored.
+  Evaluation warned;
+  SemaConst_start(&warned, s);
+  warned.ignoreSideEffects = true;
+  problem->hasWarnedValues = !checkInit(s, init, &warned, cacheValues && found.state.failed);
+  problem->skipsSideEffects = warned.sideEffects;
+  SemaConst_start(&warned, s);
+  warned.ignoreSideEffects = warned.sideEffects = true;
+  problem->hasWarnedValuesLater = problem->hasWarnedValues && !checkInit(s, init, &warned, false);
   return problem;
 }
 

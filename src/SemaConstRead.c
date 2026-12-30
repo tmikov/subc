@@ -488,8 +488,14 @@ void SemaConst_readAddress(
         return;
       }
       if (literal->problem) {
-        SemaConst_recordProblem(ev, evaluated, literal->problem);
-        if (literal->problem->state.failed)
+        const ConstInitProblem *p = literal->problem;
+        SemaConst_recordProblem(ev, evaluated, p);
+        bool hasValues = !p->state.failed;
+        if (ev->ignoreSideEffects) {
+          hasValues = ev->sideEffects ? p->hasWarnedValuesLater : p->hasWarnedValues;
+          ev->sideEffects = ev->sideEffects || (evaluated && p->skipsSideEffects);
+        }
+        if (!hasValues)
           return;
       }
       // Clang's rule for GCC: an element of a compound literal of an array type is read only if

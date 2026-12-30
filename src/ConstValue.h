@@ -398,6 +398,16 @@ typedef struct ConstInitProblem {
   /// Where the problem comes from, or the operand that is not a constant; NULL if Clang says
   /// nothing of that operand.
   SMLoc loc;
+  /// Whether a value may depend on a `__builtin_constant_p` (see Evaluation::usesConstantP).
+  bool usesConstantP;
+  /// Whether each expression has a value when side effects are ignored (see
+  /// Evaluation::ignoreSideEffects). These values are kept if \c state has a failure; those
+  /// without one are the same.
+  bool hasWarnedValues;
+  /// The same where side effects were skipped before (see Evaluation::sideEffects).
+  bool hasWarnedValuesLater;
+  /// Whether the evaluation for \c hasWarnedValues skips side effects itself.
+  bool skipsSideEffects;
 } ConstInitProblem;
 
 /// Initialize \p v as an integer of type \p type.

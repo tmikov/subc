@@ -735,7 +735,8 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// Evaluate the initializer tree of a compound literal with automatic storage duration, which may
 /// have any expression in it, for the constant expressions that read the literal: as
 /// Sema_checkStaticInit(), but that an expression is constant if it has a value, be it the address
-/// of an automatic object, and that nothing is reported.
+/// of an automatic object, and that nothing is reported. If it reports a failure, or may do so for
+/// a warning, it is evaluated for Clang's warnings too (see ConstInitProblem::hasWarnedValues).
 ///
 /// \param s The state (must not be NULL).
 /// \param init The tree (must not be NULL).

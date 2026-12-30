@@ -296,6 +296,14 @@ static bool isKnownFloat(const NodeResult *r) {
   return r->hasValue && r->value.kind == CONST_VALUE_FLOAT && ConstValue_isKnown(&r->value);
 }
 
+bool SemaConst_haveValues(const NodeResult *done, unsigned count) {
+  for (unsigned i = 0; i < count; ++i) {
+    if (!done[i].hasValue)
+      return false;
+  }
+  return true;
+}
+
 bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done) {
   switch (id) {
   case BUILTIN_CONSTANT_P:
@@ -306,7 +314,8 @@ bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResul
       return true;
     return isKnownFloat(&done[0]) && fpclassifyIndex(ConstValue_float(&done[0].value)) == i - 1;
   default:
-    return true;
+    // Clang stops at the first argument without a value.
+    return SemaConst_haveValues(done, i);
   }
 }
 
