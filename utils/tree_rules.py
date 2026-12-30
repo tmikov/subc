@@ -112,13 +112,15 @@ RULES = [
          ("VarDecl", "CompoundLiteralExpr", "ParenExpr"), "category"),
     # Attributes
     Rule("dropped-attribute", "subc drops the attribute, as src/attrs.def says: DROP or IGNORE, "
-         "without the flag that it is kept on a function or an object if it is on one", ALL, ALL, ALL, "attribute"),
+         "without the flag that it is kept on a function or an object if it is on one; never one "
+         "on a statement, which subc keeps", ALL, ALL, ALL, "attribute"),
     Rule("label-attribute", "Clang 18's output does not have the attributes of a label", OLD,
          ("LabelStmt",), ALL, "attribute"),
     # A node of one side
     Rule("noreturn-conversion", "Clang converts a pointer to a function that does not return to "
-         "one without `noreturn` in its type, which subc's types never have (issue 01a29be4-96d1)",
-         ALL, ("ImplicitCastExpr",), ALL, "node"),
+         "one without `noreturn` in its type, which subc's types never have (issue 01a29be4-96d1); "
+         "a cast to that type is then a BitCast in Clang, and changes nothing in subc",
+         ALL, ("ImplicitCastExpr", "CStyleCastExpr"), ALL, "node, cast"),
     Rule("string-braces", "the braces around a string that initializes a whole array are a list in "
          "Clang", ALL, ("InitListExpr",), ("VarDecl", "CompoundLiteralExpr"), "node"),
     Rule("loop-hint", "a `#pragma clang loop` makes an AttributedStmt of the loop after it in "
@@ -432,19 +434,22 @@ class NodeRules:
             self.rule("elided-update", frame)
 
     def noreturn_conversion(self, frame):
-        """noreturn-conversion: the conversion of the pointer to the function."""
+        """noreturn-conversion: the implicit conversion of the pointer to the function."""
         a, b = frame.a, frame.b
-        if not is_cast(a, "BitCast") or is_cast(b, "BitCast"):
-            return
-        value = without_parens(a.kids[0])
+        if is_cast(a, "BitCast") and not is_cast(b, "BitCast") and self.takes_noreturn(a):
+            self.strip(frame, 0, "noreturn-conversion")
+
+    def takes_noreturn(self, cast):
+        """Whether a conversion of Clang's is that of a pointer to a function that does not return,
+        to the same type but for `noreturn`."""
+        value = without_parens(cast.kids[0])
         if not is_cast(value, "FunctionToPointerDecay") and \
                 (value.kind, value.keys.get("op")) != ("UnaryOperator", "&"):
-            return
+            return False
         function = without_parens(value.kids[0])
-        to, of = a.keys["type"].desugared, value.keys["type"].desugared
-        if function.kind == "DeclRefExpr" and self.never_returns(function.keys["decl"]) and \
-                to != of and to == of.replace(NORETURN, ""):
-            self.strip(frame, 0, "noreturn-conversion")
+        to, of = cast.keys["type"].desugared, value.keys["type"].desugared
+        return function.kind == "DeclRefExpr" and self.never_returns(function.keys["decl"]) and \
+            to != of and to == of.replace(NORETURN, "")
 
     def string_braces(self, frame):
         """string-braces: the list with the string."""

@@ -1,0 +1,31 @@
+trees
+0	RecordDecl	name=InTypedef	file=tags.c	decl=1	tag=struct
+0	TypedefDecl	name=Takes	file=tags.c	type=void (struct InTypedef *)	decl=2
+0	RecordDecl	name=InPointer	file=tags.c	decl=3	tag=struct	complete=1
+1	FieldDecl	name=x	type=int	decl=4
+0	EnumDecl	file=tags.c	type=enum (unnamed enum at tags.c:2:47)	decl=5	complete=1
+1	EnumConstantDecl	name=ONE	type=int	decl=6	value=0
+0	VarDecl	name=pointer	file=tags.c	type=int (*)(struct InPointer *, enum (unnamed enum at tags.c:2:47))	decl=7
+1	null
+0	RecordDecl	name=Outer	file=tags.c	decl=8	tag=struct	complete=1
+1	RecordDecl	name=InMember	decl=9	tag=struct
+1	FieldDecl	name=member	type=int (*)(struct InMember *)	decl=10
+0	RecordDecl	name=InParameter	file=tags.c	decl=11	tag=struct
+0	FunctionDecl	name=function	file=tags.c	type=void (struct Own *, void (*)(struct InParameter *))	decl=12
+1	ParmVarDecl	type=struct Own *	decl=13
+1	ParmVarDecl	type=void (*)(struct InParameter *)	decl=14
+1	null
+0	RecordDecl	name=Ordered	file=tags.c	decl=15	tag=struct	complete=1
+1	EnumDecl	type=enum (unnamed enum at tags.c:6:3)	decl=16	complete=1
+2	EnumConstantDecl	name=FIRST	type=int	decl=17	value=4
+1	FieldDecl	name=first	type=enum (unnamed enum at tags.c:6:3)	desugared=enum (unnamed at tags.c:6:3)	decl=18
+1	EnumDecl	type=enum (unnamed enum at tags.c:7:3)	decl=19	complete=1
+2	EnumConstantDecl	name=SECOND	type=int	decl=20	value=8
+1	FieldDecl	name=second	type=enum (unnamed enum at tags.c:7:3)	desugared=enum (unnamed at tags.c:7:3)	decl=21
+0	RecordDecl	name=One	file=tags.c	decl=22	tag=struct	complete=1
+1	EnumDecl	type=enum (unnamed enum at tags.c:6:38)	decl=23	complete=1
+2	EnumConstantDecl	name=WITHIN	type=int	decl=24	value=8
+1	FieldDecl	name=e	type=enum (unnamed enum at tags.c:6:38)	desugared=enum (unnamed at tags.c:6:38)	decl=25
+0	RecordDecl	name=Two	file=tags.c	decl=26	tag=struct
+0	RecordDecl	name=Three	file=tags.c	decl=27	tag=struct
+end	functions=0	declarations=12	nodes=29

@@ -57,4 +57,10 @@ trees
 0	VarDecl	name=no_conversion	file=types.c	type=void (*)(void)	decl=24
 1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
 2	DeclRefExpr	type=void (void)	category=prvalue	decl=21	declkind=FunctionDecl	name=go_on	decltype=void (void)
-end	functions=5	declarations=17	nodes=58
+0	FunctionDecl	name=noreturn_cast	file=types.c	type=void (void)	decl=25
+1	CompoundStmt
+2	CStyleCastExpr	type=void (*)(void)	category=prvalue	cast=NoOp
+3	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+4	ParenExpr	type=void (void)	category=prvalue
+5	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+end	functions=6	declarations=18	nodes=64

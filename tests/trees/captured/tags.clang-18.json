@@ -1,0 +1,526 @@
+{
+  "id": "0x1",
+  "kind": "TranslationUnitDecl",
+  "inner": [
+    {
+      "id": "0x2",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__int128_t",
+      "type": {
+        "qualType": "__int128"
+      },
+      "inner": [
+        {
+          "id": "0x3",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "__int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__uint128_t",
+      "type": {
+        "qualType": "unsigned __int128"
+      },
+      "inner": [
+        {
+          "id": "0x5",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned __int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__NSConstantString",
+      "type": {
+        "qualType": "struct __NSConstantString_tag"
+      },
+      "inner": [
+        {
+          "id": "0x7",
+          "kind": "RecordType",
+          "type": {
+            "qualType": "struct __NSConstantString_tag"
+          },
+          "decl": {
+            "id": "0x8",
+            "kind": "RecordDecl",
+            "name": "__NSConstantString_tag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x9",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_ms_va_list",
+      "type": {
+        "qualType": "char *"
+      },
+      "inner": [
+        {
+          "id": "0xa",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "char *"
+          },
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xc",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_va_list",
+      "type": {
+        "qualType": "struct __va_list_tag[1]"
+      },
+      "inner": [
+        {
+          "id": "0xd",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "struct __va_list_tag[1]"
+          },
+          "size": 1,
+          "inner": [
+            {
+              "id": "0xe",
+              "kind": "RecordType",
+              "type": {
+                "qualType": "struct __va_list_tag"
+              },
+              "decl": {
+                "id": "0xf",
+                "kind": "RecordDecl",
+                "name": "__va_list_tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x10",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1,
+        "presumedFile": "tags.c"
+      },
+      "name": "InTypedef",
+      "tagUsed": "struct"
+    },
+    {
+      "id": "0x11",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Takes",
+      "type": {
+        "qualType": "void (struct InTypedef *)"
+      },
+      "inner": [
+        {
+          "id": "0x12",
+          "kind": "FunctionProtoType",
+          "type": {
+            "qualType": "void (struct InTypedef *)"
+          },
+          "cc": "cdecl",
+          "inner": [
+            {
+              "id": "0x13",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "void"
+              }
+            },
+            {
+              "id": "0x14",
+              "kind": "PointerType",
+              "type": {
+                "qualType": "struct InTypedef *"
+              },
+              "inner": [
+                {
+                  "id": "0x15",
+                  "kind": "ElaboratedType",
+                  "type": {
+                    "qualType": "struct InTypedef"
+                  },
+                  "ownedTagDecl": {
+                    "id": "0x10",
+                    "kind": "RecordDecl",
+                    "name": "InTypedef"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x16",
+                      "kind": "RecordType",
+                      "type": {
+                        "qualType": "struct InTypedef"
+                      },
+                      "decl": {
+                        "id": "0x10",
+                        "kind": "RecordDecl",
+                        "name": "InTypedef"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x17",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "InPointer",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x18",
+          "kind": "FieldDecl",
+          "name": "x",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x19",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "inner": [
+        {
+          "id": "0x1a",
+          "kind": "EnumConstantDecl",
+          "name": "ONE",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x1b",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "pointer",
+      "mangledName": "pointer",
+      "type": {
+        "qualType": "int (*)(struct InPointer *, enum (unnamed enum at tags.c:2:47))"
+      }
+    },
+    {
+      "id": "0x1c",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Outer",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x1d",
+          "kind": "RecordDecl",
+          "parentDeclContextId": "0x1",
+          "name": "InMember",
+          "tagUsed": "struct"
+        },
+        {
+          "id": "0x1e",
+          "kind": "FieldDecl",
+          "name": "member",
+          "type": {
+            "qualType": "int (*)(struct InMember *)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x1f",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "InParameter",
+      "tagUsed": "struct"
+    },
+    {
+      "id": "0x20",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "function",
+      "mangledName": "function",
+      "type": {
+        "qualType": "void (struct Own *, void (*)(struct InParameter *))"
+      },
+      "inner": [
+        {
+          "id": "0x21",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "struct Own *"
+          }
+        },
+        {
+          "id": "0x22",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "void (*)(struct InParameter *)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x23",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Ordered",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x24",
+          "kind": "EnumDecl",
+          "inner": [
+            {
+              "id": "0x25",
+              "kind": "RecordDecl",
+              "parentDeclContextId": "0x1",
+              "name": "One",
+              "tagUsed": "struct",
+              "completeDefinition": true,
+              "inner": [
+                {
+                  "id": "0x26",
+                  "kind": "EnumDecl",
+                  "inner": [
+                    {
+                      "id": "0x27",
+                      "kind": "RecordDecl",
+                      "parentDeclContextId": "0x1",
+                      "name": "Two",
+                      "tagUsed": "struct"
+                    },
+                    {
+                      "id": "0x28",
+                      "kind": "EnumConstantDecl",
+                      "name": "WITHIN",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "inner": [
+                        {
+                          "id": "0x29",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "IntegralCast",
+                          "inner": [
+                            {
+                              "id": "0x2a",
+                              "kind": "ConstantExpr",
+                              "type": {
+                                "qualType": "unsigned long"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "8",
+                              "inner": [
+                                {
+                                  "id": "0x2b",
+                                  "kind": "UnaryExprOrTypeTraitExpr",
+                                  "type": {
+                                    "qualType": "unsigned long"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "name": "sizeof",
+                                  "argType": {
+                                    "qualType": "struct Two *"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0x2c",
+                  "kind": "FieldDecl",
+                  "name": "e",
+                  "type": {
+                    "desugaredQualType": "enum One::(unnamed at tags.c:6:38)",
+                    "qualType": "enum (unnamed enum at tags.c:6:38)"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "0x2d",
+              "kind": "EnumConstantDecl",
+              "name": "FIRST",
+              "type": {
+                "qualType": "int"
+              },
+              "inner": [
+                {
+                  "id": "0x2e",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralCast",
+                  "inner": [
+                    {
+                      "id": "0x2f",
+                      "kind": "ConstantExpr",
+                      "type": {
+                        "qualType": "unsigned long"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "4",
+                      "inner": [
+                        {
+                          "id": "0x30",
+                          "kind": "UnaryExprOrTypeTraitExpr",
+                          "type": {
+                            "qualType": "unsigned long"
+                          },
+                          "valueCategory": "prvalue",
+                          "name": "sizeof",
+                          "argType": {
+                            "qualType": "struct One"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x31",
+          "kind": "FieldDecl",
+          "name": "first",
+          "type": {
+            "desugaredQualType": "enum Ordered::(unnamed at tags.c:6:3)",
+            "qualType": "enum (unnamed enum at tags.c:6:3)"
+          }
+        },
+        {
+          "id": "0x32",
+          "kind": "EnumDecl",
+          "inner": [
+            {
+              "id": "0x33",
+              "kind": "RecordDecl",
+              "parentDeclContextId": "0x1",
+              "name": "Three",
+              "tagUsed": "struct"
+            },
+            {
+              "id": "0x34",
+              "kind": "EnumConstantDecl",
+              "name": "SECOND",
+              "type": {
+                "qualType": "int"
+              },
+              "inner": [
+                {
+                  "id": "0x35",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralCast",
+                  "inner": [
+                    {
+                      "id": "0x36",
+                      "kind": "ConstantExpr",
+                      "type": {
+                        "qualType": "unsigned long"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "8",
+                      "inner": [
+                        {
+                          "id": "0x37",
+                          "kind": "UnaryExprOrTypeTraitExpr",
+                          "type": {
+                            "qualType": "unsigned long"
+                          },
+                          "valueCategory": "prvalue",
+                          "name": "sizeof",
+                          "argType": {
+                            "qualType": "struct Three *"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x38",
+          "kind": "FieldDecl",
+          "name": "second",
+          "type": {
+            "desugaredQualType": "enum Ordered::(unnamed at tags.c:7:3)",
+            "qualType": "enum (unnamed enum at tags.c:7:3)"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -37,7 +37,7 @@ FAKE = os.path.join(HERE, "fake_tree_tools.py")
 UTILS = os.path.dirname(SCRIPT)
 CAPTURES = ("declarations", "initializers", "statements", "expressions", "members", "bounds",
             "files", "names", "types", "strings", "builtins", "atomics", "operands", "lists",
-            "attributes", "va_list")
+            "attributes", "tags", "va_list")
 ERROR = "stderr=names.c:1:1:_error:_no status=1"
 
 # Two on a core would only take more time of the processor.
@@ -144,7 +144,7 @@ def test_equal(c: Case) -> None:
 def test_equal_all(c: Case) -> None:
     for version in ("18", "23"):
         p = c.run(*CAPTURES[:-1], env={"FAKE_VERSION": version})
-        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 15 inputs")
+        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 16 inputs")
         p = c.run("va_list", "--target", "aarch64-linux-gnu", env={"FAKE_VERSION": version})
         expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 13\n")
 
@@ -719,6 +719,20 @@ def test_bounds(_: Case) -> None:
               str(result.not_in_clang))
 
 
+def test_tag_order(_: Case) -> None:
+    """The tags moved out of enumerations come in the order of the source, one in another after
+    it."""
+    clang, trees = texts("tags")
+    converter = sys.modules["tree_clang"].Converter("x86_64-linux-gnu", 18, lambda _: None,
+                                                    lambda _: None)
+    ordered = next(j for _, j in mutations.declarations_of(clang.encode().split(b"\n"))
+                   if j.get("name") == "Ordered")
+    names = [node.keys.get("name") for node, _ in converter.convert(ordered)]
+    check(names == ["Ordered", "One", "Two", "Three"], "the order of the tags", str(names))
+    changed = trees.replace("name=Three", "name=Two")
+    expect_found("another tag", differences(clang.encode().split(b"\n"), changed), "Three: ")
+
+
 def test_identity(_: Case) -> None:
     """References to another declaration of the same name, kind and type, and a type that is another
     one under a pointer only."""
@@ -823,8 +837,8 @@ def test_attribute_table(_: Case) -> None:
     table = "ATTR(a_b, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, X, 0, 0, 0)\n" \
         "ATTR(\n    __a,\n    OTHER,\n    IGNORE,\n    0,\n    X, 0, 0, 0)\n"
     check(read(table) == {"ab": {"FunctionDecl", "VarDecl"}, "a": set()}, "a small table")
-    check(read(table + "ATTR(a, PURE, ACT, 0, X, 0, 0, 0)\n") == {"ab": {"FunctionDecl", "VarDecl"}},
-          "a name that is there twice, and not dropped once")
+    check(read(table + "ATTR(a, PURE, ACT, 0, X, 0, 0, 0)\n") ==
+          {"ab": {"FunctionDecl", "VarDecl"}}, "a name that is there twice, and not dropped once")
     for old, new in (("F_KEPT_OBJECT", "F_OBJECT"), ("F_KEPT_FUNCTION", "F_FUNCTION"),
                      ("DROP", "LEAVE"), ("    0,", "    0 + 1,")):
         try:

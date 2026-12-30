@@ -79,7 +79,8 @@ NOT_IN_CLANG = {
     ("EnumDecl", "type"),
 }
 # The captures in which rules take nodes off the paths: a change is found anywhere in its file.
-RULED = ("types", "strings", "builtins", "atomics", "operands", "lists", "attributes", "va_list")
+RULED = ("types", "strings", "builtins", "atomics", "operands", "lists", "attributes", "va_list",
+         "tags")
 
 Survivor = namedtuple("Survivor", "what where")
 
@@ -102,7 +103,8 @@ BY_RULE = [
     ((18, 23), "subc", "the argument of an `annotate` is not in Clang's output, and counted",
      r"(?:kept_object: |dropped_parameter: .*/VarDecl/)Attr",
      r"argument: text -> textX|without argument"),
-    ((18, 23), "clang", "enumerator-tag: it is moved out", r"Enumerator_tag: EnumDecl",
+    ((18, 23), "clang", "enumerator-tag: it is moved out", 
+     r"(?:Enumerator_tag: |Ordered: (?:EnumDecl/RecordDecl/)?)EnumDecl",
      r"RecordDecl after the next"),
     ((18, 23), "subc", "atomic-call, atomic-flag: Clang has the name of the function alone",
      r"atomic_(?:call|flag): .*CallExpr/ImplicitCastExpr(?:/DeclRefExpr)?",

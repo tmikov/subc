@@ -531,7 +531,7 @@ class Converter:
         self.count_rule = count_rule
         self.count_hidden = count_hidden
         self.made = 0  # the nodes made, with the attributes, of the declaration being converted
-        self.after = []  # the tags to be moved after it
+        self.after = []  # the tags in what tree() makes that are to be moved after it
         self.in_function = False
         self.jobs = []
 
@@ -541,13 +541,13 @@ class Converter:
         if j.get("kind") == "EmptyDecl" and j.keys() <= {"id", "kind", "at"}:
             self.count_rule("empty-declaration")
             return []
-        self.after = [j]
         self.in_function = j.get("kind") == "FunctionDecl"
-        res = []
-        while self.after:
-            self.made = 0
-            node = self.tree(self.after.pop(0))
+        res, todo = [], [j]
+        while todo:
+            self.made, self.after = 0, []
+            node = self.tree(todo.pop(0))
             res.append((node, self.made))
+            todo = self.after + todo
         return res
 
     def tree(self, j):
@@ -568,8 +568,8 @@ class Converter:
         first of them has the index len(node.kids). keys are more keys for each."""
         start = len(node.kids)
         node.kids += [None] * len(js)
-        for i, j in enumerate(js):
-            self.jobs.append((j, node, start + i, keys[i] if keys else None))
+        for i in reversed(range(len(js))):  # the first one is made first
+            self.jobs.append((js[i], node, start + i, keys[i] if keys else None))
 
     def node(self, j):
         """The node of j alone, its children being jobs."""

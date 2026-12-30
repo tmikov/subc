@@ -13,3 +13,4 @@ extern void go_on(void);
 void (*noreturn_conversion)(void) = stop;
 void (*noreturn_address)(void) = &(stop);
 void (*no_conversion)(void) = go_on;
+void noreturn_cast(void) { (void (*)(void))(stop); }

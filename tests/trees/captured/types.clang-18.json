@@ -825,6 +825,75 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0x4d",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "noreturn_cast",
+      "mangledName": "noreturn_cast",
+      "type": {
+        "qualType": "void (void)"
+      },
+      "inner": [
+        {
+          "id": "0x4e",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x4f",
+              "kind": "CStyleCastExpr",
+              "type": {
+                "qualType": "void (*)(void)"
+              },
+              "valueCategory": "prvalue",
+              "castKind": "BitCast",
+              "inner": [
+                {
+                  "id": "0x50",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "void (*)(void) __attribute__((noreturn))"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "FunctionToPointerDecay",
+                  "isPartOfExplicitCast": true,
+                  "inner": [
+                    {
+                      "id": "0x51",
+                      "kind": "ParenExpr",
+                      "type": {
+                        "qualType": "void (void) __attribute__((noreturn))"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x52",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "qualType": "void (void) __attribute__((noreturn))"
+                          },
+                          "valueCategory": "prvalue",
+                          "referencedDecl": {
+                            "id": "0x10",
+                            "kind": "FunctionDecl",
+                            "name": "stop",
+                            "type": {
+                              "qualType": "void (void) __attribute__((noreturn))"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

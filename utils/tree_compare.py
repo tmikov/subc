@@ -358,6 +358,9 @@ class Comparison(NodeRules):
         elif kind == "CharacterLiteral" and key == "value" and None not in (x, y) \
                 and x == y % (1 << 32):
             pass  # Clang writes the 32 bits without a sign
+        elif kind == "CStyleCastExpr" and (key, x, y) == ("cast", "BitCast", "NoOp") and \
+                self.takes_noreturn(frame.a):
+            self.rule("noreturn-conversion", frame)
         elif key == "bits" and y == "unknown" and x is not None:
             self.result.not_in_subc["the value of a floating literal, not computed on this "
                                     "host"] += 1
