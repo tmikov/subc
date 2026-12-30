@@ -1,0 +1,28 @@
+trees
+0	FunctionDecl	name=classify_type	file=builtins.c	type=int (int)	decl=7
+1	ParmVarDecl	name=x	type=int	decl=2
+1	CompoundStmt
+2	ReturnStmt
+3	CallExpr	type=int	category=prvalue
+4	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+5	DeclRefExpr	type=int ()	category=prvalue	decl=1	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+0	FunctionDecl	name=atomic_flag	file=builtins.c	type=void (char *, int *)	decl=8
+1	ParmVarDecl	name=x	type=char *	decl=4
+1	ParmVarDecl	name=y	type=int *	decl=6
+1	CompoundStmt
+2	CallExpr	type=_Bool	category=prvalue
+3	ImplicitCastExpr	type=_Bool (*)(volatile void *, int)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=_Bool (volatile void *, int)	category=prvalue	decl=3	declkind=FunctionDecl	name=__atomic_test_and_set	decltype=_Bool (volatile void *, int)
+3	ImplicitCastExpr	type=volatile void *	category=prvalue	cast=BitCast
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=char *	category=lvalue	decl=4	declkind=ParmVarDecl	name=x	decltype=char *
+3	IntegerLiteral	type=int	category=prvalue	value=5
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(volatile void *, int)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=void (volatile void *, int)	category=prvalue	decl=5	declkind=FunctionDecl	name=__atomic_clear	decltype=void (volatile void *, int)
+3	ImplicitCastExpr	type=volatile void *	category=prvalue	cast=BitCast
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=6	declkind=ParmVarDecl	name=y	decltype=int *
+3	IntegerLiteral	type=int	category=prvalue	value=5
+end	functions=2	declarations=2	nodes=26

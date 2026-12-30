@@ -3,19 +3,22 @@ reference_compilers.py - running subc and the reference compilers, GCC and Clang
 a compiler is by its predefined macros, reading what subc writes for them to check, the layout
 assertions and the bit-field objects (src/LayoutAssert.h), and compiling it after a text.
 
-Shared by tests/layout/check_layout_assertions.py and the --parse mode of
+Shared by tests/layout/check_layout_assertions.py, utils/compare-trees.py and the --parse mode of
 utils/sweep-system-headers.py; not a program. It needs Python 3.8 or later.
 """
 
 import concurrent.futures
 import importlib.util
+import itertools
 import multiprocessing
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 try:
@@ -179,6 +182,146 @@ class Runner:
                     results.append((p.returncode, o, e))
         return results
 
+    def stream(self, cmd, consume, limits, limit_memory=True, subc=False):
+        """Run cmd and give its stdout to consume() as it comes, an iterator of its lines (bytes,
+        without the newline); return (status, what consume() returned, stderr), status None if it
+        could not run, ran out of time, was killed or went over one of the StreamLimits limits,
+        with the reason in the place of stderr. Nothing of stdout is kept, and of stderr no more
+        than the limit. The time limit is that of the process and of consume() together; its whole
+        session is killed at the end, whatever that is. consume() reads to the end; an exception it
+        raises goes to the caller, once the process is dead."""
+        shown, late = " ".join(cmd), f"ran out of time ({self.timeout} s)"
+        try:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, bufsize=0,
+                                 env=self.subc_env if subc else self.compiler_env,
+                                 start_new_session=True,
+                                 preexec_fn=self.limit if limit_memory else None)
+        except FileNotFoundError:
+            return None, None, f"cannot run {cmd[0]!r}"
+        except OSError as e:
+            return None, None, f"cannot run {cmd[0]!r}: {e}"
+        deadline = time.monotonic() + self.timeout
+        errors = StderrThread(p.stderr.fileno(), limits.stderr)
+        result, wrong = None, None
+        try:
+            errors.start()
+            lines = LineReader(p.stdout.fileno(), deadline, late, limits)
+            result = consume(itertools.chain.from_iterable(lines.blocks()))
+            if not lines.ended:
+                raise StreamError("has more output than was read")
+            p.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except StreamError as e:
+            wrong = f"`{shown}` {e}"
+        except subprocess.TimeoutExpired:
+            wrong = f"`{shown}` {late}"
+        finally:
+            kill_session(p)  # with whatever it started and left running
+            p.wait()
+            errors.finish()
+            p.stdout.close()
+            p.stderr.close()
+        err = errors.text()
+        if wrong is None and p.returncode < 0:
+            wrong = f"`{shown}` was killed by signal {-p.returncode}" + \
+                (f"\n{err.strip()}" if err.strip() else "")
+        if wrong is not None:
+            return None, None, wrong
+        return p.returncode, result, err
+
+
+class StreamLimits:
+    """The limits of Runner.stream(), in bytes: those of the whole output, of one line of it, and
+    of what is kept of stderr (the rest is dropped)."""
+
+    def __init__(self, output=2 * 1000 ** 3, line=64 * 1000 ** 2, stderr=1000 ** 2):
+        self.output = output
+        self.line = line
+        self.stderr = stderr
+
+
+class StreamError(Exception):
+    """Why a process whose output is read as it comes had to be stopped."""
+
+
+class LineReader:
+    """The lines of the output of a process, read as it comes."""
+
+    def __init__(self, fd, deadline, late, limits):
+        self.fd = fd
+        self.deadline = deadline  # of time.monotonic()
+        self.late = late  # the message once it is past
+        self.limits = limits
+        self.ended = False  # whether the end of the output has been read
+
+    def blocks(self):
+        """Yield lists of lines, each without its newline; raise a StreamError when the time is out
+        or a limit is reached."""
+        total, rest, held = 0, [], 0
+        while True:
+            left = self.deadline - time.monotonic()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                raise StreamError(self.late)
+            data = os.read(self.fd, 1 << 20)
+            if not data:
+                break
+            total += len(data)
+            if total > self.limits.output:
+                raise StreamError("has more output than the limit of "
+                                  f"{self.limits.output} bytes")
+            first, newline, others = data.partition(b"\n")
+            rest.append(first)
+            held += len(first)
+            if newline:
+                lines = others.split(b"\n")
+                lines.insert(0, b"".join(rest))
+                last = lines.pop()
+                rest, held = [last], len(last)
+            if held > self.limits.line:
+                raise StreamError("has a line of output over the limit of "
+                                  f"{self.limits.line} bytes")
+            if newline:
+                yield lines
+        self.ended = True
+        if held:
+            yield [b"".join(rest)]
+
+
+class StderrThread(threading.Thread):
+    """Reads the stderr of a process, so that it never waits for that, and keeps its start."""
+
+    def __init__(self, fd, limit):
+        super().__init__(daemon=True)
+        self.fd = fd
+        self.limit = limit
+        self.kept = b""
+        self.dropped = False
+        self.over = threading.Event()  # the process is dead: read what is there and stop
+
+    def run(self):
+        while True:
+            last = self.over.is_set()
+            if not select.select([self.fd], [], [], 0 if last else 0.05)[0]:
+                if last:
+                    return
+                continue
+            data = os.read(self.fd, 1 << 16)
+            if not data:
+                return
+            self.dropped = self.dropped or len(self.kept) + len(data) > self.limit
+            self.kept += data[:self.limit - len(self.kept)]
+
+    def finish(self):
+        """Once the process is dead, wait for the thread; what a process that left the session may
+        still write is not waited for."""
+        self.over.set()
+        if self.ident is not None:
+            self.join()
+
+    def text(self):
+        """What was kept."""
+        return self.kept.decode(errors="replace") + ("\n[cut]" if self.dropped else "")
+
 
 def kill_session(p):
     """Kill the process p and every process of its session (p leads it)."""
@@ -230,6 +373,12 @@ class Compiler:
     def name(self):
         """The command, for the messages."""
         return " ".join(self.cmd)
+
+    def clang_version(self):
+        """(the major version, whether it is Apple's) of a Clang, None for a GCC."""
+        name, _, number = self.version.partition(" ")
+        return (int(number.split(".")[0]), name == "apple-clang") if self.family == "clang" \
+            else None
 
     def no_error_limit(self):
         """The option that makes it report every error."""

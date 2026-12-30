@@ -1,0 +1,253 @@
+trees
+0	TypedefDecl	name=size_t	file=rules.c	type=unsigned long	decl=29
+0	FunctionDecl	name=memcpy	file=rules.c	type=void *(void *restrict, const void *restrict, size_t)	decl=3
+1	ParmVarDecl	name=to	type=void *restrict	decl=30
+1	ParmVarDecl	name=from	type=const void *restrict	decl=31
+1	ParmVarDecl	name=size	type=size_t	desugared=unsigned long	decl=32
+1	null
+0	FunctionDecl	name=stop	file=rules.c	type=void (void)	storage=extern	noreturn=1	decl=1
+1	null
+0	FunctionDecl	name=noreturn_type	file=rules.c	type=void (void)	decl=33
+1	CompoundStmt
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+0	RecordDecl	file=rules.c	decl=34	tag=struct	complete=1
+1	RecordDecl	decl=35	tag=struct	complete=1
+2	FieldDecl	name=a	type=int
+1	FieldDecl	type=struct (unnamed struct at rules.c:5:10)	desugared=struct (unnamed at rules.c:5:10)
+0	VarDecl	name=unnamed_tag	file=rules.c	type=struct (unnamed struct at rules.c:5:1)	desugared=struct (unnamed at rules.c:5:1)	decl=36
+1	null
+0	VarDecl	name=pointer_bracket	file=rules.c	type=int *const [2]	decl=37
+1	null
+0	VarDecl	name=size_names	file=rules.c	type=unsigned long	decl=38
+1	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int
+0	VarDecl	name=string_initializer	file=rules.c	type=char[6]	decl=39
+1	ParenExpr	type=char[4]	category=lvalue	init=char[6]
+2	StringLiteral	type=char[4]	category=lvalue	units=61 62 63
+0	FunctionDecl	name=builtin_declaration	file=rules.c	type=void *(void *, int *)	decl=40
+1	ParmVarDecl	name=to	type=void *	decl=4
+1	ParmVarDecl	name=from	type=int *	decl=2
+1	CompoundStmt
+2	ReturnStmt
+3	ConditionalOperator	type=void *	category=prvalue
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=2	declkind=ParmVarDecl	name=from	decltype=int *
+4	CallExpr	type=void *	category=prvalue
+5	ImplicitCastExpr	type=void *(*)(void *restrict, const void *restrict, size_t)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=void *(void *restrict, const void *restrict, size_t)	category=prvalue	decl=3	declkind=FunctionDecl	name=memcpy	decltype=void *(void *restrict, const void *restrict, size_t)
+5	ImplicitCastExpr	type=void *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=void *	category=lvalue	decl=4	declkind=ParmVarDecl	name=to	decltype=void *
+5	ImplicitCastExpr	type=const void *	category=prvalue	cast=BitCast
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int *	category=lvalue	decl=2	declkind=ParmVarDecl	name=from	decltype=int *
+5	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
+6	IntegerLiteral	type=int	category=prvalue	value=4
+4	CallExpr	type=void *	category=prvalue
+5	ImplicitCastExpr	type=void *(*)(void *restrict, const void *restrict, size_t)	category=prvalue	cast=FunctionToPointerDecay
+6	ParenExpr	type=void *(void *restrict, const void *restrict, size_t)	category=prvalue
+7	DeclRefExpr	type=void *(void *restrict, const void *restrict, size_t)	category=prvalue	decl=3	declkind=FunctionDecl	name=memcpy	decltype=void *(void *restrict, const void *restrict, size_t)
+5	ImplicitCastExpr	type=void *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=void *	category=lvalue	decl=4	declkind=ParmVarDecl	name=to	decltype=void *
+5	ImplicitCastExpr	type=const void *	category=prvalue	cast=BitCast
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int *	category=lvalue	decl=2	declkind=ParmVarDecl	name=from	decltype=int *
+5	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
+6	IntegerLiteral	type=int	category=prvalue	value=1
+0	EnumDecl	name=Wide	file=rules.c	decl=41	complete=1
+1	EnumConstantDecl	name=W0	type=unsigned int	decl=6	value=0
+1	EnumConstantDecl	name=W1	type=unsigned int	decl=7	value=2147483648
+0	FunctionDecl	name=wide_enumeration	file=rules.c	type=long (int)	decl=42
+1	ParmVarDecl	name=x	type=int	decl=5
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=long	category=prvalue	cast=IntegralCast
+4	ConditionalOperator	type=unsigned int	category=prvalue
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=ParmVarDecl	name=x	decltype=int
+5	DeclRefExpr	type=unsigned int	category=prvalue	decl=6	declkind=EnumConstantDecl	name=W0	decltype=unsigned int
+5	DeclRefExpr	type=unsigned int	category=prvalue	decl=7	declkind=EnumConstantDecl	name=W1	decltype=unsigned int
+0	FunctionDecl	name=atomic_cast	file=rules.c	type=void (int)	decl=43
+1	ParmVarDecl	name=x	type=int	decl=8
+1	CompoundStmt
+2	CStyleCastExpr	type=int	category=prvalue	cast=NoOp
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=8	declkind=ParmVarDecl	name=x	decltype=int
+0	TypedefDecl	name=Callback	file=rules.c	type=int (int)	decl=44
+0	FunctionDecl	name=old_style	file=rules.c	type=Callback *(int)	decl=9
+1	ParmVarDecl	name=a	type=int	decl=45
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=Callback *	category=prvalue	cast=NullToPointer
+4	IntegerLiteral	type=int	category=prvalue	value=0
+0	FunctionDecl	name=knr_typedef	file=rules.c	type=void (void)	decl=46
+1	CompoundStmt
+2	CallExpr	type=Callback *	category=prvalue
+3	ImplicitCastExpr	type=Callback *(*)()	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=Callback *()	category=prvalue	decl=9	declkind=FunctionDecl	name=old_style	decltype=Callback *(int)
+3	IntegerLiteral	type=int	category=prvalue	value=1
+0	RecordDecl	file=rules.c	decl=47	tag=struct	complete=1
+1	FieldDecl	name=member	type=int
+0	TypedefDecl	name=Tagged	file=rules.c	type=struct Tagged	desugared=Tagged	decl=48
+0	FunctionDecl	name=typedef_tag	file=rules.c	type=int (Tagged)	decl=49
+1	ParmVarDecl	name=tagged	type=Tagged	decl=10
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	MemberExpr	type=int	category=lvalue	name=member	index=0
+5	DeclRefExpr	type=Tagged	category=lvalue	decl=10	declkind=ParmVarDecl	name=tagged	decltype=Tagged
+0	FunctionDecl	name=constant_expr	file=rules.c	type=void (int)	decl=50
+1	ParmVarDecl	name=x	type=int	decl=11
+1	CompoundStmt
+2	SwitchStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=11	declkind=ParmVarDecl	name=x	decltype=int
+3	CompoundStmt
+4	CaseStmt	constant=3
+5	BinaryOperator	type=int	category=prvalue	op=+
+6	IntegerLiteral	type=int	category=prvalue	value=1
+6	IntegerLiteral	type=int	category=prvalue	value=2
+5	null
+5	ReturnStmt
+6	null
+0	FunctionDecl	name=opaque_value	file=rules.c	type=int (int)	decl=51
+1	ParmVarDecl	name=x	type=int	decl=12
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryConditionalOperator	type=int	category=prvalue
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=12	declkind=ParmVarDecl	name=x	decltype=int
+4	OpaqueValueExpr	type=int	category=prvalue
+4	IntegerLiteral	type=int	category=prvalue	value=2
+0	FunctionDecl	name=atomic_call	file=rules.c	type=_Bool (_Atomic(int) *, int *)	decl=52
+1	ParmVarDecl	name=a	type=_Atomic(int) *	decl=14
+1	ParmVarDecl	name=b	type=int *	decl=15
+1	CompoundStmt
+2	ReturnStmt
+3	CallExpr	type=_Bool	category=prvalue
+4	ImplicitCastExpr	type=void (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+5	DeclRefExpr	type=void ()	category=prvalue	decl=13	declkind=FunctionDecl	name=__c11_atomic_compare_exchange_weak	decltype=void ()
+4	ImplicitCastExpr	type=_Atomic(int) *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=_Atomic(int) *	category=lvalue	decl=14	declkind=ParmVarDecl	name=a	decltype=_Atomic(int) *
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=15	declkind=ParmVarDecl	name=b	decltype=int *
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	IntegerLiteral	type=int	category=prvalue	value=2
+4	IntegerLiteral	type=int	category=prvalue	value=0
+0	FunctionDecl	name=variadic	file=rules.c	type=int (int, ...)	decl=16
+1	ParmVarDecl	type=int	decl=53
+1	null
+0	FunctionDecl	name=atomic_float_argument	file=rules.c	type=void (_Atomic(float), float)	decl=54
+1	ParmVarDecl	name=x	type=_Atomic(float)	decl=17
+1	ParmVarDecl	name=y	type=float	decl=18
+1	CompoundStmt
+2	CallExpr	type=int	category=prvalue
+3	ImplicitCastExpr	type=int (*)(int, ...)	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=int (int, ...)	category=prvalue	decl=16	declkind=FunctionDecl	name=variadic	decltype=int (int, ...)
+3	IntegerLiteral	type=int	category=prvalue	value=1
+3	ImplicitCastExpr	type=double	category=prvalue	cast=FloatingCast
+4	ImplicitCastExpr	type=float	category=prvalue	cast=AtomicToNonAtomic
+5	ImplicitCastExpr	type=_Atomic(float)	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=_Atomic(float)	category=lvalue	decl=17	declkind=ParmVarDecl	name=x	decltype=_Atomic(float)
+3	ImplicitCastExpr	type=double	category=prvalue	cast=FloatingCast
+4	ImplicitCastExpr	type=float	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=float	category=lvalue	decl=18	declkind=ParmVarDecl	name=y	decltype=float
+0	RecordDecl	name=Inner	file=rules.c	decl=55	tag=struct	complete=1
+1	FieldDecl	name=a	type=int
+1	FieldDecl	name=b	type=int[2]
+0	RecordDecl	name=Outer	file=rules.c	decl=56	tag=struct	complete=1
+1	FieldDecl	name=inner	type=struct Inner
+1	FieldDecl	name=z	type=int
+0	FunctionDecl	name=elided_update	file=rules.c	type=void (struct Inner)	decl=57
+1	ParmVarDecl	name=x	type=struct Inner	decl=20
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=y	type=struct Outer[2]	decl=19
+4	InitListExpr	type=struct Outer[2]	category=prvalue
+5	InitListExpr	type=struct Outer	category=prvalue	first=0	last=0
+6	DesignatedInitUpdateExpr	type=struct Inner	category=prvalue	elided=1
+7	ImplicitCastExpr	type=struct Inner	category=prvalue	cast=LValueToRValue
+8	DeclRefExpr	type=struct Inner	category=lvalue	decl=20	declkind=ParmVarDecl	name=x	decltype=struct Inner
+7	InitListExpr	type=struct Inner	category=prvalue
+8	IntegerLiteral	type=int	category=prvalue	value=1
+8	InitListExpr	type=int[2]	category=prvalue
+9	IntegerLiteral	type=int	category=prvalue	value=2	first=0	last=0
+9	NoInitExpr	type=int	category=prvalue	first=1	last=1
+6	ImplicitValueInitExpr	type=int	category=prvalue
+5	ImplicitValueInitExpr	type=struct Outer	category=prvalue	first=1	last=1
+0	EnumDecl	name=Enumerator_tag	file=rules.c	decl=58	complete=1
+1	EnumConstantDecl	name=SIZE	type=int	decl=59	value=4
+1	EnumConstantDecl	name=NEXT	type=int	decl=60	value=5
+0	RecordDecl	name=Hidden	file=rules.c	decl=61	tag=struct	complete=1
+1	FieldDecl	name=m	type=int
+0	FunctionDecl	name=make	file=rules.c	type=struct Outer (void)	decl=21
+1	null
+0	FunctionDecl	name=struct_value_member	file=rules.c	type=int (void)	decl=62
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	MemberExpr	type=int	category=prvalue	name=z	index=1
+5	CallExpr	type=struct Outer	category=prvalue
+6	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+7	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=21	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	ArraySubscriptExpr	type=int	category=lvalue
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+7	MemberExpr	type=int[2]	category=prvalue	name=b	index=1
+8	MemberExpr	type=struct Inner	category=prvalue	name=inner	index=0
+9	CallExpr	type=struct Outer	category=prvalue
+10	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+11	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=21	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+6	IntegerLiteral	type=int	category=prvalue	value=1
+0	FunctionDecl	name=complex_operand	file=rules.c	type=_Complex double (_Complex double, int)	decl=63
+1	ParmVarDecl	name=x	type=_Complex double	decl=22
+1	ParmVarDecl	name=y	type=int	decl=23
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=_Complex double	category=prvalue	op=*
+4	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=_Complex double	category=lvalue	decl=22	declkind=ParmVarDecl	name=x	decltype=_Complex double
+4	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=FloatingRealToComplex
+5	ImplicitCastExpr	type=double	category=prvalue	cast=IntegralToFloating
+6	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int	category=lvalue	decl=23	declkind=ParmVarDecl	name=y	decltype=int
+0	FunctionDecl	name=type_trait_types	file=rules.c	type=int (void)	decl=64
+1	CompoundStmt
+2	ReturnStmt
+3	TypeTraitExpr	type=int	category=prvalue	types=int, long
+0	FunctionDecl	name=label_attribute	file=rules.c	type=void (void)	decl=65
+1	CompoundStmt
+2	GotoStmt	label=24	name=end
+2	LabelStmt	label=24	name=end
+3	NullStmt
+0	FunctionDecl	name=ranges	file=rules.c	type=void (void)	decl=66
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=x	type=struct Inner[3]	decl=25
+4	InitListExpr	type=struct Inner[3]	category=prvalue
+5	InitListExpr	type=struct Inner	category=prvalue	first=0	last=1
+6	IntegerLiteral	type=int	category=prvalue	value=1
+6	InitListExpr	type=int[2]	category=prvalue
+7	IntegerLiteral	type=int	category=prvalue	value=2	first=0	last=0
+7	ImplicitValueInitExpr	type=int	category=prvalue	first=1	last=1
+5	InitListExpr	type=struct Inner	category=prvalue	first=2	last=2
+6	IntegerLiteral	type=int	category=prvalue	value=3
+6	ImplicitValueInitExpr	type=int[2]	category=prvalue
+0	FunctionDecl	name=strlen	file=rules.c	type=size_t (const char *)	decl=27
+1	ParmVarDecl	type=const char *	decl=67
+1	null
+0	FunctionDecl	name=builtin_result	file=rules.c	type=void (int, const char *)	decl=68
+1	ParmVarDecl	name=x	type=int	decl=26
+1	ParmVarDecl	name=text	type=const char *	decl=28
+1	CompoundStmt
+2	CompoundAssignOperator	type=int	category=prvalue	op=+=	compute=size_t
+3	DeclRefExpr	type=int	category=lvalue	decl=26	declkind=ParmVarDecl	name=x	decltype=int
+3	BinaryOperator	type=size_t	desugared=unsigned long	category=prvalue	op=+
+4	CallExpr	type=size_t	desugared=unsigned long	category=prvalue
+5	ImplicitCastExpr	type=size_t (*)(const char *)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=size_t (const char *)	category=prvalue	decl=27	declkind=FunctionDecl	name=strlen	decltype=size_t (const char *)
+5	ImplicitCastExpr	type=const char *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=const char *	category=lvalue	decl=28	declkind=ParmVarDecl	name=text	decltype=const char *
+4	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
+5	IntegerLiteral	type=int	category=prvalue	value=1
+end	functions=18	declarations=37	nodes=251

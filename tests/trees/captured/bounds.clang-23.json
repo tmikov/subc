@@ -1,0 +1,1136 @@
+{
+  "id": "0x1",
+  "kind": "TranslationUnitDecl",
+  "inner": [
+    {
+      "id": "0x2",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__int128_t",
+      "type": {
+        "qualType": "__int128"
+      },
+      "inner": [
+        {
+          "id": "0x3",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "__int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__uint128_t",
+      "type": {
+        "qualType": "unsigned __int128"
+      },
+      "inner": [
+        {
+          "id": "0x5",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned __int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__NSConstantString",
+      "type": {
+        "qualType": "struct __NSConstantString_tag"
+      },
+      "inner": [
+        {
+          "id": "0x7",
+          "kind": "RecordType",
+          "type": {
+            "qualType": "struct __NSConstantString_tag"
+          },
+          "decl": {
+            "id": "0x8",
+            "kind": "RecordDecl",
+            "name": "__NSConstantString_tag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x9",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_ms_va_list",
+      "type": {
+        "qualType": "char *"
+      },
+      "inner": [
+        {
+          "id": "0xa",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "char *"
+          },
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xc",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_va_list",
+      "type": {
+        "qualType": "struct __va_list_tag[1]"
+      },
+      "inner": [
+        {
+          "id": "0xd",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "struct __va_list_tag[1]"
+          },
+          "size": 1,
+          "inner": [
+            {
+              "id": "0xe",
+              "kind": "RecordType",
+              "type": {
+                "qualType": "struct __va_list_tag"
+              },
+              "decl": {
+                "id": "0xf",
+                "kind": "RecordDecl",
+                "name": "__va_list_tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x10",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1,
+        "presumedFile": "bounds.c"
+      },
+      "name": "f",
+      "mangledName": "f",
+      "type": {
+        "qualType": "int (int, int)"
+      },
+      "inner": [
+        {
+          "id": "0x11",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "n",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x12",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "m",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x13",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x14",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x15",
+                  "kind": "TypedefDecl",
+                  "isReferenced": true,
+                  "name": "A",
+                  "type": {
+                    "qualType": "int[n][m]"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x16",
+                      "kind": "VariableArrayType",
+                      "type": {
+                        "qualType": "int[n][m]"
+                      },
+                      "isVariablyModified": true,
+                      "inner": [
+                        {
+                          "id": "0x17",
+                          "kind": "VariableArrayType",
+                          "type": {
+                            "qualType": "int[m]"
+                          },
+                          "isVariablyModified": true,
+                          "inner": [
+                            {
+                              "id": "0x18",
+                              "kind": "BuiltinType",
+                              "type": {
+                                "qualType": "int"
+                              }
+                            },
+                            {
+                              "id": "0x19",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x1a",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x12",
+                                    "kind": "ParmVarDecl",
+                                    "name": "m",
+                                    "type": {
+                                      "qualType": "int"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x1b",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x1c",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x11",
+                                "kind": "ParmVarDecl",
+                                "name": "n",
+                                "type": {
+                                  "qualType": "int"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x1d",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x1e",
+                  "kind": "TypedefDecl",
+                  "name": "P",
+                  "type": {
+                    "qualType": "int (*)[n]"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x1f",
+                      "kind": "PointerType",
+                      "type": {
+                        "qualType": "int (*)[n]"
+                      },
+                      "isVariablyModified": true,
+                      "inner": [
+                        {
+                          "id": "0x20",
+                          "kind": "ParenType",
+                          "type": {
+                            "qualType": "int[n]"
+                          },
+                          "isVariablyModified": true,
+                          "inner": [
+                            {
+                              "id": "0x21",
+                              "kind": "VariableArrayType",
+                              "type": {
+                                "qualType": "int[n]"
+                              },
+                              "isVariablyModified": true,
+                              "inner": [
+                                {
+                                  "id": "0x18",
+                                  "kind": "BuiltinType",
+                                  "type": {
+                                    "qualType": "int"
+                                  }
+                                },
+                                {
+                                  "id": "0x22",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x23",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x11",
+                                        "kind": "ParmVarDecl",
+                                        "name": "n",
+                                        "type": {
+                                          "qualType": "int"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x24",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x25",
+                  "kind": "TypedefDecl",
+                  "name": "T",
+                  "type": {
+                    "desugaredQualType": "int[n]",
+                    "qualType": "typeof(int[n])"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x26",
+                      "kind": "TypeOfType",
+                      "type": {
+                        "qualType": "typeof(int[n])"
+                      },
+                      "isVariablyModified": true,
+                      "inner": [
+                        {
+                          "id": "0x27",
+                          "kind": "VariableArrayType",
+                          "type": {
+                            "qualType": "int[n]"
+                          },
+                          "isVariablyModified": true,
+                          "inner": [
+                            {
+                              "id": "0x18",
+                              "kind": "BuiltinType",
+                              "type": {
+                                "qualType": "int"
+                              }
+                            },
+                            {
+                              "id": "0x28",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x29",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x11",
+                                    "kind": "ParmVarDecl",
+                                    "name": "n",
+                                    "type": {
+                                      "qualType": "int"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x2a",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x2b",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralCast",
+                  "inner": [
+                    {
+                      "id": "0x2c",
+                      "kind": "BinaryOperator",
+                      "type": {
+                        "desugaredQualType": "unsigned long",
+                        "qualType": "__size_t"
+                      },
+                      "valueCategory": "prvalue",
+                      "opcode": "+",
+                      "inner": [
+                        {
+                          "id": "0x2d",
+                          "kind": "BinaryOperator",
+                          "type": {
+                            "desugaredQualType": "unsigned long",
+                            "qualType": "__size_t"
+                          },
+                          "valueCategory": "prvalue",
+                          "opcode": "+",
+                          "inner": [
+                            {
+                              "id": "0x2e",
+                              "kind": "BinaryOperator",
+                              "type": {
+                                "desugaredQualType": "unsigned long",
+                                "qualType": "__size_t"
+                              },
+                              "valueCategory": "prvalue",
+                              "opcode": "+",
+                              "inner": [
+                                {
+                                  "id": "0x2f",
+                                  "kind": "UnaryExprOrTypeTraitExpr",
+                                  "type": {
+                                    "desugaredQualType": "unsigned long",
+                                    "qualType": "__size_t"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "name": "sizeof",
+                                  "argType": {
+                                    "qualType": "int[n][m]"
+                                  },
+                                  "inner": [
+                                    {
+                                      "id": "0x30",
+                                      "kind": "ImplicitCastExpr",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "castKind": "LValueToRValue",
+                                      "inner": [
+                                        {
+                                          "id": "0x31",
+                                          "kind": "DeclRefExpr",
+                                          "type": {
+                                            "qualType": "int"
+                                          },
+                                          "valueCategory": "lvalue",
+                                          "referencedDecl": {
+                                            "id": "0x11",
+                                            "kind": "ParmVarDecl",
+                                            "name": "n",
+                                            "type": {
+                                              "qualType": "int"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "0x32",
+                                      "kind": "ImplicitCastExpr",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "castKind": "LValueToRValue",
+                                      "inner": [
+                                        {
+                                          "id": "0x33",
+                                          "kind": "DeclRefExpr",
+                                          "type": {
+                                            "qualType": "int"
+                                          },
+                                          "valueCategory": "lvalue",
+                                          "referencedDecl": {
+                                            "id": "0x12",
+                                            "kind": "ParmVarDecl",
+                                            "name": "m",
+                                            "type": {
+                                              "qualType": "int"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x34",
+                                  "kind": "UnaryExprOrTypeTraitExpr",
+                                  "type": {
+                                    "desugaredQualType": "unsigned long",
+                                    "qualType": "__size_t"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "name": "sizeof",
+                                  "argType": {
+                                    "qualType": "int (*)[n]"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x35",
+                              "kind": "UnaryExprOrTypeTraitExpr",
+                              "type": {
+                                "desugaredQualType": "unsigned long",
+                                "qualType": "__size_t"
+                              },
+                              "valueCategory": "prvalue",
+                              "name": "sizeof",
+                              "argType": {
+                                "desugaredQualType": "int[n][m]",
+                                "qualType": "A",
+                                "typeAliasDeclId": "0x15"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x36",
+                          "kind": "UnaryExprOrTypeTraitExpr",
+                          "type": {
+                            "desugaredQualType": "unsigned long",
+                            "qualType": "__size_t"
+                          },
+                          "valueCategory": "prvalue",
+                          "name": "sizeof",
+                          "argType": {
+                            "desugaredQualType": "int[n]",
+                            "qualType": "typeof(int[n])"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x37",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "g",
+      "mangledName": "g",
+      "type": {
+        "qualType": "int (int, void *, int (*)(int (*)[n]))"
+      },
+      "inner": [
+        {
+          "id": "0x38",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "n",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x39",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "p",
+          "type": {
+            "qualType": "void *"
+          }
+        },
+        {
+          "id": "0x3a",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "call",
+          "type": {
+            "qualType": "int (*)(int (*)[n])"
+          }
+        },
+        {
+          "id": "0x3b",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x3c",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x3d",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "row",
+                  "type": {
+                    "qualType": "int[n + 1]"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "0x3e",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x3f",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "rows",
+                  "type": {
+                    "qualType": "int (*)[n]"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x40",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int (*)[n]"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "BitCast",
+                      "inner": [
+                        {
+                          "id": "0x41",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "void *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x42",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "void *"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x39",
+                                "kind": "ParmVarDecl",
+                                "name": "p",
+                                "type": {
+                                  "qualType": "void *"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x43",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x44",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "same",
+                  "type": {
+                    "desugaredQualType": "int[n]",
+                    "qualType": "typeof(int[n])"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "0x45",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x46",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "sum",
+                  "type": {
+                    "desugaredQualType": "int",
+                    "qualType": "typeof (n + 1)"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x47",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "desugaredQualType": "int",
+                        "qualType": "typeof (n + 1)"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "IntegralCast",
+                      "inner": [
+                        {
+                          "id": "0x48",
+                          "kind": "UnaryExprOrTypeTraitExpr",
+                          "type": {
+                            "desugaredQualType": "unsigned long",
+                            "qualType": "__size_t"
+                          },
+                          "valueCategory": "prvalue",
+                          "name": "sizeof",
+                          "argType": {
+                            "desugaredQualType": "int",
+                            "qualType": "typeof (n + 1)"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x49",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x4a",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x4b",
+                      "kind": "BinaryOperator",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "opcode": "+",
+                      "inner": [
+                        {
+                          "id": "0x4c",
+                          "kind": "BinaryOperator",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "opcode": "+",
+                          "inner": [
+                            {
+                              "id": "0x4d",
+                              "kind": "BinaryOperator",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "opcode": "+",
+                              "inner": [
+                                {
+                                  "id": "0x4e",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x4f",
+                                      "kind": "ArraySubscriptExpr",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "inner": [
+                                        {
+                                          "id": "0x50",
+                                          "kind": "ImplicitCastExpr",
+                                          "type": {
+                                            "qualType": "int *"
+                                          },
+                                          "valueCategory": "prvalue",
+                                          "castKind": "ArrayToPointerDecay",
+                                          "inner": [
+                                            {
+                                              "id": "0x51",
+                                              "kind": "DeclRefExpr",
+                                              "type": {
+                                                "qualType": "int[n + 1]"
+                                              },
+                                              "valueCategory": "lvalue",
+                                              "referencedDecl": {
+                                                "id": "0x3d",
+                                                "kind": "VarDecl",
+                                                "name": "row",
+                                                "type": {
+                                                  "qualType": "int[n + 1]"
+                                                }
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "0x52",
+                                          "kind": "IntegerLiteral",
+                                          "type": {
+                                            "qualType": "int"
+                                          },
+                                          "valueCategory": "prvalue",
+                                          "value": "0"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x53",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x54",
+                                      "kind": "ArraySubscriptExpr",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "inner": [
+                                        {
+                                          "id": "0x55",
+                                          "kind": "ImplicitCastExpr",
+                                          "type": {
+                                            "qualType": "int *"
+                                          },
+                                          "valueCategory": "prvalue",
+                                          "castKind": "ArrayToPointerDecay",
+                                          "inner": [
+                                            {
+                                              "id": "0x56",
+                                              "kind": "DeclRefExpr",
+                                              "type": {
+                                                "desugaredQualType": "int[n]",
+                                                "qualType": "typeof(int[n])"
+                                              },
+                                              "valueCategory": "lvalue",
+                                              "referencedDecl": {
+                                                "id": "0x44",
+                                                "kind": "VarDecl",
+                                                "name": "same",
+                                                "type": {
+                                                  "desugaredQualType": "int[n]",
+                                                  "qualType": "typeof(int[n])"
+                                                }
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "0x57",
+                                          "kind": "IntegerLiteral",
+                                          "type": {
+                                            "qualType": "int"
+                                          },
+                                          "valueCategory": "prvalue",
+                                          "value": "0"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x58",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "desugaredQualType": "int",
+                                "qualType": "typeof (n + 1)"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x59",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "desugaredQualType": "int",
+                                    "qualType": "typeof (n + 1)"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x46",
+                                    "kind": "VarDecl",
+                                    "name": "sum",
+                                    "type": {
+                                      "desugaredQualType": "int",
+                                      "qualType": "typeof (n + 1)"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x5a",
+                          "kind": "CallExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x5b",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int (*)(int (*)[n])"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x5c",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "int (*)(int (*)[n])"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x3a",
+                                    "kind": "ParmVarDecl",
+                                    "name": "call",
+                                    "type": {
+                                      "qualType": "int (*)(int (*)[n])"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x5d",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int (*)[*]"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "BitCast",
+                              "inner": [
+                                {
+                                  "id": "0x5e",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "int (*)[n]"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x5f",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "int (*)[n]"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x3f",
+                                        "kind": "VarDecl",
+                                        "name": "rows",
+                                        "type": {
+                                          "qualType": "int (*)[n]"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x60",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x61",
+                          "kind": "ArraySubscriptExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "lvalue",
+                          "inner": [
+                            {
+                              "id": "0x62",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "int *"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "ArrayToPointerDecay",
+                              "inner": [
+                                {
+                                  "id": "0x63",
+                                  "kind": "ArraySubscriptExpr",
+                                  "type": {
+                                    "qualType": "int[n]"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "inner": [
+                                    {
+                                      "id": "0x64",
+                                      "kind": "ParenExpr",
+                                      "type": {
+                                        "qualType": "int (*)[n]"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "inner": [
+                                        {
+                                          "id": "0x65",
+                                          "kind": "CStyleCastExpr",
+                                          "type": {
+                                            "qualType": "int (*)[n]"
+                                          },
+                                          "valueCategory": "prvalue",
+                                          "castKind": "BitCast",
+                                          "inner": [
+                                            {
+                                              "id": "0x66",
+                                              "kind": "ImplicitCastExpr",
+                                              "type": {
+                                                "qualType": "void *"
+                                              },
+                                              "valueCategory": "prvalue",
+                                              "castKind": "LValueToRValue",
+                                              "isPartOfExplicitCast": true,
+                                              "inner": [
+                                                {
+                                                  "id": "0x67",
+                                                  "kind": "DeclRefExpr",
+                                                  "type": {
+                                                    "qualType": "void *"
+                                                  },
+                                                  "valueCategory": "lvalue",
+                                                  "referencedDecl": {
+                                                    "id": "0x39",
+                                                    "kind": "ParmVarDecl",
+                                                    "name": "p",
+                                                    "type": {
+                                                      "qualType": "void *"
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "0x68",
+                                      "kind": "IntegerLiteral",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "value": "0"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x69",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "0"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
