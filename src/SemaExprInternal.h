@@ -826,6 +826,17 @@ bool Sema_isOverloadSet(const Decl *d);
 Decl *
 Sema_resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count, QualType *type);
 
+/// Make an expression that names an overload set (see Sema_overloadPlaceholder()) anew for the
+/// function that was chosen, which is used by that: with the same parentheses and `&`
+/// (SemaOverload.c).
+///
+/// \param s The state.
+/// \param from The expression.
+/// \param chosen The member of the set.
+/// \return the expression, of the type of \p chosen or a pointer to it; NULL after the error about
+///   the address of a builtin function.
+Expr *Sema_referToChosen(Sema *s, const Expr *from, Decl *chosen);
+
 /// \param s The state.
 /// \param d A declaration of an object, a function or a parameter.
 /// \param range Where it is named.

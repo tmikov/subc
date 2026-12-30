@@ -556,13 +556,8 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
   }
   if (d) {
     free(cands);
-    Expr *ref = Sema_makeDeclRef(s, d, ovl->range);
-    ref->kind = EXPR_DECL_REF;
-    Sema_useDecl(s, d, ovl->range.start);
-    Sema_finishExpr(ref);
-    if (isUnary(Expr_ignoreParens(from), EXPR_OP_ADDR))
-      return Sema_actOnAddressOf(s, from->range.start, ref);
-    return Sema_defaultConversion(s, ref);
+    Expr *ref = Sema_referToChosen(s, from, d);
+    return ref ? Sema_defaultConversion(s, ref) : NULL;
   }
   DiagnosticInfo *notes = xmalloc((n ? n : 1) * sizeof(DiagnosticInfo));
   StringBuffer *texts = xmalloc((n ? n : 1) * sizeof(StringBuffer));
