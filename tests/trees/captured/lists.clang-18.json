@@ -2842,6 +2842,168 @@
     },
     {
       "id": "0xf8",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "two_holes",
+      "mangledName": "two_holes",
+      "type": {
+        "qualType": "int[6]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0xf9",
+          "kind": "InitListExpr",
+          "type": {
+            "qualType": "int[6]"
+          },
+          "valueCategory": "prvalue",
+          "array_filler": [
+            {
+              "id": "0xfa",
+              "kind": "ImplicitValueInitExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue"
+            },
+            {
+              "id": "0xfa",
+              "kind": "ImplicitValueInitExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue"
+            },
+            {
+              "id": "0xfa",
+              "kind": "ImplicitValueInitExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue"
+            },
+            {
+              "id": "0xfb",
+              "kind": "IntegerLiteral",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "1"
+            },
+            {
+              "id": "0xfc",
+              "kind": "IntegerLiteral",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xfd",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "no_holes_after",
+      "mangledName": "no_holes_after",
+      "type": {
+        "qualType": "struct Inner[3]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0xfe",
+          "kind": "InitListExpr",
+          "type": {
+            "qualType": "struct Inner[3]"
+          },
+          "valueCategory": "prvalue",
+          "array_filler": [
+            {
+              "id": "0xff",
+              "kind": "ImplicitValueInitExpr",
+              "type": {
+                "qualType": "struct Inner"
+              },
+              "valueCategory": "prvalue"
+            },
+            {
+              "id": "0xff",
+              "kind": "ImplicitValueInitExpr",
+              "type": {
+                "qualType": "struct Inner"
+              },
+              "valueCategory": "prvalue"
+            },
+            {
+              "id": "0xff",
+              "kind": "ImplicitValueInitExpr",
+              "type": {
+                "qualType": "struct Inner"
+              },
+              "valueCategory": "prvalue"
+            },
+            {
+              "id": "0x100",
+              "kind": "InitListExpr",
+              "type": {
+                "qualType": "struct Inner"
+              },
+              "valueCategory": "prvalue",
+              "inner": [
+                {
+                  "id": "0x101",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                },
+                {
+                  "id": "0x102",
+                  "kind": "InitListExpr",
+                  "type": {
+                    "qualType": "int[2]"
+                  },
+                  "valueCategory": "prvalue",
+                  "array_filler": [
+                    {
+                      "id": "0x103",
+                      "kind": "ImplicitValueInitExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue"
+                    },
+                    {
+                      "id": "0x104",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x105",
       "kind": "FunctionDecl",
       "loc": {
         "offset": 1
@@ -2853,7 +3015,7 @@
       },
       "inner": [
         {
-          "id": "0xf9",
+          "id": "0x106",
           "kind": "ParmVarDecl",
           "isUsed": true,
           "name": "x",
@@ -2862,15 +3024,15 @@
           }
         },
         {
-          "id": "0xfa",
+          "id": "0x107",
           "kind": "CompoundStmt",
           "inner": [
             {
-              "id": "0xfb",
+              "id": "0x108",
               "kind": "DeclStmt",
               "inner": [
                 {
-                  "id": "0xfc",
+                  "id": "0x109",
                   "kind": "VarDecl",
                   "name": "inside",
                   "type": {
@@ -2879,7 +3041,7 @@
                   "init": "c",
                   "inner": [
                     {
-                      "id": "0xfd",
+                      "id": "0x10a",
                       "kind": "InitListExpr",
                       "type": {
                         "qualType": "struct Outer[4]"
@@ -2887,7 +3049,7 @@
                       "valueCategory": "prvalue",
                       "array_filler": [
                         {
-                          "id": "0xfe",
+                          "id": "0x10b",
                           "kind": "ImplicitValueInitExpr",
                           "type": {
                             "qualType": "struct Outer"
@@ -2895,7 +3057,7 @@
                           "valueCategory": "prvalue"
                         },
                         {
-                          "id": "0xff",
+                          "id": "0x10c",
                           "kind": "InitListExpr",
                           "type": {
                             "qualType": "struct Outer"
@@ -2903,7 +3065,7 @@
                           "valueCategory": "prvalue",
                           "inner": [
                             {
-                              "id": "0x100",
+                              "id": "0x10d",
                               "kind": "InitListExpr",
                               "type": {
                                 "qualType": "struct Inner"
@@ -2911,7 +3073,7 @@
                               "valueCategory": "prvalue",
                               "inner": [
                                 {
-                                  "id": "0x101",
+                                  "id": "0x10e",
                                   "kind": "MemberExpr",
                                   "type": {
                                     "qualType": "int"
@@ -2922,7 +3084,7 @@
                                   "referencedMemberDecl": "0x15",
                                   "inner": [
                                     {
-                                      "id": "0x102",
+                                      "id": "0x10f",
                                       "kind": "CallExpr",
                                       "type": {
                                         "qualType": "struct Outer"
@@ -2930,7 +3092,7 @@
                                       "valueCategory": "prvalue",
                                       "inner": [
                                         {
-                                          "id": "0x103",
+                                          "id": "0x110",
                                           "kind": "ImplicitCastExpr",
                                           "type": {
                                             "qualType": "struct Outer (*)(void)"
@@ -2939,7 +3101,7 @@
                                           "castKind": "FunctionToPointerDecay",
                                           "inner": [
                                             {
-                                              "id": "0x104",
+                                              "id": "0x111",
                                               "kind": "DeclRefExpr",
                                               "type": {
                                                 "qualType": "struct Outer (void)"
@@ -2961,7 +3123,7 @@
                                   ]
                                 },
                                 {
-                                  "id": "0x105",
+                                  "id": "0x112",
                                   "kind": "ImplicitValueInitExpr",
                                   "type": {
                                     "qualType": "int[2]"
@@ -2971,7 +3133,7 @@
                               ]
                             },
                             {
-                              "id": "0x106",
+                              "id": "0x113",
                               "kind": "ImplicitValueInitExpr",
                               "type": {
                                 "qualType": "int"
@@ -2981,7 +3143,7 @@
                           ]
                         },
                         {
-                          "id": "0x107",
+                          "id": "0x114",
                           "kind": "InitListExpr",
                           "type": {
                             "qualType": "struct Outer"
@@ -2989,7 +3151,7 @@
                           "valueCategory": "prvalue",
                           "inner": [
                             {
-                              "id": "0x108",
+                              "id": "0x115",
                               "kind": "InitListExpr",
                               "type": {
                                 "qualType": "struct Inner"
@@ -2997,7 +3159,7 @@
                               "valueCategory": "prvalue",
                               "inner": [
                                 {
-                                  "id": "0x101",
+                                  "id": "0x10e",
                                   "kind": "MemberExpr",
                                   "type": {
                                     "qualType": "int"
@@ -3008,7 +3170,7 @@
                                   "referencedMemberDecl": "0x15",
                                   "inner": [
                                     {
-                                      "id": "0x102",
+                                      "id": "0x10f",
                                       "kind": "CallExpr",
                                       "type": {
                                         "qualType": "struct Outer"
@@ -3016,7 +3178,7 @@
                                       "valueCategory": "prvalue",
                                       "inner": [
                                         {
-                                          "id": "0x103",
+                                          "id": "0x110",
                                           "kind": "ImplicitCastExpr",
                                           "type": {
                                             "qualType": "struct Outer (*)(void)"
@@ -3025,7 +3187,7 @@
                                           "castKind": "FunctionToPointerDecay",
                                           "inner": [
                                             {
-                                              "id": "0x104",
+                                              "id": "0x111",
                                               "kind": "DeclRefExpr",
                                               "type": {
                                                 "qualType": "struct Outer (void)"
@@ -3047,7 +3209,7 @@
                                   ]
                                 },
                                 {
-                                  "id": "0x109",
+                                  "id": "0x116",
                                   "kind": "ImplicitValueInitExpr",
                                   "type": {
                                     "qualType": "int[2]"
@@ -3057,7 +3219,7 @@
                               ]
                             },
                             {
-                              "id": "0x10a",
+                              "id": "0x117",
                               "kind": "ImplicitValueInitExpr",
                               "type": {
                                 "qualType": "int"
@@ -3067,7 +3229,7 @@
                           ]
                         },
                         {
-                          "id": "0x10b",
+                          "id": "0x118",
                           "kind": "InitListExpr",
                           "type": {
                             "qualType": "struct Outer"
@@ -3075,7 +3237,7 @@
                           "valueCategory": "prvalue",
                           "inner": [
                             {
-                              "id": "0x10c",
+                              "id": "0x119",
                               "kind": "InitListExpr",
                               "type": {
                                 "qualType": "struct Inner"
@@ -3083,7 +3245,7 @@
                               "valueCategory": "prvalue",
                               "inner": [
                                 {
-                                  "id": "0x101",
+                                  "id": "0x10e",
                                   "kind": "MemberExpr",
                                   "type": {
                                     "qualType": "int"
@@ -3094,7 +3256,7 @@
                                   "referencedMemberDecl": "0x15",
                                   "inner": [
                                     {
-                                      "id": "0x102",
+                                      "id": "0x10f",
                                       "kind": "CallExpr",
                                       "type": {
                                         "qualType": "struct Outer"
@@ -3102,7 +3264,7 @@
                                       "valueCategory": "prvalue",
                                       "inner": [
                                         {
-                                          "id": "0x103",
+                                          "id": "0x110",
                                           "kind": "ImplicitCastExpr",
                                           "type": {
                                             "qualType": "struct Outer (*)(void)"
@@ -3111,7 +3273,7 @@
                                           "castKind": "FunctionToPointerDecay",
                                           "inner": [
                                             {
-                                              "id": "0x104",
+                                              "id": "0x111",
                                               "kind": "DeclRefExpr",
                                               "type": {
                                                 "qualType": "struct Outer (void)"
@@ -3133,7 +3295,7 @@
                                   ]
                                 },
                                 {
-                                  "id": "0x10d",
+                                  "id": "0x11a",
                                   "kind": "ImplicitValueInitExpr",
                                   "type": {
                                     "qualType": "int[2]"
@@ -3143,7 +3305,7 @@
                               ]
                             },
                             {
-                              "id": "0x10e",
+                              "id": "0x11b",
                               "kind": "ImplicitValueInitExpr",
                               "type": {
                                 "qualType": "int"
@@ -3157,7 +3319,7 @@
                   ]
                 },
                 {
-                  "id": "0x10f",
+                  "id": "0x11c",
                   "kind": "VarDecl",
                   "name": "nested",
                   "type": {
@@ -3166,7 +3328,7 @@
                   "init": "c",
                   "inner": [
                     {
-                      "id": "0x110",
+                      "id": "0x11d",
                       "kind": "InitListExpr",
                       "type": {
                         "qualType": "struct Outer[2][3]"
@@ -3174,253 +3336,13 @@
                       "valueCategory": "prvalue",
                       "inner": [
                         {
-                          "id": "0x111",
+                          "id": "0x11e",
                           "kind": "InitListExpr",
                           "type": {
                             "qualType": "struct Outer[3]"
                           },
                           "valueCategory": "prvalue",
                           "inner": [
-                            {
-                              "id": "0x112",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Outer"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x113",
-                                  "kind": "ImplicitCastExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "castKind": "LValueToRValue",
-                                  "inner": [
-                                    {
-                                      "id": "0x114",
-                                      "kind": "DeclRefExpr",
-                                      "type": {
-                                        "qualType": "struct Inner"
-                                      },
-                                      "valueCategory": "lvalue",
-                                      "referencedDecl": {
-                                        "id": "0xf9",
-                                        "kind": "ParmVarDecl",
-                                        "name": "x",
-                                        "type": {
-                                          "qualType": "struct Inner"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "0x115",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                }
-                              ]
-                            },
-                            {
-                              "id": "0x116",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Outer"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x117",
-                                  "kind": "ImplicitCastExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "castKind": "LValueToRValue",
-                                  "inner": [
-                                    {
-                                      "id": "0x114",
-                                      "kind": "DeclRefExpr",
-                                      "type": {
-                                        "qualType": "struct Inner"
-                                      },
-                                      "valueCategory": "lvalue",
-                                      "referencedDecl": {
-                                        "id": "0xf9",
-                                        "kind": "ParmVarDecl",
-                                        "name": "x",
-                                        "type": {
-                                          "qualType": "struct Inner"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "0x115",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                }
-                              ]
-                            },
-                            {
-                              "id": "0x118",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Outer"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x119",
-                                  "kind": "ImplicitCastExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "castKind": "LValueToRValue",
-                                  "inner": [
-                                    {
-                                      "id": "0x114",
-                                      "kind": "DeclRefExpr",
-                                      "type": {
-                                        "qualType": "struct Inner"
-                                      },
-                                      "valueCategory": "lvalue",
-                                      "referencedDecl": {
-                                        "id": "0xf9",
-                                        "kind": "ParmVarDecl",
-                                        "name": "x",
-                                        "type": {
-                                          "qualType": "struct Inner"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "0x115",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "0x11a",
-                          "kind": "InitListExpr",
-                          "type": {
-                            "qualType": "struct Outer[3]"
-                          },
-                          "valueCategory": "prvalue",
-                          "inner": [
-                            {
-                              "id": "0x11b",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Outer"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x11c",
-                                  "kind": "ImplicitCastExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "castKind": "LValueToRValue",
-                                  "inner": [
-                                    {
-                                      "id": "0x114",
-                                      "kind": "DeclRefExpr",
-                                      "type": {
-                                        "qualType": "struct Inner"
-                                      },
-                                      "valueCategory": "lvalue",
-                                      "referencedDecl": {
-                                        "id": "0xf9",
-                                        "kind": "ParmVarDecl",
-                                        "name": "x",
-                                        "type": {
-                                          "qualType": "struct Inner"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "0x115",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                }
-                              ]
-                            },
-                            {
-                              "id": "0x11d",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Outer"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x11e",
-                                  "kind": "ImplicitCastExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "castKind": "LValueToRValue",
-                                  "inner": [
-                                    {
-                                      "id": "0x114",
-                                      "kind": "DeclRefExpr",
-                                      "type": {
-                                        "qualType": "struct Inner"
-                                      },
-                                      "valueCategory": "lvalue",
-                                      "referencedDecl": {
-                                        "id": "0xf9",
-                                        "kind": "ParmVarDecl",
-                                        "name": "x",
-                                        "type": {
-                                          "qualType": "struct Inner"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "0x115",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                }
-                              ]
-                            },
                             {
                               "id": "0x11f",
                               "kind": "InitListExpr",
@@ -3439,14 +3361,14 @@
                                   "castKind": "LValueToRValue",
                                   "inner": [
                                     {
-                                      "id": "0x114",
+                                      "id": "0x121",
                                       "kind": "DeclRefExpr",
                                       "type": {
                                         "qualType": "struct Inner"
                                       },
                                       "valueCategory": "lvalue",
                                       "referencedDecl": {
-                                        "id": "0xf9",
+                                        "id": "0x106",
                                         "kind": "ParmVarDecl",
                                         "name": "x",
                                         "type": {
@@ -3457,7 +3379,247 @@
                                   ]
                                 },
                                 {
-                                  "id": "0x115",
+                                  "id": "0x122",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x123",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Outer"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x124",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x121",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "struct Inner"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x106",
+                                        "kind": "ParmVarDecl",
+                                        "name": "x",
+                                        "type": {
+                                          "qualType": "struct Inner"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x122",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x125",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Outer"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x126",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x121",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "struct Inner"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x106",
+                                        "kind": "ParmVarDecl",
+                                        "name": "x",
+                                        "type": {
+                                          "qualType": "struct Inner"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x122",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x127",
+                          "kind": "InitListExpr",
+                          "type": {
+                            "qualType": "struct Outer[3]"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x128",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Outer"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x129",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x121",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "struct Inner"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x106",
+                                        "kind": "ParmVarDecl",
+                                        "name": "x",
+                                        "type": {
+                                          "qualType": "struct Inner"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x122",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x12a",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Outer"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x12b",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x121",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "struct Inner"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x106",
+                                        "kind": "ParmVarDecl",
+                                        "name": "x",
+                                        "type": {
+                                          "qualType": "struct Inner"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x122",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x12c",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Outer"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x12d",
+                                  "kind": "ImplicitCastExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "castKind": "LValueToRValue",
+                                  "inner": [
+                                    {
+                                      "id": "0x121",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "struct Inner"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x106",
+                                        "kind": "ParmVarDecl",
+                                        "name": "x",
+                                        "type": {
+                                          "qualType": "struct Inner"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0x122",
                                   "kind": "IntegerLiteral",
                                   "type": {
                                     "qualType": "int"
@@ -3476,11 +3638,11 @@
               ]
             },
             {
-              "id": "0x121",
+              "id": "0x12e",
               "kind": "DeclStmt",
               "inner": [
                 {
-                  "id": "0x122",
+                  "id": "0x12f",
                   "kind": "VarDecl",
                   "name": "same",
                   "type": {
@@ -3489,7 +3651,7 @@
                   "init": "c",
                   "inner": [
                     {
-                      "id": "0x123",
+                      "id": "0x130",
                       "kind": "InitListExpr",
                       "type": {
                         "qualType": "struct Inner[3]"
@@ -3497,7 +3659,7 @@
                       "valueCategory": "prvalue",
                       "inner": [
                         {
-                          "id": "0x124",
+                          "id": "0x131",
                           "kind": "ImplicitCastExpr",
                           "type": {
                             "qualType": "struct Inner"
@@ -3506,14 +3668,14 @@
                           "castKind": "LValueToRValue",
                           "inner": [
                             {
-                              "id": "0x125",
+                              "id": "0x132",
                               "kind": "DeclRefExpr",
                               "type": {
                                 "qualType": "struct Inner"
                               },
                               "valueCategory": "lvalue",
                               "referencedDecl": {
-                                "id": "0xf9",
+                                "id": "0x106",
                                 "kind": "ParmVarDecl",
                                 "name": "x",
                                 "type": {
@@ -3524,7 +3686,7 @@
                           ]
                         },
                         {
-                          "id": "0x126",
+                          "id": "0x133",
                           "kind": "ImplicitCastExpr",
                           "type": {
                             "qualType": "struct Inner"
@@ -3533,14 +3695,14 @@
                           "castKind": "LValueToRValue",
                           "inner": [
                             {
-                              "id": "0x125",
+                              "id": "0x132",
                               "kind": "DeclRefExpr",
                               "type": {
                                 "qualType": "struct Inner"
                               },
                               "valueCategory": "lvalue",
                               "referencedDecl": {
-                                "id": "0xf9",
+                                "id": "0x106",
                                 "kind": "ParmVarDecl",
                                 "name": "x",
                                 "type": {
@@ -3551,7 +3713,7 @@
                           ]
                         },
                         {
-                          "id": "0x127",
+                          "id": "0x134",
                           "kind": "ImplicitCastExpr",
                           "type": {
                             "qualType": "struct Inner"
@@ -3560,14 +3722,14 @@
                           "castKind": "LValueToRValue",
                           "inner": [
                             {
-                              "id": "0x125",
+                              "id": "0x132",
                               "kind": "DeclRefExpr",
                               "type": {
                                 "qualType": "struct Inner"
                               },
                               "valueCategory": "lvalue",
                               "referencedDecl": {
-                                "id": "0xf9",
+                                "id": "0x106",
                                 "kind": "ParmVarDecl",
                                 "name": "x",
                                 "type": {
@@ -3582,7 +3744,7 @@
                   ]
                 },
                 {
-                  "id": "0x128",
+                  "id": "0x135",
                   "kind": "VarDecl",
                   "name": "updated",
                   "type": {
@@ -3591,7 +3753,7 @@
                   "init": "c",
                   "inner": [
                     {
-                      "id": "0x129",
+                      "id": "0x136",
                       "kind": "InitListExpr",
                       "type": {
                         "qualType": "struct Inner[4]"
@@ -3599,7 +3761,7 @@
                       "valueCategory": "prvalue",
                       "inner": [
                         {
-                          "id": "0x12a",
+                          "id": "0x137",
                           "kind": "DesignatedInitUpdateExpr",
                           "type": {
                             "qualType": "struct Inner"
@@ -3607,7 +3769,7 @@
                           "valueCategory": "prvalue",
                           "inner": [
                             {
-                              "id": "0x12b",
+                              "id": "0x138",
                               "kind": "ImplicitCastExpr",
                               "type": {
                                 "qualType": "struct Inner"
@@ -3616,206 +3778,14 @@
                               "castKind": "LValueToRValue",
                               "inner": [
                                 {
-                                  "id": "0x12c",
+                                  "id": "0x139",
                                   "kind": "DeclRefExpr",
                                   "type": {
                                     "qualType": "struct Inner"
                                   },
                                   "valueCategory": "lvalue",
                                   "referencedDecl": {
-                                    "id": "0xf9",
-                                    "kind": "ParmVarDecl",
-                                    "name": "x",
-                                    "type": {
-                                      "qualType": "struct Inner"
-                                    }
-                                  }
-                                }
-                              ]
-                            },
-                            {
-                              "id": "0x12d",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Inner"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x12e",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                },
-                                {
-                                  "id": "0x12f",
-                                  "kind": "NoInitExpr",
-                                  "type": {
-                                    "qualType": "int[2]"
-                                  },
-                                  "valueCategory": "prvalue"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "0x130",
-                          "kind": "DesignatedInitUpdateExpr",
-                          "type": {
-                            "qualType": "struct Inner"
-                          },
-                          "valueCategory": "prvalue",
-                          "inner": [
-                            {
-                              "id": "0x131",
-                              "kind": "ImplicitCastExpr",
-                              "type": {
-                                "qualType": "struct Inner"
-                              },
-                              "valueCategory": "prvalue",
-                              "castKind": "LValueToRValue",
-                              "inner": [
-                                {
-                                  "id": "0x12c",
-                                  "kind": "DeclRefExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "lvalue",
-                                  "referencedDecl": {
-                                    "id": "0xf9",
-                                    "kind": "ParmVarDecl",
-                                    "name": "x",
-                                    "type": {
-                                      "qualType": "struct Inner"
-                                    }
-                                  }
-                                }
-                              ]
-                            },
-                            {
-                              "id": "0x132",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Inner"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x12e",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                },
-                                {
-                                  "id": "0x133",
-                                  "kind": "NoInitExpr",
-                                  "type": {
-                                    "qualType": "int[2]"
-                                  },
-                                  "valueCategory": "prvalue"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "0x134",
-                          "kind": "DesignatedInitUpdateExpr",
-                          "type": {
-                            "qualType": "struct Inner"
-                          },
-                          "valueCategory": "prvalue",
-                          "inner": [
-                            {
-                              "id": "0x135",
-                              "kind": "ImplicitCastExpr",
-                              "type": {
-                                "qualType": "struct Inner"
-                              },
-                              "valueCategory": "prvalue",
-                              "castKind": "LValueToRValue",
-                              "inner": [
-                                {
-                                  "id": "0x12c",
-                                  "kind": "DeclRefExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "lvalue",
-                                  "referencedDecl": {
-                                    "id": "0xf9",
-                                    "kind": "ParmVarDecl",
-                                    "name": "x",
-                                    "type": {
-                                      "qualType": "struct Inner"
-                                    }
-                                  }
-                                }
-                              ]
-                            },
-                            {
-                              "id": "0x136",
-                              "kind": "InitListExpr",
-                              "type": {
-                                "qualType": "struct Inner"
-                              },
-                              "valueCategory": "prvalue",
-                              "inner": [
-                                {
-                                  "id": "0x12e",
-                                  "kind": "IntegerLiteral",
-                                  "type": {
-                                    "qualType": "int"
-                                  },
-                                  "valueCategory": "prvalue",
-                                  "value": "1"
-                                },
-                                {
-                                  "id": "0x137",
-                                  "kind": "NoInitExpr",
-                                  "type": {
-                                    "qualType": "int[2]"
-                                  },
-                                  "valueCategory": "prvalue"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "0x138",
-                          "kind": "DesignatedInitUpdateExpr",
-                          "type": {
-                            "qualType": "struct Inner"
-                          },
-                          "valueCategory": "prvalue",
-                          "inner": [
-                            {
-                              "id": "0x139",
-                              "kind": "ImplicitCastExpr",
-                              "type": {
-                                "qualType": "struct Inner"
-                              },
-                              "valueCategory": "prvalue",
-                              "castKind": "LValueToRValue",
-                              "inner": [
-                                {
-                                  "id": "0x12c",
-                                  "kind": "DeclRefExpr",
-                                  "type": {
-                                    "qualType": "struct Inner"
-                                  },
-                                  "valueCategory": "lvalue",
-                                  "referencedDecl": {
-                                    "id": "0xf9",
+                                    "id": "0x106",
                                     "kind": "ParmVarDecl",
                                     "name": "x",
                                     "type": {
@@ -3834,7 +3804,7 @@
                               "valueCategory": "prvalue",
                               "inner": [
                                 {
-                                  "id": "0x12e",
+                                  "id": "0x13b",
                                   "kind": "IntegerLiteral",
                                   "type": {
                                     "qualType": "int"
@@ -3843,7 +3813,199 @@
                                   "value": "1"
                                 },
                                 {
+                                  "id": "0x13c",
+                                  "kind": "NoInitExpr",
+                                  "type": {
+                                    "qualType": "int[2]"
+                                  },
+                                  "valueCategory": "prvalue"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x13d",
+                          "kind": "DesignatedInitUpdateExpr",
+                          "type": {
+                            "qualType": "struct Inner"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x13e",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "struct Inner"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x139",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x106",
+                                    "kind": "ParmVarDecl",
+                                    "name": "x",
+                                    "type": {
+                                      "qualType": "struct Inner"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x13f",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Inner"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
                                   "id": "0x13b",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                },
+                                {
+                                  "id": "0x140",
+                                  "kind": "NoInitExpr",
+                                  "type": {
+                                    "qualType": "int[2]"
+                                  },
+                                  "valueCategory": "prvalue"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x141",
+                          "kind": "DesignatedInitUpdateExpr",
+                          "type": {
+                            "qualType": "struct Inner"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x142",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "struct Inner"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x139",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x106",
+                                    "kind": "ParmVarDecl",
+                                    "name": "x",
+                                    "type": {
+                                      "qualType": "struct Inner"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x143",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Inner"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x13b",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                },
+                                {
+                                  "id": "0x144",
+                                  "kind": "NoInitExpr",
+                                  "type": {
+                                    "qualType": "int[2]"
+                                  },
+                                  "valueCategory": "prvalue"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x145",
+                          "kind": "DesignatedInitUpdateExpr",
+                          "type": {
+                            "qualType": "struct Inner"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x146",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "struct Inner"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x139",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "struct Inner"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x106",
+                                    "kind": "ParmVarDecl",
+                                    "name": "x",
+                                    "type": {
+                                      "qualType": "struct Inner"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "0x147",
+                              "kind": "InitListExpr",
+                              "type": {
+                                "qualType": "struct Inner"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0x13b",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                },
+                                {
+                                  "id": "0x148",
                                   "kind": "NoInitExpr",
                                   "type": {
                                     "qualType": "int[2]"

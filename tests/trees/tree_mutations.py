@@ -211,11 +211,19 @@ class Site:
         """The declaration of the file scope it is in."""
         return (self.parents + [self.node])[0]
 
+    def is_hidden(self):
+        """Whether subc's dump does not have it."""
+        parent = self.parents[-1] if self.parents else {}
+        return (parent.get("kind"), self.node.get("kind")) in HIDDEN
+
     def path(self):
         """The kinds from the declaration down to it, as in a report."""
         nodes = self.parents[1:] + [self.node]
         if self.node.get("kind", "").endswith("Attr"):
             nodes.pop()  # it is reported at what it is on
+        if not self.is_hidden():
+            while nodes and nodes[-1].get("kind") in WRAPPERS:
+                nodes.append(nodes[-1]["inner"][0])  # it is reported at what is in it
         kinds = [n.get("kind", "Association") for n in nodes or [self.parents[0]]]
         return "/".join(k for k in kinds if k not in WRAPPERS)
 
@@ -230,8 +238,7 @@ def sites(tree):
                 node.get("kind", "").endswith(("Type", "IndirectFieldDecl")):
             continue
         res.append(Site(tree, node, parents))
-        if parents and (parents[-1].get("kind"), node.get("kind")) in HIDDEN or \
-                node.get("kind") == "OpaqueValueExpr":
+        if res[-1].is_hidden() or node.get("kind") == "OpaqueValueExpr":
             continue
         inside = node.get("array_filler", []) + node.get("inner", [])
         todo += [(k, parents + [node]) for k in reversed(inside)]
@@ -299,14 +306,13 @@ def clang_changes(tree, lines):
     for site in sites(tree):
         node, kind = site.node, site.node.get("kind")
         parent = site.parents[-1] if site.parents else {}
-        hidden = (parent.get("kind"), kind) in HIDDEN
+        hidden = site.is_hidden()
         for field, value in list(node.items()):
             if field in ("inner", "array_filler", "loc", "range"):
                 continue
             uncompared = field in MARKS or \
                 hidden and (field != "value" or kind == "StringLiteral") or \
                 (parent.get("kind"), kind) == CHOICE and value == "1" or \
-                kind in WRAPPERS and field != "value" or \
                 field == "id" and not kind.endswith("Decl")
             holders = [(field, node, field, value)]
             if isinstance(value, dict):
@@ -323,8 +329,7 @@ def clang_changes(tree, lines):
                         any((kind, what[:i]) in FIELDS for i in range(len(what) + 1)) or \
                         f == "desugaredQualType" and new is None and "(unnamed at" in v
                     yield f"{what}: {v} -> {new}", site, free, setter(holder, f, new)
-        if not hidden and kind not in WRAPPERS:
-            yield "a field that nobody knows", site, False, setter(node, "surprise", 1)
+        yield "a field that nobody knows", site, False, setter(node, "surprise", 1)
 
 
 def without_ids(node):
