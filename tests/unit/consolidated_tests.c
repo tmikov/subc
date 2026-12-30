@@ -67,6 +67,7 @@ extern int test_parse_body_errors_main(void);
 extern int test_parse_stmt_main(void);
 extern int test_stmt_main(void);
 extern int test_tree_main(void);
+extern int test_tree_dump_main(void);
 extern int test_parse_atomic_main(void);
 extern int test_sema_const_main(void);
 extern int test_type_arith_main(void);
@@ -174,6 +175,7 @@ static Test tests[] = {
     {"parse_stmt", test_parse_stmt_main},
     {"stmt", test_stmt_main},
     {"tree", test_tree_main},
+    {"tree_dump", test_tree_dump_main},
     {"parse_atomic", test_parse_atomic_main},
     {"sema_const", test_sema_const_main},
     {"type_arith", test_type_arith_main},

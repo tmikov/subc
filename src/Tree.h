@@ -151,9 +151,11 @@ TreeRef TreeWalk_ancestor(const TreeWalk *w, unsigned up);
 void TreeWalk_done(TreeWalk *w);
 
 /// The bounds of the arrays of variable length in a type as it is written, from the outermost,
-/// through arrays, pointers (to blocks too), the results of functions and atomic types. A typedef
-/// name or a `typeof` ends it: what is in it is evaluated where that is written. A `[*]` is no
-/// bound.
+/// through arrays, pointers (to blocks too), the results of functions and atomic types. An array
+/// whose elements are of variable length is of variable length itself (C11 6.7.6.2p4), so that its
+/// bound is one of them though it is constant: the `3` of `int[3][n]`, not that of `int (*[3])[n]`.
+/// A typedef name or a `typeof` ends it: what is in it is evaluated where that is written. A `[*]`
+/// is no bound.
 ///
 /// \param type The type (must not be NULL); receives what is left of it after the bound found; at
 ///   the end, the type that ended it, or in which nothing is of variable length.

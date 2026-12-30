@@ -121,6 +121,9 @@ add_library(c99core STATIC
     Stmt.c
     Tree.c
     StmtDump.c
+    TreeDump.c
+    TreeDumpDecl.c
+    TreeDumpExpr.c
     ExprPrint.c
     Init.c
     InitDump.c

@@ -372,6 +372,17 @@ void QualType_printCanonical(QualType t, StringBuffer *out) {
   printWith(&p, QualType_canonical(t), out);
 }
 
+void QualType_printDesugared(QualType type, StringBuffer *out) {
+  QualType t = QualType_desugarTop(type);
+  while (t.type->kind == TY_ALIGNED)
+    t = QualType_desugarTop((QualType){t.type->u.aligned.underlying, t.quals});
+  // An unnamed structure, union or enumeration is spelled as in what a diagnostic says after
+  // "aka"; what another type is made of is spelled as written.
+  bool isTag = t.type->kind == TY_STRUCT || t.type->kind == TY_UNION || t.type->kind == TY_ENUM;
+  Printer p = {.desugar = isTag};
+  printWith(&p, t, out);
+}
+
 void QualType_printDeclaration(QualType t, const char *declarator, StringBuffer *out) {
   Printer p = {.desugar = false};
   StringBuffer decl;

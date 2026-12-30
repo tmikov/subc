@@ -398,7 +398,8 @@ const Expr *Tree_nextBound(QualType *type) {
   while (more && !bound && QualType_isVariablyModified(t)) {
     switch (QualType_typeKind(t)) {
     case TY_ARRAY:
-      if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
+      // Of a constant bound too, if the elements are of variable length.
+      if (ArrayType_bound(t) != ARRAY_BOUND_ERROR)
         bound = ArrayType_sizeExpr(t);
       t = ArrayType_elementAsWritten(t);
       break;

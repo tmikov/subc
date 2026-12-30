@@ -1302,6 +1302,15 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_print(QualType t, StringBuffer *out);
 
+/// Append the spelling of a type without its outermost typedefs and `typeof`s, down to a type that
+/// is none; what is inside keeps its own (`T *` stays `T *`), as Clang's `desugaredQualType`.
+/// Qualifiers of a typedef of an array go to its elements. An unnamed structure, union or
+/// enumeration is the typedef name that names it, or `struct (unnamed at t.c:1:8)`.
+///
+/// \param type A type.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printDesugared(QualType type, StringBuffer *out);
+
 /// Append a declaration of type \p t to \p out, spelled as QualType_print() does: for a pointer to
 /// `int[3]` and the declarator `f(int)`, that of a function that returns it, `int (*f(int))[3]`.
 ///
