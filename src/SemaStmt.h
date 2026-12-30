@@ -2,8 +2,8 @@
 #define SEMASTMT_H
 
 /// \file SemaStmt.h
-/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c, SemaAttrStmt.c) and the bodies
-/// they are in (SemaFunction.c).
+/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c, SemaJump.c, SemaAttrStmt.c) and
+/// the bodies they are in (SemaFunction.c).
 ///
 /// The parser makes the nodes of the statements that others are in, since they have their address
 /// before what is in them is parsed (see Stmt.h), and hands sema the expressions: each full
@@ -46,7 +46,8 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 /// the function (Decl::u.function.body). Its labels are checked (see Sema_finishLabels()), then
 /// that it has a prototype: of a definition with an identifier list, or with `()` after such a one,
 /// Clang warns that it has none, and of the declaration before it if that has none either, unless
-/// the definition was warned of where it was declared. There is no current function any more.
+/// the definition was warned of where it was declared; then the jumps in it (see
+/// Sema_checkJumps()). There is no current function any more.
 ///
 /// \param s The state (must not be NULL).
 /// \param body The body, or NULL if nothing is left of it.
@@ -307,6 +308,26 @@ Stmt *Sema_actOnGoto(Sema *s, SMRange range, Decl *label);
 /// \param s The state, at the end of a function body (must not be NULL).
 /// \return false after an error.
 bool Sema_finishLabels(Sema *s);
+
+// ---------------------------------------------------------------------------------------------
+// Jumps into scopes (SemaJump.c)
+
+/// \param d A declaration in a block or in a `for`, valid or not, its type and its attributes
+///   there.
+/// \return whether a jump must not enter its scope: that of an object or a typedef name of variably
+///   modified type (C11 6.8.6.1p1, 6.8.4.2p2), or of an object with the attribute `cleanup`.
+bool Sema_makesJumpScope(const Decl *d);
+
+/// Report the jumps of a function body that enter such a scope, as Clang does: `cannot jump from
+/// this goto statement to its label` at the `goto`, `cannot jump from switch statement to this case
+/// label` at each such `case` and `default`; each with a note at the name of every declaration
+/// whose scope it enters, the innermost first: `jump bypasses initialization of variable length
+/// array` for an object, `... of VLA typedef`, `... of variable with __attribute__((cleanup))`. The
+/// last jump comes first, a `goto` or a `switch`, and of a `switch` its last label.
+///
+/// \param s The state, after Sema_finishLabels() (must not be NULL).
+/// \param body The statements of the function, complete (must not be NULL).
+void Sema_checkJumps(Sema *s, const Stmt *body);
 
 // ---------------------------------------------------------------------------------------------
 // Attributes (SemaAttrStmt.c)

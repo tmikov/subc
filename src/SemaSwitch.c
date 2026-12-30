@@ -233,6 +233,7 @@ static bool checkDefaults(Sema *s, const Stmt *const *labels, size_t count, bool
 }
 
 bool Sema_finishSwitch(Sema *s, Stmt *stmt) {
+  s->function->hasJump = true;
   const Expr *cond = stmt->u.switchOn.cond;
   if (Expr_isUnchecked(cond) || Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
     return true;

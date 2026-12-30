@@ -237,7 +237,9 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
       .isExternalInline = Decl_defs(fn)->anyInline && fn->linkage == LINKAGE_EXTERNAL,
       .hasStorageClass = false,
       .number = ++s->bodyCount_,
-      .callCount = 0};
+      .callCount = 0,
+      .hasJumpScope = false,
+      .hasJump = false};
   if (QualType_kind(fn->type) == TY_FUNCTION)
     f->resultType = FunctionType_returnAsWritten(fn->type);
   for (const Decl *d = fn; f->isExternalInline && d && !f->hasStorageClass; d = d->prev)
@@ -344,6 +346,9 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   f->fn->u.function.body = body;
   f->fn->u.function.bodyParsed = true;
   warnNoPrototype(s, f->fn);
+  // Also in a body with errors: what is left of it says where the jumps go.
+  if (body && f->hasJumpScope && f->hasJump)
+    Sema_checkJumps(s, body);
   if (body)
     checkNakedBody(s, f->fn, body);
   Sema_leaveContext(s, f->around_);

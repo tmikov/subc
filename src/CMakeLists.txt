@@ -109,6 +109,7 @@ add_library(c99core STATIC
     SemaStmt.c
     SemaSwitch.c
     SemaLabel.c
+    SemaJump.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c

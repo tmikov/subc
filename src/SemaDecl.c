@@ -9,6 +9,7 @@
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaFunction.h"
+#include "SemaStmt.h"
 #include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
@@ -403,6 +404,8 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
   if (kind == DECL_FUNCTION && !decl->invalid)
     Sema_checkPureUsage(s, decl);
   Sema_declare(s, decl);
+  if (s->function && Sema_makesJumpScope(decl))
+    s->function->hasJumpScope = true;
   if (kind == DECL_FUNCTION) {
     Sema_checkMergedAttrs(s, decl, def == DEF_FULL);
     Sema_addBuiltinMarks(s, decl);

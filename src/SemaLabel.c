@@ -60,6 +60,7 @@ bool Sema_actOnLabel(Sema *s, Stmt *stmt, const AttrList *attrs) {
 Stmt *Sema_actOnGoto(Sema *s, SMRange range, Decl *label) {
   Stmt *jump = Stmt_create(s->cur, STMT_GOTO, range);
   jump->u.label.decl = label;
+  s->function->hasJump = true;
   return jump;
 }
 
