@@ -81,8 +81,7 @@ static unsigned kindOf(TreeRef ref) {
 }
 
 /// Append the text of a node: `_` for one that is not there, an expression as Expr_print() writes
-/// it
-/// (`<opaque>` for an EXPR_OPAQUE_VALUE, under its conversions), an initializer as
+/// it (`<opaque>` for an EXPR_OPAQUE_VALUE, under its conversions), an initializer as
 /// ParserFixture_describeInit() does, a declaration as its kind and name (`-` without one), a
 /// statement as its kind, with the text of an expression statement.
 ///
@@ -279,8 +278,7 @@ static const ChildRow kRows[] = {
     {TREE_INIT, INIT_LIST, "int v = {e1};", "[0] e1", false},
     {TREE_INIT, INIT_LIST, "int v[2] = {[0 ... 1] = e1};", "[0] *e1, [1] *e1", false},
     // A sparse list: a run is one child (sema sets the first two elements of a range on their own),
-    // a
-    // hole is none.
+    // a hole is none.
     {TREE_INIT,
      INIT_LIST,
      "int v[9000] = {[5 ... 8999] = e1, [1] = e2, [7000] = e3};",
@@ -324,8 +322,8 @@ typedef struct Reading {
   ParserFixture *f;
   /// What is done with the function while its body is there.
   void (*read)(struct Reading *r, const Decl *fn);
-  /// The row; NULL for a source of another test.
-  const ChildRow *row;
+  /// What the test expects: a ChildRow, a WalkTest; NULL for one that needs none.
+  const void *row;
   /// The number of bodies read.
   unsigned bodies;
 } Reading;
@@ -343,12 +341,12 @@ static void observe(void *context, const Decl *fn) {
 /// Parse a body and read it.
 ///
 /// \param src What is in the body.
-/// \param row The row, or NULL.
+/// \param row What the test expects (see Reading::row), or NULL.
 /// \param read What is done with the function.
 /// \param diags The diagnostics; NULL for any.
 static void readBody(
     const char *src,
-    const ChildRow *row,
+    const void *row,
     void (*read)(Reading *, const Decl *),
     const char *diags) {
   StringBuffer text;
@@ -624,14 +622,12 @@ static const char *const kInitNames[] = {
     [INIT_ATOMIC] = "atomic",
 };
 
-/// The walk being tested.
-static const WalkTest *walkTest;
-
 /// Compare the steps of a walk over a body, and the node above each at every level.
 ///
 /// \param r The state.
 /// \param fn The function.
 static void checkWalk(Reading *r, const Decl *fn) {
+  const WalkTest *test = r->row;
   StringBuffer text;
   StringBuffer_init(&text);
   TreeRef path[64];
@@ -671,14 +667,14 @@ static void checkWalk(Reading *r, const Decl *fn) {
     else
       appendNode(&r->f->types, step.ref, &text);
     StringBuffer_append(&text, " {");
-    if (step.ref.sort == walkTest->skipSort && kindOf(step.ref) == walkTest->skipKind)
+    if (step.ref.sort == test->skipSort && kindOf(step.ref) == test->skipKind)
       TreeWalk_skip(&w);
   }
   TEST_ASSERT(!TreeWalk_next(&w, &step), "the walk stays at its end");
   TreeWalk_done(&w);
-  if (strcmp(text.data, walkTest->steps) != 0)
-    printf("    got:      %s\n    expected: %s\n", text.data, walkTest->steps);
-  TEST_ASSERT(strcmp(text.data, walkTest->steps) == 0, "the steps");
+  if (strcmp(text.data, test->steps) != 0)
+    printf("    got:      %s\n    expected: %s\n", text.data, test->steps);
+  TEST_ASSERT(strcmp(text.data, test->steps) == 0, "the steps");
   StringBuffer_done(&text);
 }
 
@@ -703,10 +699,8 @@ static void testWalk(void) {
       {"for (;;) 1; 2;", TREE_STMT, STMT_FOR, " 0.0 compound { 1.0 for {} 1.1 expr { 2.0 2 {}}}"},
       {"1;", TREE_STMT, STMT_COMPOUND, " 0.0 compound {}"},
   };
-  for (size_t i = 0; i < sizeof(kTests) / sizeof(kTests[0]); ++i) {
-    walkTest = &kTests[i];
-    readBody(kTests[i].src, NULL, checkWalk, "");
-  }
+  for (size_t i = 0; i < sizeof(kTests) / sizeof(kTests[0]); ++i)
+    readBody(kTests[i].src, &kTests[i], checkWalk, "");
   // No node to start from.
   TreeWalk w;
   TreeStep step;
@@ -913,6 +907,7 @@ static const BoundRow kBounds[] = {
 /// \param r The state; its row has the bounds.
 /// \param fn The function.
 static void checkBounds(Reading *r, const Decl *fn) {
+  const ChildRow *row = r->row;
   const Stmt *body = fn->u.function.body;
   const Stmt *last = body->u.compound.items[body->u.compound.count - 1];
   QualType type = last->u.decl.decls[0]->type;
@@ -925,9 +920,9 @@ static void checkBounds(Reading *r, const Decl *fn) {
   }
   StringBuffer_append(&text, " | ");
   QualType_print(type, &text);
-  if (strcmp(text.data, r->row->children) != 0)
-    printf("  %s\n    got:      %s\n    expected: %s\n", r->row->src, text.data, r->row->children);
-  TEST_ASSERT(strcmp(text.data, r->row->children) == 0, "the bounds");
+  if (strcmp(text.data, row->children) != 0)
+    printf("  %s\n    got:      %s\n    expected: %s\n", row->src, text.data, row->children);
+  TEST_ASSERT(strcmp(text.data, row->children) == 0, "the bounds");
   StringBuffer_done(&text);
 }
 

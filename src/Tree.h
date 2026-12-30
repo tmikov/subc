@@ -13,8 +13,10 @@
 /// tree sema resolved: not the list as written (Expr::u.compound.syntax), nor a base that is there
 /// for the diagnostics alone (Init::u.list.overridden).
 ///
-/// The bounds in a type belong to the type, not to the node it is written in: who wants them asks
-/// Tree_nextBound().
+/// The expressions in a type belong to the type, not to the node it is written in: who wants the
+/// bounds asks Tree_nextBound(). Two more places hold expressions that are no children: the bound
+/// in the brackets of a parameter (Decl::u.param.bound), which is in its type too unless it is
+/// constant, and the arguments of attributes (AttrArg::expr).
 ///
 /// A walk may leave some of the children out, or need another order than that of the source:
 /// Clang's warnings and its evaluator do. It then keeps to itself which, and says so (SemaConst.c,

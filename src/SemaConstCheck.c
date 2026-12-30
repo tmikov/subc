@@ -384,19 +384,30 @@ static const Expr *ignoreParenCasts(const Expr *e) {
   }
 }
 
-/// \param e An expression.
-/// \param i The index of a child of it (see Tree_childAt()).
-/// \return whether Clang's CheckForIntOverflow() looks into that child, \p e not being an operator:
-///   into the arguments of a call, but not those of an AtomicExpr, the index of a subscript and the
-///   initializer of a compound literal.
-static bool looksForOverflowIn(const Expr *e, size_t i) {
-  if (e->kind == EXPR_CALL) {
+/// Find the children of an expression that Clang's CheckForIntOverflow() looks into: the arguments
+/// of a call, but not those of an AtomicExpr, the index of a subscript and the initializer of a
+/// compound literal.
+///
+/// \param e An expression that is no operator.
+/// \param first Receives the index of the first one (see Tree_childAt()).
+/// \return the index after the last one, \p first if there is none.
+static size_t overflowChildren(const Expr *e, size_t *first) {
+  *first = 0;
+  switch (e->kind) {
+  case EXPR_CALL: {
     const Decl *builtin = Expr_builtinCallee(e);
-    return i > 0 && !(builtin && Sema_isAtomicOperation(builtin));
+    // The called expression is the first child.
+    *first = 1;
+    return builtin && Sema_isAtomicOperation(builtin) ? 1 : (size_t)e->u.call.argCount + 1;
   }
-  if (e->kind == EXPR_SUBSCRIPT)
-    return i == (e->u.subscript.swapped ? 0 : 1);
-  return e->kind == EXPR_COMPOUND_LITERAL;
+  case EXPR_SUBSCRIPT:
+    *first = e->u.subscript.swapped ? 0 : 1;
+    return *first + 1;
+  case EXPR_COMPOUND_LITERAL:
+    return 1;
+  default:
+    return 0;
+  }
 }
 
 void Sema_checkIntOverflow(Sema *s, const Expr *e) {
@@ -422,10 +433,8 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
     }
     // The last argument is taken first.
     TreeRef ref = {.sort = TREE_EXPR, .node = cur};
-    size_t count = Tree_childCount(ref);
-    for (size_t i = 0; i < count; ++i) {
-      if (!looksForOverflowIn(cur, i))
-        continue;
+    size_t first, end = overflowChildren(cur, &first);
+    for (size_t i = first; i < end; ++i) {
       TreeRef child = Tree_childAt(ref, i);
       if (child.sort == TREE_INIT)
         Sema_checkIntOverflowInit(s, child.node);
