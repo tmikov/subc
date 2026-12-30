@@ -315,4 +315,7 @@ void b176(int n) { typedef int T[n]; extern T *x176; typedef struct { T *q; } S;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:48: error: variably modified type declaration cannot have 'extern' linkage{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:74: error: fields must have a constant size: 'variable length array in structure' extension will never be supported{{$}}
 void b177(int n, int m) { typedef int T[n] __attribute__((aligned(16))), V[m]; T x; V v; }
+void b178(const void *cvp) { int x[*cvp]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:36: warning: ISO C does not allow indirection on operand of type 'const void *'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: error: size of array has non-integer type 'const void'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

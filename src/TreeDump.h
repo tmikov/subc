@@ -69,8 +69,8 @@
 ///   and as children what is declared in it: `FieldDecl`s, `RecordDecl`s, `EnumDecl`s and
 ///   `StaticAssertDecl`s;
 /// - `EnumDecl`: `complete=1` and the `EnumConstantDecl`s, likewise. A tag declared in the value of
-///   an enumerator, `struct T` of `enum { X = sizeof(struct T { int m; }) }`, is no child of it, as
-///   in Clang, but a line of depth 0 after it, in a body no line at all;
+///   an enumerator, `struct T` of `enum { X = sizeof(struct T { int m; }) }`, is a child of the
+///   `EnumDecl` in Clang; here it is a line of depth 0 after it, inside a body no line at all;
 /// - `FieldDecl`: `width`, of a bit-field; no child;
 /// - `EnumConstantDecl`: `value`; no child, not even the expression of the value;
 /// - `StaticAssertDecl`: its condition; its message is not in the tree.
@@ -97,10 +97,12 @@
 /// ## Bounds
 ///
 /// The expressions of the bounds of arrays of variable length, which are in no node, are children
-/// of two kinds. Of a `TypedefDecl` they are those of Tree_nextBound(), from the outermost one. Of
-/// a `UnaryExprOrTypeTraitExpr` of a type they are those of its outermost dimensions, as long as
-/// the type is an array written there: `n` and `m` of `int[n][m]`, `3` and `n` of `int[3][n]`, none
-/// of `int (*)[n]`, of a typedef name or of `typeof(int[n])`. A bound is a value: the `n` is an
+/// of two kinds. Of a `TypedefDecl` they are those of Tree_nextBound(), from the outermost one: `n`
+/// and `m` of `int[n][m]`; Clang has the nodes of the type there, and among them the expression of
+/// the inner dimension first, `m` and `n`. Of a `UnaryExprOrTypeTraitExpr` of a type they are those
+/// of its outermost dimensions, from the outermost one in Clang too, as long as the type is an
+/// array written there: `n` and `m` of `int[n][m]`, `3` and `n` of `int[3][n]`, none of
+/// `int (*)[n]`, of a typedef name or of `typeof(int[n])`. A bound is a value: the `n` is an
 /// `ImplicitCastExpr` over the `DeclRefExpr`. Those in the parameters of a function type are not
 /// shown, of `typedef void F(int n, int (*a)[n])` none; Clang has that one in the type.
 ///
