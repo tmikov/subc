@@ -236,7 +236,8 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs);
 ///
 /// \param s The state (must not be NULL).
 /// \param d The declaration (must not be NULL).
-void Sema_addTagChild(Sema *s, Decl *d);
+/// \return whether there is one.
+bool Sema_addTagChild(Sema *s, Decl *d);
 
 /// \param s The state (must not be NULL).
 /// \param t An incomplete type.

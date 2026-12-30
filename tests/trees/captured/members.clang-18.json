@@ -1,0 +1,1054 @@
+{
+  "id": "0x1",
+  "kind": "TranslationUnitDecl",
+  "inner": [
+    {
+      "id": "0x2",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__int128_t",
+      "type": {
+        "qualType": "__int128"
+      },
+      "inner": [
+        {
+          "id": "0x3",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "__int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__uint128_t",
+      "type": {
+        "qualType": "unsigned __int128"
+      },
+      "inner": [
+        {
+          "id": "0x5",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned __int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__NSConstantString",
+      "type": {
+        "qualType": "struct __NSConstantString_tag"
+      },
+      "inner": [
+        {
+          "id": "0x7",
+          "kind": "RecordType",
+          "type": {
+            "qualType": "struct __NSConstantString_tag"
+          },
+          "decl": {
+            "id": "0x8",
+            "kind": "RecordDecl",
+            "name": "__NSConstantString_tag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x9",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_ms_va_list",
+      "type": {
+        "qualType": "char *"
+      },
+      "inner": [
+        {
+          "id": "0xa",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "char *"
+          },
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xc",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_va_list",
+      "type": {
+        "qualType": "struct __va_list_tag[1]"
+      },
+      "inner": [
+        {
+          "id": "0xd",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "struct __va_list_tag[1]"
+          },
+          "size": 1,
+          "inner": [
+            {
+              "id": "0xe",
+              "kind": "RecordType",
+              "type": {
+                "qualType": "struct __va_list_tag"
+              },
+              "decl": {
+                "id": "0xf",
+                "kind": "RecordDecl",
+                "name": "__va_list_tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x10",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1,
+        "presumedFile": "members.c"
+      },
+      "name": "S",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x11",
+          "kind": "FieldDecl",
+          "name": "a",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x12",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "shadowed_tag",
+      "mangledName": "shadowed_tag",
+      "type": {
+        "qualType": "int (void)"
+      },
+      "inner": [
+        {
+          "id": "0x13",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x14",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x15",
+                  "kind": "RecordDecl",
+                  "name": "S",
+                  "tagUsed": "struct",
+                  "completeDefinition": true,
+                  "inner": [
+                    {
+                      "id": "0x16",
+                      "kind": "FieldDecl",
+                      "isReferenced": true,
+                      "name": "a",
+                      "type": {
+                        "qualType": "int"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x17",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x18",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "y",
+                  "type": {
+                    "qualType": "struct S"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x19",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "struct S"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x1a",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x1b",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x1c",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "LValueToRValue",
+                  "inner": [
+                    {
+                      "id": "0x1d",
+                      "kind": "MemberExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "lvalue",
+                      "name": "a",
+                      "isArrow": false,
+                      "referencedMemberDecl": "0x16",
+                      "inner": [
+                        {
+                          "id": "0x1e",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "qualType": "struct S"
+                          },
+                          "valueCategory": "lvalue",
+                          "referencedDecl": {
+                            "id": "0x18",
+                            "kind": "VarDecl",
+                            "name": "y",
+                            "type": {
+                              "qualType": "struct S"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x1f",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "parameter_tag",
+      "mangledName": "parameter_tag",
+      "type": {
+        "qualType": "int (struct P *)"
+      },
+      "inner": [
+        {
+          "id": "0x20",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "p",
+          "type": {
+            "qualType": "struct P *"
+          }
+        },
+        {
+          "id": "0x21",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x22",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x23",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "-",
+                  "inner": [
+                    {
+                      "id": "0x24",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x25",
+                          "kind": "MemberExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "lvalue",
+                          "name": "b",
+                          "isArrow": true,
+                          "referencedMemberDecl": "0x26",
+                          "inner": [
+                            {
+                              "id": "0x27",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "struct P *"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x28",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "struct P *"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x20",
+                                    "kind": "ParmVarDecl",
+                                    "name": "p",
+                                    "type": {
+                                      "qualType": "struct P *"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x29",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x2a",
+                          "kind": "MemberExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "lvalue",
+                          "name": "b",
+                          "isArrow": true,
+                          "referencedMemberDecl": "0x26",
+                          "inner": [
+                            {
+                              "id": "0x2b",
+                              "kind": "ImplicitCastExpr",
+                              "type": {
+                                "qualType": "struct P *"
+                              },
+                              "valueCategory": "prvalue",
+                              "castKind": "LValueToRValue",
+                              "inner": [
+                                {
+                                  "id": "0x2c",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "struct P *"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "referencedDecl": {
+                                    "id": "0x20",
+                                    "kind": "ParmVarDecl",
+                                    "name": "p",
+                                    "type": {
+                                      "qualType": "struct P *"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x2d",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Listed",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x2e",
+          "kind": "FieldDecl",
+          "name": "a",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x2f",
+          "kind": "FieldDecl",
+          "isReferenced": true,
+          "name": "b",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x30",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "listed_tag",
+      "mangledName": "listed_tag",
+      "type": {
+        "qualType": "int (struct Listed *)"
+      },
+      "inner": [
+        {
+          "id": "0x31",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "p",
+          "type": {
+            "qualType": "struct Listed *"
+          }
+        },
+        {
+          "id": "0x32",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x33",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x34",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "LValueToRValue",
+                  "inner": [
+                    {
+                      "id": "0x35",
+                      "kind": "MemberExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "lvalue",
+                      "name": "b",
+                      "isArrow": true,
+                      "referencedMemberDecl": "0x2f",
+                      "inner": [
+                        {
+                          "id": "0x36",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "struct Listed *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x37",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "struct Listed *"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x31",
+                                "kind": "ParmVarDecl",
+                                "name": "p",
+                                "type": {
+                                  "qualType": "struct Listed *"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x38",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Union",
+      "tagUsed": "union",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x39",
+          "kind": "FieldDecl",
+          "name": "i",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x3a",
+          "kind": "FieldDecl",
+          "isReferenced": true,
+          "name": "f",
+          "type": {
+            "qualType": "float"
+          }
+        },
+        {
+          "id": "0x3b",
+          "kind": "RecordDecl",
+          "tagUsed": "struct",
+          "completeDefinition": true,
+          "inner": [
+            {
+              "id": "0x3c",
+              "kind": "FieldDecl",
+              "name": "in",
+              "type": {
+                "qualType": "int"
+              }
+            },
+            {
+              "id": "0x3d",
+              "kind": "FieldDecl",
+              "isReferenced": true,
+              "name": "inner",
+              "type": {
+                "qualType": "int"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0x3e",
+          "kind": "FieldDecl",
+          "isImplicit": true,
+          "isReferenced": true,
+          "type": {
+            "qualType": "struct Union::(anonymous at members.c:9:31)"
+          }
+        },
+        {
+          "id": "0x3f",
+          "kind": "IndirectFieldDecl",
+          "isImplicit": true,
+          "name": "in"
+        },
+        {
+          "id": "0x40",
+          "kind": "IndirectFieldDecl",
+          "isImplicit": true,
+          "name": "inner"
+        }
+      ]
+    },
+    {
+      "id": "0x41",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "union_member",
+      "mangledName": "union_member",
+      "type": {
+        "qualType": "float (void)"
+      },
+      "inner": [
+        {
+          "id": "0x42",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x43",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x44",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "u",
+                  "type": {
+                    "qualType": "union Union"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x45",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "union Union"
+                      },
+                      "valueCategory": "prvalue",
+                      "field": {
+                        "id": "0x3a",
+                        "kind": "FieldDecl",
+                        "name": "f",
+                        "type": {
+                          "qualType": "float"
+                        }
+                      },
+                      "inner": [
+                        {
+                          "id": "0x46",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "float"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "IntegralToFloating",
+                          "inner": [
+                            {
+                              "id": "0x47",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "1"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0x48",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "v",
+                  "type": {
+                    "qualType": "union Union"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x49",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "union Union"
+                      },
+                      "valueCategory": "prvalue",
+                      "field": {
+                        "id": "0x3e",
+                        "kind": "FieldDecl",
+                        "name": "",
+                        "type": {
+                          "qualType": "struct Union::(anonymous at members.c:9:31)"
+                        }
+                      },
+                      "inner": [
+                        {
+                          "id": "0x4a",
+                          "kind": "InitListExpr",
+                          "type": {
+                            "qualType": "struct Union::(anonymous at members.c:9:31)"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x4b",
+                              "kind": "ImplicitValueInitExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue"
+                            },
+                            {
+                              "id": "0x4c",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "2"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x4d",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x4e",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "float"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x4f",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "float"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x50",
+                          "kind": "MemberExpr",
+                          "type": {
+                            "qualType": "float"
+                          },
+                          "valueCategory": "lvalue",
+                          "name": "f",
+                          "isArrow": false,
+                          "referencedMemberDecl": "0x3a",
+                          "inner": [
+                            {
+                              "id": "0x51",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "union Union"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x44",
+                                "kind": "VarDecl",
+                                "name": "u",
+                                "type": {
+                                  "qualType": "union Union"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x52",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "float"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "IntegralToFloating",
+                      "inner": [
+                        {
+                          "id": "0x53",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "LValueToRValue",
+                          "inner": [
+                            {
+                              "id": "0x54",
+                              "kind": "MemberExpr",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "lvalue",
+                              "name": "inner",
+                              "isArrow": false,
+                              "referencedMemberDecl": "0x3d",
+                              "inner": [
+                                {
+                                  "id": "0x55",
+                                  "kind": "MemberExpr",
+                                  "type": {
+                                    "qualType": "struct Union::(anonymous at members.c:9:31)"
+                                  },
+                                  "valueCategory": "lvalue",
+                                  "name": "",
+                                  "isArrow": false,
+                                  "referencedMemberDecl": "0x3e",
+                                  "inner": [
+                                    {
+                                      "id": "0x56",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "union Union"
+                                      },
+                                      "valueCategory": "lvalue",
+                                      "referencedDecl": {
+                                        "id": "0x48",
+                                        "kind": "VarDecl",
+                                        "name": "v",
+                                        "type": {
+                                          "qualType": "union Union"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x57",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x58",
+          "kind": "FieldDecl",
+          "isReferenced": true,
+          "name": "m",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x59",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "name": "one",
+      "mangledName": "one",
+      "type": {
+        "desugaredQualType": "struct (unnamed at members.c:20:1)",
+        "qualType": "struct (unnamed struct at members.c:20:1)"
+      }
+    },
+    {
+      "id": "0x5a",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x5b",
+          "kind": "FieldDecl",
+          "isReferenced": true,
+          "name": "n",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x5c",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "name": "other",
+      "mangledName": "other",
+      "type": {
+        "desugaredQualType": "struct (unnamed at members.c:20:1)",
+        "qualType": "struct (unnamed struct at members.c:20:1)"
+      }
+    },
+    {
+      "id": "0x5d",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "unnamed_tags",
+      "mangledName": "unnamed_tags",
+      "type": {
+        "qualType": "int (void)"
+      },
+      "inner": [
+        {
+          "id": "0x5e",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x5f",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x60",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x61",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x62",
+                          "kind": "MemberExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "lvalue",
+                          "name": "m",
+                          "isArrow": false,
+                          "referencedMemberDecl": "0x58",
+                          "inner": [
+                            {
+                              "id": "0x63",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "desugaredQualType": "struct (unnamed at members.c:20:1)",
+                                "qualType": "struct (unnamed struct at members.c:20:1)"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x59",
+                                "kind": "VarDecl",
+                                "name": "one",
+                                "type": {
+                                  "desugaredQualType": "struct (unnamed at members.c:20:1)",
+                                  "qualType": "struct (unnamed struct at members.c:20:1)"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x64",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0x65",
+                          "kind": "MemberExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "lvalue",
+                          "name": "n",
+                          "isArrow": false,
+                          "referencedMemberDecl": "0x5b",
+                          "inner": [
+                            {
+                              "id": "0x66",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "desugaredQualType": "struct (unnamed at members.c:20:1)",
+                                "qualType": "struct (unnamed struct at members.c:20:1)"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x5c",
+                                "kind": "VarDecl",
+                                "name": "other",
+                                "type": {
+                                  "desugaredQualType": "struct (unnamed at members.c:20:1)",
+                                  "qualType": "struct (unnamed struct at members.c:20:1)"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

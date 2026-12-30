@@ -203,7 +203,8 @@ typedef struct DeclExtra {
   /// The number of \c inherited.
   size_t inheritedCount;
   /// The function of the `cleanup` attribute of an automatic object, which is called with the
-  /// address of the object where its scope is left; NULL for none.
+  /// address of the object where its scope is left; NULL for none. Of several it is that of the
+  /// first one, as in Clang; of those after the declarator GCC takes the last one.
   struct Decl *cleanup;
   /// On the first declaration of a function, where it is first used (see Decl::used) while it has
   /// no definition and needs one in this translation unit (with internal linkage, or `inline`):
@@ -279,10 +280,13 @@ typedef struct Decl {
   bool mayAlias : 1;
   /// Whether a function has the `pure` attribute, or is a builtin Clang knows to be so: a call has
   /// no effect but its value, which may depend on memory. A call whose value is not used does
-  /// nothing. Never with \c isConst.
+  /// nothing. Never with \c isConst. On what has a pointer to a function, an object, a parameter
+  /// or a member, it is said of the calls through it, and may be there with \c isConst; on any
+  /// other declaration it means nothing.
   bool isPure : 1;
   /// Whether a function has the `const` attribute, or is a builtin Clang knows to be so: the value
-  /// of a call depends on its arguments alone, and it has no effect.
+  /// of a call depends on its arguments alone, and it has no effect. On another declaration as \c
+  /// isPure.
   bool isConst : 1;
   /// Whether it has the `warn_unused_result` attribute: of a function, a call whose value is not
   /// used is worth a warning; of the first declaration of a tag (the one its type leads to, see
@@ -449,7 +453,8 @@ typedef struct Decl {
     } tag;
     /// DECL_STATIC_ASSERT.
     struct {
-      /// The condition, in the compilation's arena.
+      /// The condition, converted to `_Bool` (but one that is not checked), in the compilation's
+      /// arena.
       struct Expr *cond;
     } staticAssert;
     /// DECL_LABEL. Its name is where it is defined, or the first `goto` to it before that; its

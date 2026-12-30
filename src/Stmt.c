@@ -3,6 +3,8 @@
 
 #include "Stmt.h"
 
+#include "Tree.h"
+
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -56,110 +58,26 @@ Stmt *Stmt_create(BumpAlloc *alloc, StmtKind kind, SMRange range) {
   return s;
 }
 
-/// Get a part of a statement that is a statement.
-///
-/// \param s The statement.
-/// \param i The index of the part, in the order of the source.
-/// \param part Receives it; NULL for one the source leaves out.
-/// \return false if there are no more than \p i.
-static bool partAt(const Stmt *s, size_t i, Stmt **part) {
-  *part = NULL;
-  switch (s->kind) {
-  case STMT_NULL:
-  case STMT_DECL:
-  case STMT_EXPR:
-  case STMT_GOTO:
-  case STMT_BREAK:
-  case STMT_CONTINUE:
-  case STMT_RETURN:
-    return false;
-  case STMT_COMPOUND:
-    if (i >= s->u.compound.count)
-      return false;
-    *part = s->u.compound.items[i];
-    return true;
-  case STMT_IF:
-    *part = i ? s->u.ifElse.otherwise : s->u.ifElse.then;
-    return i < 2;
-  case STMT_SWITCH:
-    *part = s->u.switchOn.body;
-    return i < 1;
-  case STMT_WHILE:
-  case STMT_DO:
-    *part = s->u.loop.body;
-    return i < 1;
-  case STMT_CASE:
-  case STMT_DEFAULT:
-    *part = s->u.caseLabel.body;
-    return i < 1;
-  case STMT_FOR:
-    *part = i ? s->u.forLoop.body : s->u.forLoop.init;
-    return i < 2;
-  case STMT_LABEL:
-    *part = s->u.label.body;
-    return i < 1;
-  case STMT_ATTRIBUTED:
-    *part = s->u.attributed.body;
-    return i < 1;
-  }
-  assert(false && "unknown statement kind");
-  return false;
-}
-
-/// \param e An expression of a statement, or NULL.
-/// \return whether it contains an error.
-static bool exprHasError(const Expr *e) {
-  return e && Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR);
-}
-
-/// \param s A statement.
-/// \return whether one of the expressions that are its parts contains an error.
-static bool hasBadExpr(const Stmt *s) {
-  switch (s->kind) {
-  case STMT_NULL:
-  case STMT_COMPOUND:
-  case STMT_DECL:
-  case STMT_LABEL:
-  case STMT_GOTO:
-  case STMT_BREAK:
-  case STMT_CONTINUE:
-  case STMT_ATTRIBUTED:
-    return false;
-  case STMT_EXPR:
-    return exprHasError(s->u.expr.expr);
-  case STMT_IF:
-    return exprHasError(s->u.ifElse.cond);
-  case STMT_SWITCH:
-    return exprHasError(s->u.switchOn.cond);
-  case STMT_WHILE:
-  case STMT_DO:
-    return exprHasError(s->u.loop.cond);
-  case STMT_CASE:
-  case STMT_DEFAULT:
-    return exprHasError(s->u.caseLabel.value) || exprHasError(s->u.caseLabel.last);
-  case STMT_FOR:
-    return exprHasError(s->u.forLoop.cond) || exprHasError(s->u.forLoop.step);
-  case STMT_RETURN:
-    return exprHasError(s->u.ret.value);
-  }
-  assert(false && "unknown statement kind");
-  return false;
-}
-
 void Stmt_noteErrors(Stmt *s) {
-  if (s->hasError)
-    return;
-  s->hasError = hasBadExpr(s);
-  Stmt *part;
-  for (size_t i = 0; !s->hasError && partAt(s, i, &part); ++i)
-    s->hasError = part && part->hasError;
+  TreeRef ref = {.sort = TREE_STMT, .node = s};
+  size_t count = Tree_childCount(ref);
+  for (size_t i = 0; !s->hasError && i < count; ++i) {
+    TreeRef part = Tree_childAt(ref, i);
+    if (!part.node)
+      continue;
+    // What a declaration declares says nothing: the statement was marked when it was made.
+    if (part.sort == TREE_EXPR)
+      s->hasError = Expr_hasFlag(part.node, EXPR_FLAG_HAS_ERROR);
+    else if (part.sort == TREE_STMT)
+      s->hasError = ((const Stmt *)part.node)->hasError;
+  }
 }
 
 /// A statement being walked.
 typedef struct WalkFrame {
   /// The statement.
   Stmt *stmt;
-  /// The index of its part to visit next (see partAt()); SIZE_MAX for no more.
+  /// The index of its child to visit next (see Tree_childAt()); SIZE_MAX for no more.
   size_t next;
 } WalkFrame;
 
@@ -201,14 +119,15 @@ bool StmtWalk_next(StmtWalk *w, Stmt **stmt, bool *entering) {
   if (!depth(w))
     return false;
   WalkFrame *top = frameAt(w, depth(w) - 1);
-  Stmt *part;
-  while (top->next != SIZE_MAX && partAt(top->stmt, top->next, &part)) {
-    ++top->next;
-    if (!part)
+  TreeRef parent = {.sort = TREE_STMT, .node = top->stmt};
+  size_t count = Tree_childCount(parent);
+  while (top->next < count) {
+    TreeRef part = Tree_childAt(parent, top->next++);
+    if (part.sort != TREE_STMT || !part.node)
       continue;
-    *stmt = part;
+    *stmt = (Stmt *)part.node;
     *entering = true;
-    enter(w, part);
+    enter(w, *stmt);
     return true;
   }
   *stmt = top->stmt;

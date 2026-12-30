@@ -48,15 +48,13 @@ QualType Sema_pointee(Sema *s, QualType t) {
 
 /// \param kind A cast kind.
 /// \return whether a conversion of that kind is made even between types that are the same: it
-///   changes the value category, or decays.
+///   changes the value category, decays, or is that of a cast to a union.
 static bool keepsSameType(CastKind kind) {
   switch (kind) {
   case CAST_LVALUE_TO_RVALUE:
   case CAST_ARRAY_TO_POINTER_DECAY:
   case CAST_FUNCTION_TO_POINTER_DECAY:
   case CAST_BUILTIN_FN_TO_FN_PTR:
-  case CAST_NULL_TO_POINTER:
-  case CAST_TO_VOID:
   case CAST_TO_UNION:
     return true;
   default:
@@ -67,6 +65,10 @@ static bool keepsSameType(CastKind kind) {
 Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
   if (!keepsSameType(kind) && QualType_isSame(e->type, to))
     return e;
+  // The first of two conversions of a kind is left out, whatever type it is to: `unsigned char` to
+  // `int`, by the promotions, then to `unsigned int` is one from `unsigned char`.
+  if (e->kind == EXPR_IMPLICIT_CAST && e->u.cast.castKind == kind)
+    e = e->u.cast.operand;
   Expr *c = Expr_create(s->cur, EXPR_IMPLICIT_CAST, to, e->range, e->range.start);
   c->u.cast.castKind = kind;
   c->u.cast.operand = e;
@@ -94,7 +96,7 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   }
   TypeKind k = QualType_kind(e->type);
   if (e->category == VALUE_FUNCTION) {
-    const Expr *ref = Expr_ignoreParens(e);
+    const Expr *ref = Expr_ignoreParensAndSelections(e);
     if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
       SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
       return NULL;
@@ -339,13 +341,15 @@ CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
 
 NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
   // As Clang's isNullPointerConstant(): parentheses, implicit conversions, the selected operand of
-  // `_Generic` and `__builtin_choose_expr`, and a cast of an integer to an unqualified `void *`
-  // are looked through.
+  // `_Generic` and `__builtin_choose_expr`, a cast of an integer to an unqualified `void *`, and
+  // the source of the second operand of GNU `a ?: b` are looked through.
   for (;;) {
     if (e->kind == EXPR_PAREN) {
       e = e->u.paren.sub;
     } else if (e->kind == EXPR_IMPLICIT_CAST) {
       e = e->u.cast.operand;
+    } else if (e->kind == EXPR_OPAQUE_VALUE) {
+      e = e->u.opaque.source;
     } else if (e->kind == EXPR_GENERIC) {
       e = e->u.generic.assocs[e->u.generic.selected].expr;
     } else if (e->kind == EXPR_CHOOSE) {

@@ -9,10 +9,7 @@
 
 #include "SemaInitInternal.h"
 
-#include "SemaBuiltinInternal.h"
 #include "SemaTagInternal.h"
-
-#include <string.h>
 
 // ---------------------------------------------------------------------------------------------
 // Leaves
@@ -54,7 +51,7 @@ StringInitKind Sema_isStringInit(Sema *s, const Expr *init, QualType type) {
   ArrayBound bound = ArrayType_bound(type);
   if (bound != ARRAY_BOUND_CONSTANT && bound != ARRAY_BOUND_UNKNOWN)
     return STRING_INIT_OTHER;
-  const Expr *str = Expr_ignoreParens(init);
+  const Expr *str = Expr_ignoreParensAndSelections(init);
   if (str->kind != EXPR_STRING_LITERAL)
     return STRING_INIT_OTHER;
   const Target *target = TypeTable_target(s->types);
@@ -83,7 +80,7 @@ StringInitKind Sema_isStringInit(Sema *s, const Expr *init, QualType type) {
 }
 
 Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
-  const Expr *str = Expr_ignoreParens(literal);
+  const Expr *str = Expr_ignoreParensAndSelections(literal);
   uint64_t length = str->u.string.length;
   uint64_t copied = length + 1;
   if (ArrayType_bound(*type) == ARRAY_BOUND_UNKNOWN) {
@@ -105,139 +102,6 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
   init->u.string.literal = literal;
   init->u.string.length = copied;
   return init;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Side effects
-
-bool Sema_exprHasSideEffects(const Expr *e) {
-  // A stack of the nodes still to look at, off the machine stack.
-  GrowableBuffer work;
-  GrowableBuffer_init(&work, 16 * sizeof(const Expr *));
-  GrowableBuffer_append(&work, &e, sizeof(e));
-  bool found = false;
-  while (work.used && !found) {
-    work.used -= sizeof(const Expr *);
-    memcpy(&e, work.data + work.used, sizeof(e));
-    const Expr *kids[3] = {NULL, NULL, NULL};
-    switch (e->kind) {
-    case EXPR_ASSIGN:
-    case EXPR_VA_ARG:
-    case EXPR_RECOVERY:
-      found = true;
-      continue;
-    case EXPR_CALL: {
-      // Clang's table marks none of the atomic builtins `const` or `pure`, not even the lock-free
-      // ones.
-      const Decl *b = Expr_builtinCallee(e);
-      if (!b || Sema_isAtomicBuiltin(b)) {
-        found = true;
-        continue;
-      }
-      for (unsigned i = 0; i < e->u.call.argCount; ++i)
-        GrowableBuffer_append(&work, &e->u.call.args[i], sizeof(const Expr *));
-      continue;
-    }
-    case EXPR_UNARY:
-      if (e->u.unary.op >= EXPR_OP_PRE_INC && e->u.unary.op <= EXPR_OP_POST_DEC) {
-        found = true;
-        continue;
-      }
-      kids[0] = e->u.unary.operand;
-      break;
-    case EXPR_IMPLICIT_CAST:
-    case EXPR_CAST:
-      if (e->u.cast.castKind == CAST_LVALUE_TO_RVALUE &&
-          (QualType_quals(e->u.cast.operand->type) & QUAL_VOLATILE)) {
-        found = true;
-        continue;
-      }
-      kids[0] = e->u.cast.operand;
-      break;
-    case EXPR_PAREN:
-      kids[0] = e->u.paren.sub;
-      break;
-    case EXPR_BINARY:
-      kids[0] = e->u.binary.lhs;
-      kids[1] = e->u.binary.rhs;
-      break;
-    case EXPR_CONDITIONAL:
-      kids[0] = e->u.conditional.cond;
-      kids[1] = e->u.conditional.lhs;
-      kids[2] = e->u.conditional.rhs;
-      break;
-    case EXPR_SUBSCRIPT:
-      kids[0] = e->u.subscript.lhs;
-      kids[1] = e->u.subscript.rhs;
-      break;
-    case EXPR_MEMBER:
-      kids[0] = e->u.member.base;
-      break;
-    case EXPR_GENERIC:
-      kids[0] = e->u.generic.assocs[e->u.generic.selected].expr;
-      break;
-    case EXPR_CHOOSE:
-      kids[0] = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-      break;
-    default:
-      continue;
-    }
-    for (int i = 0; i < 3; ++i) {
-      if (kids[i])
-        GrowableBuffer_append(&work, &kids[i], sizeof(const Expr *));
-    }
-  }
-  GrowableBuffer_done(&work);
-  return found;
-}
-
-bool Sema_initHasSideEffects(Sema *s, const Init *init) {
-  (void)s;
-  // Off the machine stack; a node held by several places looked at once.
-  GrowableBuffer work;
-  GrowableBuffer_init(&work, 16 * sizeof(const Init *));
-  GrowableBuffer_append(&work, &init, sizeof(init));
-  UintptrVoidTable seen;
-  UintptrVoidTable_initWithCapacity(&seen, 8);
-  bool effects = false;
-  while (work.used && !effects) {
-    const Init *cur;
-    work.used -= sizeof(cur);
-    memcpy(&cur, work.data + work.used, sizeof(cur));
-    if (Init_isShared(cur)) {
-      bool inserted;
-      UintptrVoidTable_insertKey(&seen, (uintptr_t)cur, &inserted);
-      if (!inserted)
-        continue;
-    }
-    switch (cur->kind) {
-    case INIT_EXPR:
-      effects = Sema_exprHasSideEffects(cur->u.expr);
-      break;
-    case INIT_STRING:
-      break;
-    case INIT_UPDATE:
-      if (!cur->u.update.elided)
-        GrowableBuffer_append(&work, &cur->u.update.base, sizeof(const Init *));
-      GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
-      break;
-    case INIT_ATOMIC:
-      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
-      break;
-    case INIT_LIST:
-      if (cur->u.list.overridden)
-        GrowableBuffer_append(&work, &cur->u.list.overridden, sizeof(const Init *));
-      for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
-        const Init *slot = Init_entry(cur, i, NULL, NULL);
-        if (slot)
-          GrowableBuffer_append(&work, &slot, sizeof(slot));
-      }
-      break;
-    }
-  }
-  GrowableBuffer_done(&work);
-  UintptrVoidTable_done(&seen);
-  return effects;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -344,6 +208,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
     object->problem = Sema_evaluateAutomaticInit(s, init, readable);
   else if (!Sema_checkStaticInit(s, init, readable))
     return NULL;
+  else
+    object->problem = Sema_evaluateStaticInit(s, init);
   return e;
 }
 
@@ -357,8 +223,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// type (of a known bound for an array of unknown bound, which it completes), Clang's extension
 /// `initialization of an array of type 'int[]' from a compound literal of type 'int[2]' is a GNU
 /// extension` at the name, or `cannot initialize array of type 'T' with array of type 'U'` for
-/// another type, `... with non-constant array of type 'U'` for one with an error in it that may
-/// have side effects; anything else `array initializer must be an initializer list` (`... or string
+/// another type, `... with non-constant array of type 'U'` for one that may have side effects;
+/// anything else `array initializer must be an initializer list` (`... or string
 /// literal` for a character element, `... or wide string literal` for one compatible with a wide
 /// character type and without qualifiers).
 ///
@@ -392,7 +258,7 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
   case STRING_INIT_OTHER:
     break;
   }
-  const Expr *literal = Expr_ignoreParens(init);
+  const Expr *literal = Expr_ignoreParensAndSelections(init);
   ArrayBound bound = ArrayType_bound(type);
   if (!error && literal->kind == EXPR_COMPOUND_LITERAL && QualType_kind(init->type) == TY_ARRAY) {
     QualType from = init->type;
@@ -403,9 +269,10 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
       Sema_error(s, loc, "cannot initialize array of type %T with array of type %T", type, from);
       return NULL;
     }
-    // Every other literal here is a constant (see Sema_actOnCompoundLiteral()).
-    if (Expr_hasFlag(literal, EXPR_FLAG_VALUE_UNKNOWN) &&
-        Sema_initHasSideEffects(s, literal->u.compound.init)) {
+    if (Sema_hasSideEffects(
+            s,
+            (TreeRef){.sort = TREE_INIT, .node = literal->u.compound.init},
+            SIDE_EFFECTS_POSSIBLE)) {
       Sema_error(
           s,
           loc,
@@ -535,8 +402,11 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     }
   } else if (QualType_kind(decl->type) == TY_ARRAY) {
     result = arrayInitializer(s, decl, init);
-    if (result && result->kind == INIT_EXPR)
+    if (result && result->kind == INIT_EXPR) {
       Sema_checkCompletedExpr(s, init, decl->nameRange.start);
+      if (!Expr_hasFlag(init, EXPR_FLAG_VALUE_UNKNOWN))
+        Sema_checkIntOverflow(s, init);
+    }
   } else {
     // The assignment conversion, its diagnostics at the name.
     AssignSite site = {ASSIGN_INITIALIZING, decl->nameRange.start, NULL, NULL};

@@ -1,0 +1,161 @@
+trees
+0	TypedefDecl	name=size_t	file=builtins.c	type=unsigned long	decl=16
+0	TypedefDecl	name=Callback	file=builtins.c	type=int (int)	decl=17
+0	FunctionDecl	name=memcpy	file=builtins.c	type=void *(void *restrict, const void *restrict, size_t)	decl=2
+1	ParmVarDecl	name=to	type=void *restrict	decl=18
+1	ParmVarDecl	name=from	type=const void *restrict	decl=19
+1	ParmVarDecl	name=size	type=size_t	desugared=unsigned long	decl=20
+1	null
+0	FunctionDecl	name=builtin_declaration	file=builtins.c	type=void *(void *, int *)	decl=21
+1	ParmVarDecl	name=to	type=void *	decl=3
+1	ParmVarDecl	name=from	type=int *	decl=1
+1	CompoundStmt
+2	ReturnStmt
+3	ConditionalOperator	type=void *	category=prvalue
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int *	category=lvalue	decl=1	declkind=ParmVarDecl	name=from	decltype=int *
+4	CallExpr	type=void *	category=prvalue
+5	ImplicitCastExpr	type=void *(*)(void *restrict, const void *restrict, size_t)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=void *(void *restrict, const void *restrict, size_t)	category=prvalue	decl=2	declkind=FunctionDecl	name=memcpy	decltype=void *(void *restrict, const void *restrict, size_t)
+5	ImplicitCastExpr	type=void *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=void *	category=lvalue	decl=3	declkind=ParmVarDecl	name=to	decltype=void *
+5	ImplicitCastExpr	type=const void *	category=prvalue	cast=BitCast
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int *	category=lvalue	decl=1	declkind=ParmVarDecl	name=from	decltype=int *
+5	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
+6	IntegerLiteral	type=int	category=prvalue	value=4
+4	CallExpr	type=void *	category=prvalue
+5	ImplicitCastExpr	type=void *(*)(void *restrict, const void *restrict, size_t)	category=prvalue	cast=FunctionToPointerDecay
+6	ParenExpr	type=void *(void *restrict, const void *restrict, size_t)	category=prvalue
+7	DeclRefExpr	type=void *(void *restrict, const void *restrict, size_t)	category=prvalue	decl=2	declkind=FunctionDecl	name=memcpy	decltype=void *(void *restrict, const void *restrict, size_t)
+5	ImplicitCastExpr	type=void *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=void *	category=lvalue	decl=3	declkind=ParmVarDecl	name=to	decltype=void *
+5	ImplicitCastExpr	type=const void *	category=prvalue	cast=BitCast
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int *	category=lvalue	decl=1	declkind=ParmVarDecl	name=from	decltype=int *
+5	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
+6	IntegerLiteral	type=int	category=prvalue	value=1
+0	FunctionDecl	name=strlen	file=builtins.c	type=size_t (const char *)	decl=5
+1	ParmVarDecl	type=const char *	decl=22
+1	null
+0	FunctionDecl	name=printf	file=builtins.c	type=int (const char *restrict, ...)	decl=23
+1	ParmVarDecl	name=format	type=const char *restrict	decl=24
+1	null
+0	FunctionDecl	name=builtin_result	file=builtins.c	type=void (int, const char *)	decl=25
+1	ParmVarDecl	name=x	type=int	decl=4
+1	ParmVarDecl	name=text	type=const char *	decl=6
+1	CompoundStmt
+2	CompoundAssignOperator	type=int	category=prvalue	op=+=	compute=size_t
+3	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=x	decltype=int
+3	BinaryOperator	type=size_t	desugared=unsigned long	category=prvalue	op=+
+4	CallExpr	type=size_t	desugared=unsigned long	category=prvalue
+5	ImplicitCastExpr	type=size_t (*)(const char *)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=size_t (const char *)	category=prvalue	decl=5	declkind=FunctionDecl	name=strlen	decltype=size_t (const char *)
+5	ImplicitCastExpr	type=const char *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=const char *	category=lvalue	decl=6	declkind=ParmVarDecl	name=text	decltype=const char *
+4	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
+5	IntegerLiteral	type=int	category=prvalue	value=1
+0	FunctionDecl	name=builtin_fn_type	file=builtins.c	type=double (double)	decl=26
+1	ParmVarDecl	name=x	type=double	decl=8
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=double	category=prvalue	op=+
+4	CallExpr	type=double	category=prvalue
+5	ImplicitCastExpr	type=double (*)(double)	category=prvalue	cast=BuiltinFnToFnPtr
+6	DeclRefExpr	type=double (double)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_fabs	decltype=double (double)
+5	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=double	category=lvalue	decl=8	declkind=ParmVarDecl	name=x	decltype=double
+4	CallExpr	type=double	category=prvalue
+5	ImplicitCastExpr	type=double (*)(double)	category=prvalue	cast=BuiltinFnToFnPtr
+6	ParenExpr	type=double (double)	category=prvalue
+7	DeclRefExpr	type=double (double)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_fabs	decltype=double (double)
+5	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=double	category=lvalue	decl=8	declkind=ParmVarDecl	name=x	decltype=double
+0	FunctionDecl	name=builtin_selected	file=builtins.c	type=double (double)	decl=27
+1	ParmVarDecl	name=x	type=double	decl=9
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=double	category=prvalue	op=+
+4	BinaryOperator	type=double	category=prvalue	op=+
+5	CallExpr	type=double	category=prvalue
+6	ImplicitCastExpr	type=double (*)(double)	category=prvalue	cast=BuiltinFnToFnPtr
+7	ParenExpr	type=double (double)	category=prvalue
+8	UnaryOperator	type=double (double)	category=prvalue	op=__extension__
+9	DeclRefExpr	type=double (double)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_fabs	decltype=double (double)
+6	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=double	category=lvalue	decl=9	declkind=ParmVarDecl	name=x	decltype=double
+5	CallExpr	type=double	category=prvalue
+6	ImplicitCastExpr	type=double (*)(double)	category=prvalue	cast=BuiltinFnToFnPtr
+7	ParenExpr	type=double (double)	category=prvalue
+8	GenericSelectionExpr	type=double (double)	category=prvalue
+9	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
+10	DeclRefExpr	type=double	category=lvalue	decl=9	declkind=ParmVarDecl	name=x	decltype=double
+9	Association	type=double	selected=1
+10	DeclRefExpr	type=double (double)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_fabs	decltype=double (double)
+9	Association
+10	IntegerLiteral	type=int	category=prvalue	value=0
+6	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=double	category=lvalue	decl=9	declkind=ParmVarDecl	name=x	decltype=double
+4	CallExpr	type=double	category=prvalue
+5	ImplicitCastExpr	type=double (*)(double)	category=prvalue	cast=BuiltinFnToFnPtr
+6	ParenExpr	type=double (double)	category=prvalue
+7	ChooseExpr	type=double (double)	category=prvalue	chosen=1
+8	IntegerLiteral	type=int	category=prvalue	value=1
+8	DeclRefExpr	type=double (double)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_fabs	decltype=double (double)
+8	IntegerLiteral	type=int	category=prvalue	value=0
+5	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=double	category=lvalue	decl=9	declkind=ParmVarDecl	name=x	decltype=double
+0	FunctionDecl	name=classify_type	file=builtins.c	type=int (int)	decl=15
+1	ParmVarDecl	name=x	type=int	decl=11
+1	CompoundStmt
+2	ReturnStmt
+3	CallExpr	type=int	category=prvalue
+4	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+5	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+4	DeclRefExpr	type=int	category=lvalue	decl=11	declkind=ParmVarDecl	name=x	decltype=int
+0	FunctionDecl	name=classify_decayed	file=builtins.c	type=int (void)	decl=13
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=x	type=int[2]	decl=12
+4	null
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	CallExpr	type=int	category=prvalue
+5	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+6	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+5	DeclRefExpr	type=int[2]	category=lvalue	decl=12	declkind=VarDecl	name=x	decltype=int[2]
+4	CallExpr	type=int	category=prvalue
+5	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+6	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+5	DeclRefExpr	type=int (void)	category=prvalue	decl=13	declkind=FunctionDecl	name=classify_decayed	decltype=int (void)
+0	FunctionDecl	name=classify_selected	file=builtins.c	type=int (int)	decl=28
+1	ParmVarDecl	name=x	type=int	decl=14
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	BinaryOperator	type=int	category=prvalue	op=+
+5	CallExpr	type=int	category=prvalue
+6	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+7	ParenExpr	type=int ()	category=prvalue
+8	UnaryOperator	type=int ()	category=prvalue	op=__extension__
+9	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+6	DeclRefExpr	type=int	category=lvalue	decl=14	declkind=ParmVarDecl	name=x	decltype=int
+5	CallExpr	type=int	category=prvalue
+6	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+7	ParenExpr	type=int ()	category=prvalue
+8	GenericSelectionExpr	type=int ()	category=prvalue
+9	IntegerLiteral	type=int	category=prvalue	value=0
+9	Association	type=long
+10	DeclRefExpr	type=int (int)	category=prvalue	decl=15	declkind=FunctionDecl	name=classify_type	decltype=int (int)
+9	Association	type=int	selected=1
+10	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+6	DeclRefExpr	type=int	category=lvalue	decl=14	declkind=ParmVarDecl	name=x	decltype=int
+4	CallExpr	type=int	category=prvalue
+5	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+6	ParenExpr	type=int ()	category=prvalue
+7	ChooseExpr	type=int ()	category=prvalue	chosen=1
+8	IntegerLiteral	type=int	category=prvalue	value=1
+8	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+8	DeclRefExpr	type=int (int)	category=prvalue	decl=15	declkind=FunctionDecl	name=classify_type	decltype=int (int)
+5	DeclRefExpr	type=int	category=lvalue	decl=14	declkind=ParmVarDecl	name=x	decltype=int
+end	functions=7	declarations=12	nodes=159

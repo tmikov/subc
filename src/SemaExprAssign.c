@@ -270,7 +270,7 @@ fixConversion(Sema *s, const Expr *full, QualType fromType, QualType toType, boo
   }
   if (QualType_kind(to) == TY_POINTER) {
     // Only the address of an lvalue, not of a bit-field, nor of a pointer for a `void *`.
-    if ((e->category != VALUE_LVALUE && e->kind != EXPR_SUBSCRIPT) || Expr_refersToBitField(e))
+    if (e->category != VALUE_LVALUE || Expr_refersToBitField(e))
       return FIX_NONE;
     if (QualType_kind(from) == TY_POINTER && QualType_kind(PointerType_pointee(to)) == TY_VOID)
       return FIX_NONE;
@@ -556,13 +556,8 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
   }
   if (d) {
     free(cands);
-    Expr *ref = Sema_makeDeclRef(s, d, ovl->range);
-    ref->kind = EXPR_DECL_REF;
-    Sema_useDecl(s, d, ovl->range.start);
-    Sema_finishExpr(ref);
-    if (isUnary(Expr_ignoreParens(from), EXPR_OP_ADDR))
-      return Sema_actOnAddressOf(s, from->range.start, ref);
-    return Sema_defaultConversion(s, ref);
+    Expr *ref = Sema_referToChosen(s, from, d);
+    return ref ? Sema_defaultConversion(s, ref) : NULL;
   }
   DiagnosticInfo *notes = xmalloc((n ? n : 1) * sizeof(DiagnosticInfo));
   StringBuffer *texts = xmalloc((n ? n : 1) * sizeof(StringBuffer));
@@ -591,23 +586,24 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
 ///
 /// \param s The state.
 /// \param from The value, after its default conversions.
-/// \param to The type of the object.
+/// \param to The type to convert it to.
 /// \param result What Sema_assignmentConstraints() gave.
 /// \param kind The kind of the conversion it gave.
-/// \return the value converted to the unqualified \p to.
+/// \return the value converted to \p to.
 static Expr *convertAssigned(Sema *s, Expr *from, QualType to, AssignResult result, CastKind kind) {
-  QualType dst = QualType_unqualified(to), value = QualType_valueType(to);
+  QualType value = QualType_valueType(to);
   if (result != ASSIGN_COMPATIBLE)
-    return Sema_implicitCast(s, from, dst, kind);
+    return Sema_implicitCast(s, from, to, kind);
   if (QualType_isArithmeticType(value) && QualType_isArithmeticType(from->type) &&
       !QualType_isSame(from->type, value))
     kind = Sema_prepareScalarCast(s, &from, value);
-  return Sema_implicitStore(s, from, dst, kind);
+  return Sema_implicitStore(s, from, to, kind);
 }
 
 /// Clang's CheckTransparentUnionArgumentConstraints(): an argument of a parameter of a
 /// transparent union type initializes the first member that takes it: a pointer member a null
-/// pointer constant or a `void *`, any member a value its assignment constraints accept.
+/// pointer constant or a `void *`, any member a value its assignment constraints accept. The value
+/// is converted to the type of the member with its qualifiers.
 ///
 /// \param s The state.
 /// \param to The parameter's type, a transparent union.
@@ -658,7 +654,8 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
   }
   QualType dst = QualType_unqualified(to);
   TypeKind dk = QualType_kind(QualType_valueType(to));
-  // A null pointer constant becomes any pointer, an atomic one too, in one conversion.
+  // A null pointer constant becomes any pointer, an atomic one too, in one conversion, which alone
+  // Clang makes to the qualified type, but for a member of a transparent union.
   if (dk == TY_POINTER || dk == TY_BLOCK_POINTER) {
     NullPointerKind npk = Sema_nullPointerKind(s, from);
     if (npk != NULL_POINTER_NONE) {
@@ -671,7 +668,7 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
             "expression which evaluates to zero treated as a null pointer constant of type %T",
             to);
       }
-      return Sema_implicitCast(s, from, dst, CAST_NULL_TO_POINTER);
+      return Sema_implicitCast(s, from, to, CAST_NULL_TO_POINTER);
     }
   }
   CastKind kind;
@@ -684,7 +681,7 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
   }
   if (!diagnoseAssignment(s, result, site, to, src, ovl ? from : original, false, NULL, 0))
     return NULL;
-  return convertAssigned(s, from, to, result, kind);
+  return convertAssigned(s, from, dst, result, kind);
 }
 
 const char *Sema_argumentFixText(Sema *s, const Expr *arg, QualType from, QualType to) {

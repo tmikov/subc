@@ -1,0 +1,388 @@
+{
+  "id": "0x1",
+  "kind": "TranslationUnitDecl",
+  "inner": [
+    {
+      "id": "0x2",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__int128_t",
+      "type": {
+        "qualType": "__int128"
+      },
+      "inner": [
+        {
+          "id": "0x3",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "__int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x4",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__uint128_t",
+      "type": {
+        "qualType": "unsigned __int128"
+      },
+      "inner": [
+        {
+          "id": "0x5",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "unsigned __int128"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__NSConstantString",
+      "type": {
+        "qualType": "struct __NSConstantString_tag"
+      },
+      "inner": [
+        {
+          "id": "0x7",
+          "kind": "RecordType",
+          "type": {
+            "qualType": "struct __NSConstantString_tag"
+          },
+          "decl": {
+            "id": "0x8",
+            "kind": "RecordDecl",
+            "name": "__NSConstantString_tag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x9",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_ms_va_list",
+      "type": {
+        "qualType": "char *"
+      },
+      "inner": [
+        {
+          "id": "0xa",
+          "kind": "PointerType",
+          "type": {
+            "qualType": "char *"
+          },
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xc",
+      "kind": "TypedefDecl",
+      "isImplicit": true,
+      "name": "__builtin_va_list",
+      "type": {
+        "qualType": "struct __va_list_tag[1]"
+      },
+      "inner": [
+        {
+          "id": "0xd",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "struct __va_list_tag[1]"
+          },
+          "size": 1,
+          "inner": [
+            {
+              "id": "0xe",
+              "kind": "RecordType",
+              "type": {
+                "qualType": "struct __va_list_tag"
+              },
+              "decl": {
+                "id": "0xf",
+                "kind": "RecordDecl",
+                "name": "__va_list_tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x10",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1,
+        "presumedFile": "names.c"
+      },
+      "name": "x",
+      "mangledName": "x",
+      "type": {
+        "qualType": "int"
+      }
+    },
+    {
+      "id": "0x11",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "T",
+      "type": {
+        "qualType": "int"
+      },
+      "inner": [
+        {
+          "id": "0x12",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x13",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "pointer",
+      "mangledName": "pointer",
+      "type": {
+        "qualType": "T *"
+      }
+    },
+    {
+      "id": "0x14",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "shadows",
+      "mangledName": "shadows",
+      "type": {
+        "qualType": "void (void)"
+      },
+      "inner": [
+        {
+          "id": "0x15",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x16",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x17",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "x",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "init": "c",
+                  "inner": [
+                    {
+                      "id": "0x18",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "0"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x19",
+              "kind": "BinaryOperator",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "=",
+              "inner": [
+                {
+                  "id": "0x1a",
+                  "kind": "DeclRefExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "lvalue",
+                  "referencedDecl": {
+                    "id": "0x17",
+                    "kind": "VarDecl",
+                    "name": "x",
+                    "type": {
+                      "qualType": "int"
+                    }
+                  }
+                },
+                {
+                  "id": "0x1b",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                }
+              ]
+            },
+            {
+              "id": "0x1c",
+              "kind": "CompoundStmt",
+              "inner": [
+                {
+                  "id": "0x1d",
+                  "kind": "DeclStmt",
+                  "inner": [
+                    {
+                      "id": "0x1e",
+                      "kind": "VarDecl",
+                      "isUsed": true,
+                      "name": "x",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "init": "c",
+                      "inner": [
+                        {
+                          "id": "0x1f",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "0"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0x20",
+                  "kind": "DeclStmt",
+                  "inner": [
+                    {
+                      "id": "0x21",
+                      "kind": "TypedefDecl",
+                      "isReferenced": true,
+                      "name": "T",
+                      "type": {
+                        "qualType": "long"
+                      },
+                      "inner": [
+                        {
+                          "id": "0x22",
+                          "kind": "BuiltinType",
+                          "type": {
+                            "qualType": "long"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0x23",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "=",
+                  "inner": [
+                    {
+                      "id": "0x24",
+                      "kind": "DeclRefExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "lvalue",
+                      "referencedDecl": {
+                        "id": "0x1e",
+                        "kind": "VarDecl",
+                        "name": "x",
+                        "type": {
+                          "qualType": "int"
+                        }
+                      }
+                    },
+                    {
+                      "id": "0x25",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "2"
+                    }
+                  ]
+                },
+                {
+                  "id": "0x26",
+                  "kind": "DeclStmt",
+                  "inner": [
+                    {
+                      "id": "0x27",
+                      "kind": "VarDecl",
+                      "name": "hidden",
+                      "type": {
+                        "desugaredQualType": "long",
+                        "qualType": "T",
+                        "typeAliasDeclId": "0x21"
+                      },
+                      "init": "c",
+                      "inner": [
+                        {
+                          "id": "0x28",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "desugaredQualType": "long",
+                            "qualType": "T",
+                            "typeAliasDeclId": "0x21"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "IntegralCast",
+                          "inner": [
+                            {
+                              "id": "0x29",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "3"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

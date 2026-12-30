@@ -453,7 +453,7 @@ Expr *
 Sema_actOnConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs);
 
 /// GNU `a ?: b` (SemaExprCond.c): the conditional operator whose second operand is the value of
-/// its condition (see Expr::u.conditional), its type that of Sema_actOnConditional() for the
+/// its condition (EXPR_OPAQUE_VALUE), its type that of Sema_actOnConditional() for the
 /// converted condition and the third operand. Clang's extension `use of GNU ?: conditional
 /// expression extension, omitting middle operand` at the `:`.
 ///
@@ -473,8 +473,8 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
 /// \return \p e, or its conversion.
 Expr *Sema_convertToBool(Sema *s, Expr *e);
 
-/// The value of an operand that is an atomic object, where a declaration needs an integer: Clang
-/// converts the size of an array and the value of an enumerator before it looks at their type.
+/// The value of an enumerator that is an atomic object: Clang converts it before it looks at its
+/// type.
 ///
 /// \param s The state.
 /// \param e An expression (must not be NULL).
@@ -619,7 +619,8 @@ typedef enum ConstContext {
   /// array, without a diagnostic: a declaration at file scope then folds it, or reports it, at
   /// its name (see Sema_foldVariablyModified()). A bound of another type than an integer type
   /// is Clang's error `size of array has non-integer type 'T'`, also if its value is not known
-  /// because of an error in it but its type is (`int a[(double)f(1, 2)]`).
+  /// because of an error in it but its type is (`int a[(double)f(1, 2)]`). The bound is the value
+  /// read from an lvalue: Clang converts it before.
   CONST_ARRAY_SIZE_FILE,
   /// The bound of an array in a member of a structure or union: as CONST_ARRAY_SIZE_FILE (the
   /// member reports what it cannot fold with its own text).
@@ -734,7 +735,8 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// Evaluate the initializer tree of a compound literal with automatic storage duration, which may
 /// have any expression in it, for the constant expressions that read the literal: as
 /// Sema_checkStaticInit(), but that an expression is constant if it has a value, be it the address
-/// of an automatic object, and that nothing is reported.
+/// of an automatic object, and that nothing is reported. If it reports a failure, or may do so for
+/// a warning, it is evaluated for Clang's warnings too (see ConstInitProblem::hasWarnedValues).
 ///
 /// \param s The state (must not be NULL).
 /// \param init The tree (must not be NULL).
@@ -742,6 +744,17 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// \return what its expressions report, to the first that is not constant, in the arena set now;
 ///   NULL if there is nothing.
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
+
+/// Evaluate the initializer tree of a compound literal with static storage duration, which
+/// Sema_checkStaticInit() accepted, for Clang's warnings that read the literal (see
+/// ConstInitProblem::hasWarnedValues).
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+/// \return whether it has values for them, without a problem in ConstInitProblem::state, in the
+///   arena set now; NULL if its values are the same for a warning, as they are but for a
+///   `__builtin_constant_p`.
+const ConstInitProblem *Sema_evaluateStaticInit(Sema *s, Init *init);
 
 /// Evaluate the initializer tree of an object of a constant type with automatic storage duration,
 /// for the constant expressions that read the object (Clang's VarDecl::evaluateValue()): the values

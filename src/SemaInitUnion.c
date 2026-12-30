@@ -76,7 +76,7 @@ static const Expr *selectedLvalue(Sema *s, const Expr *e, GrowableBuffer *path) 
       e = e->u.binary.rhs;
       continue;
     case EXPR_CONDITIONAL:
-      if (!e->u.conditional.lhs || !Sema_foldConstant(s, e->u.conditional.cond, &cond))
+      if (!Sema_foldConstant(s, e->u.conditional.cond, &cond))
         return NULL;
       e = Int128_isZero(ConstValue_int(&cond)) ? e->u.conditional.rhs : e->u.conditional.lhs;
       continue;

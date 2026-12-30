@@ -227,6 +227,13 @@ Expr *Sema_actOnConditional(
   return e ? e : Sema_recoveryOver(s, (Expr *[]){cond, lhs, rhs}, 3);
 }
 
+Expr *Sema_opaqueValue(Sema *s, Expr *source) {
+  Expr *e = Expr_create(s->cur, EXPR_OPAQUE_VALUE, source->type, source->range, source->loc);
+  e->category = source->category;
+  e->u.opaque.source = source;
+  return Sema_finishExpr(e);
+}
+
 /// Sema_actOnGnuConditional() for two operands.
 ///
 /// \param s The state.
@@ -237,7 +244,7 @@ Expr *Sema_actOnConditional(
 /// \return the node, or NULL after an error.
 static Expr *
 checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
-  // The condition's value, converted, is the second operand: only the third is converted here.
+  // The value of the condition, converted as an operand, is the second operand.
   cond = Sema_usualUnaryConversion(s, cond);
   if (!cond)
     return NULL;
@@ -251,13 +258,14 @@ checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Ex
         s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
     return NULL;
   }
-  Expr *middle = cond;
+  Expr *lhs = Sema_opaqueValue(s, cond);
   QualType type;
-  if (!conditionalType(s, questionLoc, &middle, &rhs, &type))
+  if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))
     return NULL;
   Expr *e = Expr_create(s->cur, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
-  e->u.conditional.lhs = NULL;
+  e->u.conditional.lhs = lhs;
+  e->u.conditional.omitted = true;
   e->u.conditional.rhs = rhs;
   e->u.conditional.colonLoc = colonLoc;
   return Sema_finishExpr(e);

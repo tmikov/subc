@@ -25,6 +25,17 @@ static void appendEntityName(const Declarator *d, StringBuffer *out) {
     StringBuffer_append(out, "type name");
 }
 
+/// The value of a bound, as Clang's DefaultLvalueConversion() reads it before the type of the bound
+/// is looked at: an array or a function, which is an error as a bound, does not decay.
+///
+/// \param s The state.
+/// \param size The bound as written.
+/// \return the value read from it; \p size if it is none that is read.
+static Expr *boundValue(Sema *s, Expr *size) {
+  bool read = size->category == VALUE_LVALUE && QualType_kind(size->type) != TY_ARRAY;
+  return read ? Sema_defaultConversion(s, size) : size;
+}
+
 /// The type of an array derivation of \p elem, as Clang's BuildArrayType() checks it.
 ///
 /// \param s The state.
@@ -85,7 +96,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
   // The type keeps the bound, with the conversion made here.
   BumpAlloc *saved = Sema_setArena(s, s->alloc);
-  size = Sema_readIfAtomic(s, size);
+  size = boundValue(s, size);
   Sema_setArena(s, saved);
   ConstValue v;
   switch (Sema_checkConstant(s, size, CONST_ARRAY_SIZE_FILE, &v)) {

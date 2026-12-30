@@ -4,7 +4,6 @@
 /// and the nodes hold. The diagnostics are those of the FileCheck tests `knr-*`.
 
 #include "BodyReader.h"
-#include "CompilerSupport.h"
 #include "ParserFixture.h"
 #include "StringBuffer.h"
 #include "test_common.h"
@@ -171,7 +170,7 @@ static void checkMany(const char *what, const char *prefix, bool backwards) {
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
   TestSourceMgr_clearDiagnostics(&f.pp.tsm);
   printf("  10,000 parameters %s: %.2f s\n", what, seconds);
-  TEST_ASSERT(seconds < (COMPILER_ADDRESS_SANITIZER ? 20.0 : 5.0), "not much more than linear");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(5), "not much more than linear");
   const Decl *fn = ParserFixture_lookup(&f, "f");
   TEST_ASSERT(fn->u.function.paramCount == COUNT, "each one");
   TEST_ASSERT(strcmp(Decl_name(fn->u.function.params[COUNT - 1]), "a9999") == 0, "in its place");

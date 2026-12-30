@@ -5,19 +5,21 @@
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
 /// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
 /// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
-/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaRecovery.c, SemaConst.c): the conversions of operands,
-/// the assignment conversion, the warnings about operators, called as the nodes are made, typo
-/// correction, and the folding they need; the builtin functions are in SemaBuiltinInternal.h. Not
-/// part of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaSideEffects.c, SemaRecovery.c, SemaConst.c): the
+/// conversions of operands, the assignment conversion, the warnings about operators, called as the
+/// nodes are made, typo correction, and the folding they need; the builtin functions are in
+/// SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
+#include "Tree.h"
 
 // ---------------------------------------------------------------------------------------------
 // Conversions (SemaConvert.c)
 
 /// Convert \p e to \p to with an implicit conversion node of kind \p kind (Clang's
 /// ImpCastExprToType()): none if \p e has that type already, typedefs aside, and the
-/// conversion is not one of the kinds that change the value category or decay.
+/// conversion is not one of the kinds that change the value category or decay. If \p e is an
+/// implicit conversion of the same kind, the new one takes its place.
 ///
 /// \param s The state.
 /// \param e An expression (must not be NULL).
@@ -244,7 +246,8 @@ AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, Cas
 /// \param to The type converted to (its qualifiers appear in the texts).
 /// \param from The value, not converted (must not be NULL).
 /// \param site Where the conversion is.
-/// \return the value converted to the unqualified \p to, or NULL after an error.
+/// \return the value converted to the unqualified \p to, a null pointer constant to \p to with its
+///   qualifiers, as in Clang; or NULL after an error.
 Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site);
 
 /// Check that \p e may be assigned to, as Clang's CheckForModifiableLvalue() does for `=`, the
@@ -575,6 +578,13 @@ Expr *Sema_uncheckedUnary(Sema *s, ExprOp op, SMRange opRange, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_uncheckedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 
+/// The second operand of GNU `a ?: b`, before its conversions (SemaExprCond.c).
+///
+/// \param s The state.
+/// \param source The condition, converted as an operand.
+/// \return the EXPR_OPAQUE_VALUE, whose type, value category and place are those of \p source.
+Expr *Sema_opaqueValue(Sema *s, Expr *source);
+
 /// A conditional operator; a condition that is checked still gets the warnings about its truth
 /// value (see Sema_warnCondition(), Sema_warnAlwaysNonNull()).
 ///
@@ -816,6 +826,17 @@ bool Sema_isOverloadSet(const Decl *d);
 Decl *
 Sema_resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count, QualType *type);
 
+/// Make an expression that names an overload set (see Sema_overloadPlaceholder()) anew for the
+/// function that was chosen, which is used by that: with the same parentheses and `&`
+/// (SemaOverload.c).
+///
+/// \param s The state.
+/// \param from The expression.
+/// \param chosen The member of the set.
+/// \return the expression, of the type of \p chosen or a pointer to it; NULL after the error about
+///   the address of a builtin function.
+Expr *Sema_referToChosen(Sema *s, const Expr *from, Decl *chosen);
+
 /// \param s The state.
 /// \param d A declaration of an object, a function or a parameter.
 /// \param range Where it is named.
@@ -840,7 +861,9 @@ const Expr *Sema_overloadPlaceholder(const Expr *e);
 /// object (`address of register variable requested`), of unqualified `void` with the extension
 /// `ISO C forbids taking the address of an expression of type 'void'`; anything else is `cannot
 /// take the address of an rvalue of type 'T'`. The type is the pointer to the operand's type; of
-/// `&*E`, E's type, nothing else checked (C11 6.5.3.2p3) (SemaExprRef.c).
+/// `&*E`, E's type, nothing else checked (C11 6.5.3.2p3). As in Clang the operand is what is under
+/// parentheses, `__extension__` and the selections of `_Generic` and `__builtin_choose_expr`
+/// (SemaExprRef.c).
 ///
 /// \param s The state.
 /// \param opLoc The `&`.
@@ -848,11 +871,11 @@ const Expr *Sema_overloadPlaceholder(const Expr *e);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 
-/// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to, or a
-/// function designator. Another operand is `indirection requires pointer operand ('T'
-/// invalid)` (SemaExprRef.c). A pointer to `void` is Clang's extension warning `ISO C does not
-/// allow indirection on operand of type 'T'`, except in an unevaluated operand and as the
-/// operand of `&`.
+/// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to (a value if
+/// that is unqualified `void`), or a function designator. Another operand is `indirection requires
+/// pointer operand ('T' invalid)` (SemaExprRef.c). A pointer to `void` is Clang's extension warning
+/// `ISO C does not allow indirection on operand of type 'T'`, except in an unevaluated operand and
+/// as the operand of `&`.
 ///
 /// \param s The state.
 /// \param opLoc The `*`.
@@ -993,12 +1016,36 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// \param loc Where the warning goes.
 void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
 
-/// \param e An expression.
-/// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
-///   possible ones decides (SemaInit.c): an assignment, `++`, `--`, `__builtin_va_arg`, a call to
-///   a function that is not a builtin or to an atomic builtin (see Sema_isAtomicBuiltin()), a read
-///   of a volatile object, an expression with an error (EXPR_RECOVERY).
-bool Sema_exprHasSideEffects(const Expr *e);
+/// \param s The state.
+/// \param loc A location.
+/// \return whether \p loc is in a macro expansion (Clang's SourceLocation::isMacroID();
+///   SemaExprWarn.c).
+bool Sema_isInMacro(Sema *s, SMLoc loc);
+
+/// What counts as a side effect: the two ways to ask Clang's HasSideEffects().
+typedef enum SideEffects {
+  /// Those that are certain, as Clang warns about them in an operand that is not evaluated: an
+  /// assignment, `++`, `--`, `__builtin_va_arg` and the operations of `__c11_atomic_*` and
+  /// `__atomic_*` (see Sema_isAtomicOperation()), no other call. A node from a macro expansion has
+  /// none.
+  SIDE_EFFECTS_CERTAIN,
+  /// The possible ones too: an assignment, `++`, `--`, `__builtin_va_arg`, a call to a function
+  /// that is neither `const` nor `pure`, by an attribute, also of the pointer, or as a builtin (so
+  /// to any atomic builtin, and `__builtin_strlen`), a read of a volatile object, an expression
+  /// with an error (EXPR_RECOVERY).
+  SIDE_EFFECTS_POSSIBLE,
+} SideEffects;
+
+/// Look for side effects in a tree, without recursion (SemaSideEffects.c): not in the operands of
+/// `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`, the parts of `_Generic` and
+/// `__builtin_choose_expr` that are not chosen and their controls, nor in what elided braces
+/// replaced (Init::u.update.elided). A node several places hold is looked at once.
+///
+/// \param s The state.
+/// \param root An expression, or a node of an initializer.
+/// \param which What counts.
+/// \return whether there is one.
+bool Sema_hasSideEffects(Sema *s, TreeRef root, SideEffects which);
 
 /// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
 /// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails
@@ -1025,10 +1072,11 @@ bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out);
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
 /// a call, the last first (but not those of an atomic operation, see Sema_isAtomicOperation()),
 /// and the index of a subscript, each operator is evaluated as Clang's EvaluateForOverflow()
-/// evaluates it, and each evaluated signed operation that overflows is the warning `overflow in
-/// expression; result is -2147483648 with type 'int'`, whether the whole is a constant or not
-/// (SemaConstCheck.c). Both operands of an assignment of an integer to an object of an integer
-/// type are evaluated too, as in Clang.
+/// evaluates it (side effects and operands without a value do not end it, see
+/// Evaluation::ignoreSideEffects), and each evaluated signed operation that overflows is the
+/// warning `overflow in expression; result is -2147483648 with type 'int'`, whether the whole is a
+/// constant or not (SemaConstCheck.c). Both operands of an assignment of an integer to an object of
+/// an integer type are evaluated too, as in Clang.
 ///
 /// \param s The state.
 /// \param e The expression.

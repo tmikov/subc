@@ -128,7 +128,8 @@ Expr *Sema_uncheckedConditional(
   Expr *e = Expr_create(
       s->cur, EXPR_CONDITIONAL, TypeTable_unknown(s->types), Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
-  e->u.conditional.lhs = lhs;
+  e->u.conditional.omitted = !lhs;
+  e->u.conditional.lhs = lhs ? lhs : Sema_opaqueValue(s, cond);
   e->u.conditional.rhs = rhs;
   e->u.conditional.colonLoc = colonLoc;
   return Sema_finishExpr(e);

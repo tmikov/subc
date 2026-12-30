@@ -32,7 +32,7 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e) {
     Sema_reportUnresolvedOverload(s, ovl, e->range.start);
     return false;
   }
-  const Expr *ref = Expr_ignoreParens(e);
+  const Expr *ref = Expr_ignoreParensAndSelections(e);
   if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
     return false;
@@ -452,6 +452,14 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
 // ---------------------------------------------------------------------------------------------
 // Subscripts
 
+/// \param t The type that a pointer that is dereferenced or subscripted points to, not a function
+///   type.
+/// \return the value category of the result: C has no lvalue of unqualified `void`, which Clang
+///   makes a value.
+static ValueCategory objectCategory(QualType t) {
+  return QualType_kind(t) == TY_VOID && !QualType_quals(t) ? VALUE_RVALUE : VALUE_LVALUE;
+}
+
 /// \param s The state.
 /// \param lhs An operand of a subscript, converted.
 /// \param rhs The other one; the type of one of the two depends on an error.
@@ -509,10 +517,8 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
   }
   SMRange range = {lhs->range.start, rbracket.end};
   Expr *e = Expr_create(s->cur, EXPR_SUBSCRIPT, elem, range, lhs->range.start);
-  // C forbids an lvalue of unqualified `void`: Clang makes the element a value (but classifies
-  // the subscript as an lvalue for `&` and the assignments).
-  e->category =
-      QualType_kind(elem) == TY_VOID && !QualType_quals(elem) ? VALUE_RVALUE : VALUE_LVALUE;
+  // Clang classifies the subscript as an lvalue for `&` and the assignments all the same.
+  e->category = objectCategory(elem);
   e->u.subscript.lhs = lhs;
   e->u.subscript.rhs = rhs;
   e->u.subscript.swapped = !QualType_isIntegerType(rhs->type);
@@ -839,7 +845,8 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
   }
-  const Expr *inner = Expr_ignoreParens(operand);
+  // As in Clang also through `__extension__` and what a `_Generic` selects.
+  const Expr *inner = Expr_ignoreParensAndSelections(operand);
   if (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF) {
     // C11 6.5.3.2p3: `&*E` is E, whatever E's operand is.
     Expr *e = Expr_create(s->cur, EXPR_UNARY, inner->u.unary.operand->type, range, opLoc);
@@ -858,7 +865,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
     SourceMgr_reportError(s->sm, opLoc, "address of bit-field requested");
     return NULL;
   } else {
-    const Decl *primary = primaryDecl(operand);
+    const Decl *primary = primaryDecl(inner);
     if (primary && (primary->storage & SC_REGISTER)) {
       SourceMgr_reportError(s->sm, opLoc, "address of register variable requested");
       return NULL;
@@ -900,7 +907,7 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
   }
   SMRange range = {opLoc, operand->range.end};
   Expr *e = Expr_create(s->cur, EXPR_UNARY, t, range, opLoc);
-  e->category = QualType_kind(t) == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;
+  e->category = QualType_kind(t) == TY_FUNCTION ? VALUE_FUNCTION : objectCategory(t);
   e->u.unary.op = EXPR_OP_DEREF;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);

@@ -251,7 +251,8 @@ typedef struct Init {
   /// to it copies it first.
   unsigned refs;
   /// The type of the subobject; for an array of unknown bound, the type its initializer
-  /// completes.
+  /// completes. As in Clang, the type of a list is unqualified, but for that of an array and that
+  /// of a list whose braces are elided.
   QualType type;
   /// Where it is written: the expression; the braces of a list, or, for braces elided or a list
   /// designators made, from its first item or designator; of an update its base's, or with
@@ -272,7 +273,7 @@ typedef struct Init {
     struct Expr *expr;
     /// INIT_STRING.
     struct {
-      /// The string literal, as written (in parentheses, perhaps).
+      /// The string literal, as written (in parentheses or selected, perhaps).
       struct Expr *literal;
       /// The number of its characters copied into the array, its NUL included when there is room
       /// for it; the elements after them are zero.

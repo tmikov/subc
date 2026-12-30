@@ -1,0 +1,91 @@
+trees
+0	TypedefDecl	name=Number	file=expressions.c	type=int	decl=13
+0	RecordDecl	name=Point	file=expressions.c	decl=14	tag=struct	complete=1
+1	FieldDecl	name=x	type=int	decl=4
+1	FieldDecl	name=y	type=int	decl=11	width=5
+1	RecordDecl	type=struct (unnamed struct at expressions.c:2:30)	decl=15	tag=struct	complete=1
+2	FieldDecl	name=in	type=int	decl=9
+1	FieldDecl	type=struct (unnamed struct at expressions.c:2:30)	desugared=struct (unnamed at expressions.c:2:30)	decl=10
+1	RecordDecl	type=union (unnamed union at expressions.c:2:50)	decl=16	tag=union	complete=1
+2	FieldDecl	name=i	type=int	decl=17
+2	FieldDecl	name=f	type=float	decl=18
+1	FieldDecl	name=u	type=union (unnamed union at expressions.c:2:50)	desugared=union (unnamed at expressions.c:2:50)	decl=19
+0	EnumDecl	name=Color	file=expressions.c	decl=20	complete=1
+1	EnumConstantDecl	name=RED	type=int	decl=21	value=0
+1	EnumConstantDecl	name=GREEN	type=int	decl=22	value=5
+1	EnumConstantDecl	name=BLUE	type=int	decl=8	value=6
+0	FunctionDecl	name=expressions	file=expressions.c	type=int (int, struct Point *, struct __va_list_tag *)	decl=23
+1	ParmVarDecl	name=shadowed	type=int	decl=7
+1	ParmVarDecl	name=s	type=struct Point *	decl=5
+1	ParmVarDecl	name=list	type=struct __va_list_tag *	decl=12
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=cleaned	type=int	decl=1
+4	null
+3	VarDecl	name=bound	type=int[shadowed]	decl=2
+4	null
+3	VarDecl	name=q	type=int *	decl=3
+4	UnaryOperator	type=int *	category=prvalue	op=&
+5	MemberExpr	type=int	category=lvalue	name=x	arrow=1	index=0	decl=4
+6	ImplicitCastExpr	type=struct Point *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=struct Point *	category=lvalue	decl=5	declkind=ParmVarDecl	name=s	decltype=struct Point *
+2	DeclStmt
+3	VarDecl	name=point	type=struct Point	decl=6
+4	null
+2	BinaryOperator	type=int	category=prvalue	op==
+3	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=shadowed	decltype=int
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	ParenExpr	type=int	category=prvalue
+5	ConditionalOperator	type=int	category=prvalue
+6	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int	category=lvalue	decl=1	declkind=VarDecl	name=cleaned	decltype=int
+6	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=shadowed	decltype=int
+6	CStyleCastExpr	type=int	category=prvalue	cast=IntegralCast
+7	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int[shadowed]
+8	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+9	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=shadowed	decltype=int
+4	ParenExpr	type=int	category=prvalue
+5	BinaryConditionalOperator	type=int	category=prvalue
+6	BinaryOperator	type=int	category=prvalue	op=+
+7	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+8	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=shadowed	decltype=int
+7	IntegerLiteral	type=int	category=prvalue	value=1
+6	OpaqueValueExpr	type=int	category=prvalue
+6	DeclRefExpr	type=int	category=prvalue	decl=8	declkind=EnumConstantDecl	name=BLUE	decltype=int
+2	BinaryOperator	type=int	category=prvalue	op==
+3	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=shadowed	decltype=int
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	GenericSelectionExpr	type=int	category=lvalue
+6	ImplicitCastExpr	type=struct Point *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=struct Point *	category=lvalue	decl=5	declkind=ParmVarDecl	name=s	decltype=struct Point *
+6	Association	type=struct Point *	selected=1
+7	MemberExpr	type=int	category=lvalue	name=in	index=0	decl=9
+8	MemberExpr	type=struct (unnamed struct at expressions.c:2:30)	desugared=struct (unnamed at expressions.c:2:30)	category=lvalue	name=	arrow=1	index=2	decl=10
+9	ImplicitCastExpr	type=struct Point *	category=prvalue	cast=LValueToRValue
+10	DeclRefExpr	type=struct Point *	category=lvalue	decl=5	declkind=ParmVarDecl	name=s	decltype=struct Point *
+6	Association
+7	IntegerLiteral	type=int	category=prvalue	value=2
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	ChooseExpr	type=int	category=lvalue	chosen=1
+6	IntegerLiteral	type=int	category=prvalue	value=1
+6	MemberExpr	type=int	category=lvalue	name=y	index=1	decl=11
+7	DeclRefExpr	type=struct Point	category=lvalue	decl=6	declkind=VarDecl	name=point	decltype=struct Point
+6	StringLiteral	type=char[3]	category=lvalue	units=6e 6f
+2	BinaryOperator	type=int	category=prvalue	op==
+3	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=shadowed	decltype=int
+3	ImplicitCastExpr	type=int	category=prvalue	cast=IntegralCast
+4	BinaryOperator	type=unsigned long	category=prvalue	op=+
+5	BinaryOperator	type=unsigned long	category=prvalue	op=+
+6	OffsetOfExpr	type=unsigned long	category=prvalue	of=struct Point, u.i
+6	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=alignof	argtype=Number
+5	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof
+6	DeclRefExpr	type=int[shadowed]	category=lvalue	decl=2	declkind=VarDecl	name=bound	decltype=int[shadowed]
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	TypeTraitExpr	type=int	category=prvalue	types=int, Number
+4	VAArgExpr	type=int	category=prvalue
+5	ImplicitCastExpr	type=struct __va_list_tag *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=struct __va_list_tag *	category=lvalue	decl=12	declkind=ParmVarDecl	name=list	decltype=struct __va_list_tag *
+end	functions=1	declarations=4	nodes=89

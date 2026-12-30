@@ -68,6 +68,7 @@ static const SpecialBuiltin kSpecial[] = {
     {"__builtin_clrsb", BUILTIN_CLRSB},
     {"__builtin_clrsbl", BUILTIN_CLRSB},
     {"__builtin_clrsbll", BUILTIN_CLRSB},
+    {"__builtin_eh_return_data_regno", BUILTIN_EH_RETURN_DATA_REGNO},
     {"__builtin_bswap16", BUILTIN_BSWAP},
     {"__builtin_bswap32", BUILTIN_BSWAP},
     {"__builtin_bswap64", BUILTIN_BSWAP},
@@ -89,14 +90,31 @@ static const SpecialBuiltin kSpecial[] = {
     {"__builtin_isnormal", BUILTIN_ISNORMAL},
     {"__builtin_isinf_sign", BUILTIN_ISINF_SIGN},
     {"__builtin_fpclassify", BUILTIN_FPCLASSIFY},
+    {"__builtin_isfpclass", BUILTIN_FP_TEST},
+    {"__builtin_issignaling", BUILTIN_FP_TEST},
+    {"__builtin_issubnormal", BUILTIN_FP_TEST},
+    {"__builtin_iszero", BUILTIN_FP_TEST},
+    {"__builtin_signbit", BUILTIN_FP_TEST},
     {"__builtin_strcmp", BUILTIN_STRCMP},
     {"__builtin_strncmp", BUILTIN_STRNCMP},
     {"__builtin_memcmp", BUILTIN_MEMCMP},
+    {"__builtin_va_start", BUILTIN_VA_START},
+    {"__builtin_stdarg_start", BUILTIN_VA_START},
 };
 
 BuiltinId Sema_builtinId(const Decl *d) {
   return d->kind == DECL_FUNCTION && d->implicit ? (BuiltinId)Decl_extra(d)->builtinId
                                                  : BUILTIN_NONE;
+}
+
+bool Sema_isConstantPChoice(const Expr *e) {
+  if (e->u.conditional.omitted)
+    return false;
+  const Expr *cond = Expr_ignoreParensAndSelections(e->u.conditional.cond);
+  while (cond->kind == EXPR_CAST || cond->kind == EXPR_IMPLICIT_CAST)
+    cond = Expr_ignoreParensAndSelections(cond->u.cast.operand);
+  const Decl *callee = Expr_builtinCallee(cond);
+  return callee && Sema_builtinId(callee) == BUILTIN_CONSTANT_P;
 }
 
 BuiltinId Sema_specialBuiltin(const char *name) {
@@ -137,6 +155,23 @@ bool Sema_checkCustomBuiltinCall(
     return true;
   args[0] = Sema_defaultConversion(s, args[0]);
   return args[0] != NULL;
+}
+
+VariadicPassing Sema_variadicPassing(const Decl *fn) {
+  switch (fn ? Sema_builtinId(fn) : BUILTIN_NONE) {
+  case BUILTIN_ISNAN:
+  case BUILTIN_ISINF:
+  case BUILTIN_ISFINITE:
+  case BUILTIN_ISNORMAL:
+  case BUILTIN_ISINF_SIGN:
+  case BUILTIN_FPCLASSIFY:
+  case BUILTIN_FP_TEST:
+    return PASS_CONVERTED;
+  case BUILTIN_VA_START:
+    return PASS_AS_WRITTEN;
+  default:
+    return PASS_PROMOTED;
+  }
 }
 
 /// \param t The type of the operand of `__builtin_classify_type`, not converted.
@@ -499,16 +534,17 @@ Expr *Sema_actOnGeneric(
   bool unchecked = !control && QualType_hasError(controlType);
   if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
-    Expr *converted = Sema_defaultConversion(s, control);
-    if (!converted)
+    const Expr *written = control;
+    control = Sema_defaultConversion(s, control);
+    if (!control)
       return NULL;
-    matched = converted->type;
-    unchecked = Expr_isUnchecked(converted);
+    matched = control->type;
+    unchecked = Expr_isUnchecked(control);
     // At the start of what an implicit conversion converts (Clang's getExprLoc() of one).
-    bool isCast = converted->kind == EXPR_IMPLICIT_CAST;
+    bool isCast = control->kind == EXPR_IMPLICIT_CAST;
     if (!unchecked)
       Sema_warnUnevaluatedSideEffects(
-          s, control, isCast ? control->range.start : Sema_exprLoc(control));
+          s, written, isCast ? written->range.start : Sema_exprLoc(written));
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;
@@ -857,7 +893,7 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
     Sema_reportUnresolvedOverload(s, ovl, lparenLoc);
     return none;
   }
-  const Expr *ref = Expr_ignoreParens(e);
+  const Expr *ref = Expr_ignoreParensAndSelections(e);
   if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
     return none;

@@ -353,7 +353,7 @@ static void testPassedParam(CompatFixture *f) {
     TypeTable_passedParam(tt, deep);
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
   printf("  %d times 3000 pointers: %.3f s\n", PASSED_TIMES, seconds);
-  TEST_ASSERT(seconds < 1, "the type is made once");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(1), "the type is made once");
 }
 
 /// Arrays whose bound has an error: compatible with one another and with no other bound; the

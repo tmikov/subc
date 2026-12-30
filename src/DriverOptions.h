@@ -83,10 +83,14 @@ typedef struct DriverOptions {
   /// (see DeclDump.h) to stdout after the parse. A hidden option for the tests, not in the help
   /// text; nothing with -E or -Xsubc-token-stream.
   bool dumpDecls;
+  /// Whether -Xsubc-dump-trees was given: the compile modes write the trees of the declarations
+  /// and the function bodies (see TreeDump.h) to stdout after the parse, after the dump of the
+  /// declarations if both are asked for; nothing after an error. A hidden option for the tests,
+  /// not in the help text; nothing with -E or -Xsubc-token-stream.
+  bool dumpTrees;
   /// Whether -Xsubc-layout-asserts was given: the compile modes write the layout assertions
-  /// (see LayoutAssert.h) to stdout after the parse, after the dump of the declarations if
-  /// both are asked for. A hidden option for the tests, not in the help text; nothing with -E
-  /// or -Xsubc-token-stream.
+  /// (see LayoutAssert.h) to stdout after the parse, after the two dumps if they are asked for.
+  /// A hidden option for the tests, not in the help text; nothing with -E or -Xsubc-token-stream.
   bool layoutAsserts;
   /// Whether -Xsubc-bit-field-objects was given: the compile modes write the bit-field objects
   /// (see LayoutAssert.h) to stdout after the parse, after the layout assertions if both are

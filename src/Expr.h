@@ -58,6 +58,9 @@ typedef enum ExprKind {
   EXPR_BINARY,
   /// The conditional operator: Expr::u.conditional.
   EXPR_CONDITIONAL,
+  /// The value of another expression, computed once and used here again: the second operand of GNU
+  /// `a ?: b` (Clang's OpaqueValueExpr). Its type is that of the value: Expr::u.opaque.
+  EXPR_OPAQUE_VALUE,
   /// A cast written in the source, `(T)e`: Expr::u.cast.
   EXPR_CAST,
   /// A conversion C performs without a cast: Expr::u.cast.
@@ -280,7 +283,8 @@ enum {
   EXPR_FLAG_NEVER_CONSTANT = 4,
   /// It is not an integer constant expression (C11 6.6p6, Clang's CheckICE()), which looks into
   /// every operand but those of `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`
-  /// (one of those is whenever it has a value) and the associations or operands not selected: a
+  /// (one of those is whenever it has a value), the associations or operands not selected and
+  /// the operands of a choice by `__builtin_constant_p` (see Sema_isConstantPChoice()): a
   /// part of another type than an integer type (a floating literal cast directly
   /// to an integer type aside), a reference to an object, `&`, `*`, a subscript, a member
   /// access, a conversion other than between integers, or a call to a function that is not a
@@ -442,15 +446,22 @@ typedef struct Expr {
     struct {
       /// The condition.
       struct Expr *cond;
-      /// The second operand, converted to the result type; NULL for GNU `a ?: b`, whose second
-      /// operand is the value of the condition (before the condition's own conversion to a
-      /// truth value), converted to the result type.
+      /// The second operand, converted to the result type; for GNU `a ?: b` the conversions are
+      /// over an EXPR_OPAQUE_VALUE, the value of \c cond.
       struct Expr *lhs;
       /// The third operand, converted to the result type.
       struct Expr *rhs;
       /// The `:`.
       SMLoc colonLoc;
+      /// Whether the second operand is not written: GNU `a ?: b`.
+      bool omitted;
     } conditional;
+    /// EXPR_OPAQUE_VALUE.
+    struct {
+      /// The expression whose value it is: the condition of the EXPR_CONDITIONAL it is in. It is
+      /// not a child: who walks the tree has met it already.
+      struct Expr *source;
+    } opaque;
     /// EXPR_CAST and EXPR_IMPLICIT_CAST.
     struct {
       /// What the conversion does.
@@ -564,11 +575,11 @@ typedef struct Expr {
     } assign;
     /// EXPR_GENERIC.
     struct {
-      /// The controlling expression, not converted; NULL when it is a type name (a Clang
-      /// extension).
+      /// The controlling expression, after its lvalue conversion; not evaluated. NULL when it is a
+      /// type name (a Clang extension).
       struct Expr *control;
-      /// The type matched against the associations: the controlling expression's, after its
-      /// lvalue conversion, or the type name.
+      /// The type matched against the associations: the controlling expression's, or the type
+      /// name.
       QualType controlType;
       /// The associations, in order, in the node's arena.
       GenericAssoc *assocs;
@@ -686,6 +697,12 @@ static inline bool ExprOp_isComparison(ExprOp op) {
 /// \param op A compound assignment operator, from EXPR_OP_MUL_ASSIGN to EXPR_OP_OR_ASSIGN.
 /// \return the binary operator it applies: EXPR_OP_MUL for `*=`, ... EXPR_OP_OR for `|=`.
 ExprOp ExprOp_compoundBinary(ExprOp op);
+
+/// \param call A call (EXPR_CALL).
+/// \return the declaration of what it calls, seen through `*`, `&`, parentheses, implicit
+///   conversions and selections (Clang's getCalleeDecl()): a function, or the object, the parameter
+///   or the member that has the pointer to it; NULL for any other callee.
+const struct Decl *Expr_calleeDecl(const Expr *call);
 
 /// \param e An expression (must not be NULL).
 /// \return the declaration of the function a builtin call calls (`__builtin_expect(...)`), whose

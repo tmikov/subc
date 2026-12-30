@@ -19,6 +19,7 @@
 #include "StringBuffer.h"
 #include "Target.h"
 #include "TokenStream.h"
+#include "TreeDump.h"
 #include "xmalloc.h"
 
 #include <assert.h>
@@ -53,6 +54,26 @@ static void printText(Sema *sema, void (*print)(Sema *, StringBuffer *)) {
   StringBuffer_done(&out);
 }
 
+/// What the driver writes of the bodies of functions while they are there.
+typedef struct BodyTexts {
+  /// Their part of the dump of the declarations; NULL if it is not asked for.
+  BodyDump *decls;
+  /// Their trees; NULL if they are not asked for.
+  TreeDump *trees;
+} BodyTexts;
+
+/// Write what is asked for of a function's body: a ParserBodyObserver.
+///
+/// \param context The BodyTexts.
+/// \param fn The function, with its body.
+static void addBody(void *context, const Decl *fn) {
+  const BodyTexts *texts = context;
+  if (texts->decls)
+    BodyDump_add(texts->decls, fn);
+  if (texts->trees)
+    TreeDump_addBody(texts->trees, fn);
+}
+
 /// The compile modes (-c and -fsyntax-only): run the parser over the translation unit; with
 /// -Xsubc-token-stream, or without a target, run only the token stream to the end of the file,
 /// which reports the errors of the tokens.
@@ -64,7 +85,8 @@ static void printText(Sema *sema, void (*print)(Sema *, StringBuffer *)) {
 ///   an error unless DriverOptions::tokenStreamOnly. With DriverOptions::debug every token of the
 ///   stream is printed to stderr, with PrintPreprocessed_debugCToken(), as it is consumed. The
 ///   outputs for tests go to stdout after the parse: the dump of the declarations, whatever the
-///   errors, the layout assertions and the bit-field objects, both empty after an error.
+///   errors, then the trees, the layout assertions and the bit-field objects, all three empty after
+///   an error.
 static void
 compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const DriverOptions *opts) {
   SourceMgr *sm = PP_getSourceMgr(pp);
@@ -83,16 +105,21 @@ compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const DriverOptions
       Parser_setTokenObserver(&parser, debugParsedToken, sm);
     BodyDump bodies;
     BodyDump_init(&bodies, &sema);
-    if (opts->dumpDecls)
-      Parser_setBodyObserver(&parser, BodyDump_add, &bodies);
+    TreeDump trees;
+    TreeDump_init(&trees, &sema);
+    BodyTexts texts = {opts->dumpDecls ? &bodies : NULL, opts->dumpTrees ? &trees : NULL};
+    if (texts.decls || texts.trees)
+      Parser_setBodyObserver(&parser, addBody, &texts);
     Parser_parseTranslationUnit(&parser);
-    if (opts->dumpDecls) {
-      StringBuffer out;
-      StringBuffer_init(&out);
+    StringBuffer out;
+    StringBuffer_init(&out);
+    if (opts->dumpDecls)
       DeclDump_print(&sema, &bodies, &out);
-      fwrite(out.data, 1, out.length, stdout);
-      StringBuffer_done(&out);
-    }
+    if (opts->dumpTrees)
+      TreeDump_print(&trees, &out);
+    fwrite(out.data, 1, out.length, stdout);
+    StringBuffer_done(&out);
+    TreeDump_done(&trees);
     BodyDump_done(&bodies);
     if (opts->layoutAsserts)
       printText(&sema, LayoutAssert_print);

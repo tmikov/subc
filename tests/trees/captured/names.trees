@@ -1,0 +1,28 @@
+trees
+0	VarDecl	name=x	file=names.c	type=int	decl=5
+1	null
+0	TypedefDecl	name=T	file=names.c	type=int	decl=6
+0	VarDecl	name=pointer	file=names.c	type=T *	decl=7
+1	null
+0	FunctionDecl	name=shadows	file=names.c	type=void (void)	decl=8
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=x	type=int	decl=1
+4	IntegerLiteral	type=int	category=prvalue	value=0
+2	BinaryOperator	type=int	category=prvalue	op==
+3	DeclRefExpr	type=int	category=lvalue	decl=1	declkind=VarDecl	name=x	decltype=int
+3	IntegerLiteral	type=int	category=prvalue	value=1
+2	CompoundStmt
+3	DeclStmt
+4	VarDecl	name=x	type=int	decl=2
+5	IntegerLiteral	type=int	category=prvalue	value=0
+3	DeclStmt
+4	TypedefDecl	name=T	type=long	decl=3
+3	BinaryOperator	type=int	category=prvalue	op==
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=VarDecl	name=x	decltype=int
+4	IntegerLiteral	type=int	category=prvalue	value=2
+3	DeclStmt
+4	VarDecl	name=hidden	type=T	desugared=long	decl=4
+5	ImplicitCastExpr	type=T	desugared=long	category=prvalue	cast=IntegralCast
+6	IntegerLiteral	type=int	category=prvalue	value=3
+end	functions=1	declarations=4	nodes=26

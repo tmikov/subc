@@ -14,7 +14,8 @@
 /// `switch` to its `case`s: only the parts of a statement make the tree.
 ///
 /// Statements nest as deep as the source writes them (`else if`, `case` after `case`), so that
-/// nothing may walk them by recursion: StmtWalk does it for everyone.
+/// nothing may walk them by recursion: StmtWalk does it for those who want the statements alone,
+/// TreeWalk (Tree.h) for those who want what is in them too.
 
 #include "BumpAlloc.h"
 #include "Expr.h"

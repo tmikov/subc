@@ -675,8 +675,21 @@ static void testNotEvaluable(void) {
   StringBuffer_init(&sb);
   StringBuffer_appendSprintf(
       &sb, "error 1:1 constant expression cannot be evaluated on this host / %s", note);
+  StringBuffer chosen;
+  StringBuffer_init(&chosen);
+  StringBuffer_appendSprintf(
+      &chosen,
+      "error 1:1 constant expression cannot be evaluated on this host / note 1:27%s",
+      note + strlen("note 1:1"));
   ConstRow rows[] = {
       {CONST_ENUMERATOR, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
+      {CONST_ENUMERATOR,
+       "__builtin_constant_p(1) ? (int)1.0L : 2",
+       CONST_STATUS_INVALID,
+       "",
+       "",
+       chosen.data,
+       chosen.data},
       {CONST_ALIGNMENT, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
       {CONST_ARRAY_SIZE_FILE, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
       {CONST_ENUMERATOR, "sizeof(1.0L) == sizeof(long double)", CONST_STATUS_ICE, "1", "", "", ""},
@@ -688,8 +701,12 @@ static void testNotEvaluable(void) {
        "",
        "warning 1:1 expression is not an integer constant expression; folding it to a constant "
        "is a GNU extension"},
+      // Clang has the warning here too: the literal is out of the range of `int`, which this host
+      // cannot tell.
+      {CONST_ENUMERATOR, "0 && (int)1e300L", CONST_STATUS_ICE, "0", "", "", ""},
   };
   checkConstRows(target, rows, sizeof(rows) / sizeof(rows[0]));
+  StringBuffer_done(&chosen);
 
   // The declaration is kept, invalid.
   ParserFixture f;
@@ -733,11 +750,277 @@ static void testNotEvaluable(void) {
   ParserFixture_done(&f);
 }
 
+/// `__builtin_constant_p` over values this host cannot compute: whether the operand is a constant
+/// is known without its value, but where that value selects what is evaluated, or a zero has no
+/// result, and there the answer is an error where it is required, not a guess.
+static void testUnknownConstantP(void) {
+  static const struct {
+    /// The operand.
+    const char *operand;
+    /// Clang's answer.
+    int value;
+  } rows[] = {
+      {"1.0L", 1},
+      {"(int)1.0L", 1},
+      {"(_Bool)1.0L", 1},
+      {"(float)1.0L", 1},
+      {"1.0L + 1", 1},
+      {"-1.0L", 1},
+      {"1.0L / 0", 1},
+      {"(int)1.0L / 1", 1},
+      {"(int)1.0L / 0", 0},
+      {"(_Complex int)1.0L / 0", 0},
+      {"1 << (int)99.0L", 1},
+      {"1.0L == 2.0L", 1},
+      {"(1.0L, 2)", 1},
+      {"(_Complex long double)1.0L", 1},
+      {"kl", 1},
+      {"1.0L ? 1 : 2.0", 1},
+      {"1.0L && 2.0L", 1},
+      {"0 && (1.0L ? 1 : i)", 1},
+      {"1 ? 2.0L : (1.0L ? 1 : i)", 1},
+      {"1.0L ? i : j", 0},
+      {"1.0L * i", 0},
+      {"(int)1.0L + i", 0},
+      {"(1.0L, i)", 0},
+      {"(void)1.0L", 0},
+      {"(void)(1.0L || i)", 0},
+      {"__builtin_fabsl(-1.0L)", 1},
+      {"__builtin_isnan(1.0L)", 1},
+      {"__builtin_popcount((int)3.0L)", 1},
+      {"__builtin_fpclassify(0, 1, 2, 3, 4, 1.0L)", 1},
+      {"__builtin_constant_p(1.0L)", 1},
+      {"i", 0},
+      {"&i", 0},
+      {"\"abc\"", 1},
+  };
+  StringBuffer src;
+  ParserFixture f;
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const char *e = rows[i].operand;
+    int value = rows[i].value;
+    printf("  row: %s\n", e);
+    StringBuffer_init(&src);
+    StringBuffer_append(&src, "int i, j; const long double kl = 1.0L;\n");
+    StringBuffer_appendSprintf(&src, "enum { E = __builtin_constant_p(%s) };\n", e);
+    StringBuffer_appendSprintf(&src, "_Static_assert(E == %d, \"\");\n", value);
+    StringBuffer_appendSprintf(&src, "int a[1 + __builtin_constant_p(%s)];\n", e);
+    StringBuffer_appendSprintf(&src, "int s = __builtin_constant_p(%s) ? 3 : 4;\n", e);
+    ParserFixture_init(&f, "aarch64-linux-gnu", src.data);
+    ParserFixture_parse(&f);
+    // Clang's warnings about some of the operands need the value.
+    TEST_ASSERT(SourceMgr_getErrorCount(&f.pp.tsm.sm) == 0, "no error");
+    TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+    ParserFixture_expectType(&f, "a", value ? "int[2]" : "int[1]");
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+
+  static const char *const depending[] = {
+      "1.0L ? 1 : i",
+      "1.0L ?: i",
+      "1.0L && i",
+      "1.0L || i",
+      "1 / (int)1.0L",
+      "1 % (int)1.0L",
+      "(_Complex int)1 / (int)1.0L",
+      "((void)(1.0L || i), 2)",
+      "((void)(1.0L || i), 1) ? 2 : 3",
+      "1 && (1.0L || i)",
+      "1.0L ? (1.0L || i) : 2",
+      "1 + (int)(1.0L ? 1 : i)",
+      "__builtin_clz((int)1.0L)",
+      "__builtin_ctz((int)1.0L)",
+      "__builtin_memcmp(\"a\", \"b\", (int)1.0L)",
+      "__builtin_strncmp(\"a\", \"b\", (int)1.0L)",
+      "__builtin_is_aligned(16, (int)16.0L)",
+      "__builtin_fpclassify(0, 1, i, 3, 4, 1.0L)",
+  };
+  for (size_t i = 0; i < sizeof(depending) / sizeof(depending[0]); ++i) {
+    printf("  row: %s\n", depending[i]);
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(&src, "int i; enum { E = __builtin_constant_p(%s) };", depending[i]);
+    ParserFixture_init(&f, unfoldableTarget(), src.data);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(
+        &f,
+        "error 1:19 constant expression cannot be evaluated on this host / note 1:19 cannot "
+        "compute a value of type 'long double' on this host, whose format for it differs from the "
+        "target's");
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+}
+
+/// The memory order of an atomic operation that this host cannot compute is not checked.
+static void testUnknownMemoryOrder(void) {
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "aarch64-linux-gnu",
+      "int x;\n"
+      "int f(void) { return __atomic_load_n(&x, __builtin_isnan(1.0L)); }\n"
+      "int g(void) { return __atomic_load_n(&x, (int)5.0L); }\n");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(&f, "");
+  ParserFixture_done(&f);
+}
+
+/// Where Clang takes only an integer constant expression without a word, an operand that is not
+/// evaluated and is one only there, as it depends on a `long double` that hosts other than AArch64
+/// Linux cannot compute: an enumerator, the width of a bit-field, a `case` and `_Static_assert`
+/// without the folding warning of -pedantic, a null pointer constant, the bound of an array that is
+/// not variable, and the operand of a conditional beside a pointer. The diagnostics are those of
+/// a host that computes the value too.
+static void testUnknownNotEvaluated(void) {
+  // `__extension__`: without the warning on the operator itself.
+  static const char *const rows[] = {
+      "0 && __extension__(__builtin_isnan(1.0L) ?: 1 / 0)",
+      "0 && (__builtin_isnan(1.0L) ? 1 : 1 / 0)",
+      "0 && (__builtin_isfinite(1.0L) ? 1 / 0 : 1)",
+      "0 && (__builtin_isnan(1.0L) && 1 / 0)",
+      "0 && (__builtin_isnan(1.0L) || 1 / 0)",
+      "0 && (int)1.5L",
+      "0 && (_Bool)__extension__(1.5L)",
+      "0 && ((int)1.5L ? 1 / 0 : 1)",
+  };
+  StringBuffer src, diags;
+  StringBuffer_init(&src);
+  StringBuffer_init(&diags);
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const char *e = rows[i];
+    printf("  row: %s\n", e);
+    StringBuffer_clear(&src);
+    StringBuffer_appendSprintf(&src, "enum { E = %s };\n", e);
+    StringBuffer_appendSprintf(&src, "struct { int b : 1 + (%s); } s;\n", e);
+    StringBuffer_appendSprintf(
+        &src, "int f(int i) { switch (i) { case %s: return 1; } return 0; }\n", e);
+    StringBuffer_appendSprintf(&src, "_Static_assert(!(%s), \"m\");\n", e);
+    StringBuffer_appendSprintf(&src, "int *p = (%s);\n", e);
+    StringBuffer_appendSprintf(&src, "int a[1 + (%s)];\n", e);
+    StringBuffer_appendSprintf(&src, "int x; __typeof__(x ? &x : (%s)) q;\n", e);
+    StringBuffer_clear(&diags);
+    const char *division = strchr(e, '/');
+    if (division)
+      StringBuffer_appendSprintf(
+          &diags, "warning 5:%d division by zero is undefined / ", (int)(division - e) + 11);
+    StringBuffer_append(
+        &diags,
+        "warning 5:10 expression which evaluates to zero treated as a null pointer constant of "
+        "type 'int *'");
+    ParserFixture f;
+    ParserFixture_initWith(&f, "aarch64-linux-gnu", src.data, PARSER_FIXTURE_PEDANTIC);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, diags.data);
+    ParserFixture_expectType(&f, "a", "int[1]");
+    ParserFixture_done(&f);
+  }
+  StringBuffer_done(&diags);
+  StringBuffer_done(&src);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A choice by __builtin_constant_p
+
+/// `__builtin_constant_p(x) ? a : b`, the condition in parentheses, casts or selections: an
+/// integer constant expression if it folds, whatever its operands are, also one that is not
+/// evaluated; what is undefined in it has no note. Not so with another operator over the call, nor
+/// for GNU `a ?: b`. Under -pedantic.
+static void testConstantPChoice(void) {
+  static const struct {
+    /// The source.
+    const char *src;
+    /// Clang's diagnostics.
+    const char *diags;
+  } rows[] = {
+      {"enum { E = __builtin_constant_p(1.0) ? (int)(1.0 + 1.0) : i };", ""},
+      {"enum { E = __builtin_constant_p(i) ? i : (0, 2) };",
+       "warning 2:43 left operand of comma operator has no effect"},
+      {"enum { E = (long)(__extension__ __builtin_constant_p(1)) ? 3 : i };", ""},
+      {"enum { E = 1 + (__builtin_constant_p(1) ? __builtin_constant_p(i) ? i : 2 : i) };", ""},
+      {"enum { E = 0 && (__builtin_constant_p(1) ? 3 : i) };",
+       "warning 2:14 use of logical '&&' with constant operand / note 2:14 use '&' for a "
+       "bitwise operation / note 2:14 remove constant to silence this warning"},
+      {"enum { E = 0 && (__builtin_constant_p(1) ? 1 / 0 : 3) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = __builtin_constant_p(1) ? 1 / 0 : 3 };",
+       "error 2:12 expression is not an integer constant expression / note 2:40 division "
+       "by zero"},
+      {"enum { E = __builtin_constant_p(1) ? i : 3 };",
+       "error 2:38 expression is not an integer constant expression"},
+      {"enum { E = __builtin_constant_p(1) ? 1 << 40 : i };", ""},
+      {"enum { E = __builtin_constant_p(1) ? 2147483647 + 1 : i };",
+       "warning 2:49 overflow in expression; result is -2147483648 with type 'int'"},
+      {"enum { E = __builtin_constant_p(1) ? (long)&i : 0 };",
+       "error 2:12 expression is not an integer constant expression"},
+      {"enum { E = (int)(__builtin_constant_p(1) ? 1.5 : 0) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = (int)(1.0 + 1.0) + (__builtin_constant_p(1) ? 1 << 40 : i) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = (int)(1.0 + 1.0) + (1 << 33) + (__builtin_constant_p(1) ? 1 << 40 : "
+       "i) };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension / note 2:34 shift count 33 >= width of type 'int' "
+       "(32 bits)"},
+      {"enum { E = (int)(1.0 + 1.0) + (__builtin_constant_p(1) ? 1 / 0 : i) };",
+       "error 2:12 expression is not an integer constant expression / note 2:60 division "
+       "by zero"},
+      {"enum { E = !__builtin_constant_p(i) ? 3 : i };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a "
+       "constant is a GNU extension"},
+      {"enum { E = __builtin_constant_p(1) ?: i };",
+       "warning 2:37 use of GNU ?: conditional expression extension, omitting middle "
+       "operand / warning 2:12 expression is not an integer constant expression; folding "
+       "it to a constant is a GNU extension"},
+      {"enum { E = __builtin_choose_expr(__builtin_constant_p(1) ? 1 : i, 3, 4) };", ""},
+      {"_Static_assert(__builtin_constant_p(1) ? 1 : i, \"\");", ""},
+      {"struct { int b : __builtin_constant_p(1) ? 3 : i; } s;", ""},
+      {"int f(int n) { switch (n) { case __builtin_constant_p(1) ? 3 : i: return 1; } "
+       "return 0; }",
+       ""},
+      {"int a[__builtin_constant_p(1) ? 2 : i];", ""},
+      {"_Alignas(__builtin_constant_p(1) ? 8 : i) int a;", ""},
+      {"int *p = __builtin_constant_p(i) ? i : 0;",
+       "warning 2:10 expression which evaluates to zero treated as a null pointer "
+       "constant of type 'int *'"},
+      {"enum { E = __builtin_popcount(1) ? 3 : i };",
+       "warning 2:12 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {"__typeof__(i ? &i : (__builtin_constant_p(1) ? (long)&i : 0)) p;",
+       "warning 2:14 pointer/integer type mismatch in conditional expression ('int *' and 'long')"},
+      {"int *p = __builtin_constant_p(i) ? 0 : i;",
+       "error 2:6 incompatible integer to pointer conversion initializing 'int *' with "
+       "an expression of type 'int' / error 2:10 initializer element is not a "
+       "compile-time constant"},
+      {"__typeof__(i ? &i : (__builtin_constant_p(1) ? 0 : i)) p;", ""},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    printf("  row: %s\n", rows[i].src);
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(&src, "int i;\n%s", rows[i].src);
+    ParserFixture f;
+    ParserFixture_initWith(&f, "x86_64-linux-gnu", src.data, PARSER_FIXTURE_PEDANTIC);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, rows[i].diags);
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+  TEST_PASS();
+}
+
 int test_sema_const_main(void) {
   testReportingContexts();
   testQuietContexts();
   testArrayDeclarations();
   testAlignAs();
   testNotEvaluable();
+  testUnknownConstantP();
+  testUnknownMemoryOrder();
+  testUnknownNotEvaluated();
+  testConstantPChoice();
   return 0;
 }

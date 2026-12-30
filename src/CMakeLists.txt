@@ -77,6 +77,7 @@ add_library(c99core STATIC
     SemaConstAddress.c
     SemaConstRead.c
     SemaConstBuiltin.c
+    SemaConstUnknown.c
     SemaConstCheck.c
     SemaConstStatic.c
     SemaConstInit.c
@@ -92,6 +93,7 @@ add_library(c99core STATIC
     SemaExprRef.c
     SemaExprTrait.c
     SemaExprWarn.c
+    SemaSideEffects.c
     SemaField.c
     SemaFunction.c
     SemaDecl.c
@@ -117,7 +119,11 @@ add_library(c99core STATIC
     SemaType.c
     Expr.c
     Stmt.c
+    Tree.c
     StmtDump.c
+    TreeDump.c
+    TreeDumpDecl.c
+    TreeDumpExpr.c
     ExprPrint.c
     Init.c
     InitDump.c

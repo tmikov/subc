@@ -1,0 +1,19 @@
+trees
+0	VarDecl	name=first	file=own/files.c	type=int	decl=2
+1	null
+0	VarDecl	name=in_header	file=files.h	type=int	decl=3
+1	null
+0	VarDecl	name=second	file=own/files.c	type=int	decl=1
+1	null
+0	FunctionDecl	name=made_by_macro	file=own/files.c	type=int (void)	storage=static	inline=1	decl=4
+1	CompoundStmt
+2	ReturnStmt
+3	IntegerLiteral	type=int	category=prvalue	value=1
+0	VarDecl	name=in_header_again	file=files.h	type=int	decl=5
+1	null
+0	FunctionDecl	name=third	file=own/files.c	type=int (void)	decl=6
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=1	declkind=VarDecl	name=second	decltype=int
+end	functions=2	declarations=6	nodes=17

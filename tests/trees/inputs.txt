@@ -1,0 +1,60 @@
+# The C files whose trees in subc are compared with Clang's by utils/compare-trees.py, which
+# describes the words after a name. What a run compares is in expected.txt, which it writes itself.
+# Together they have each kind of node that subc makes: tests/trees/test_tree_kinds.py tells where.
+# None includes a header.
+
+inputs/anonymous-records.c
+inputs/atomics.c
+inputs/attributes.c
+inputs/bit-field-promotions.c
+inputs/bit-fields.c
+inputs/block-declarations.c
+inputs/builtins.c
+inputs/calls.c
+inputs/complex.c
+inputs/composite-types.c
+inputs/compound-literals.c
+inputs/declarations.c
+inputs/elvis.c
+inputs/explicit-casts.c
+inputs/extensions.c
+inputs/implicit-casts.c
+inputs/initializers.c
+inputs/literals.c
+inputs/null-pointers.c
+inputs/old-style.c
+inputs/operators.c
+inputs/other-names.c
+inputs/pragmas.c
+inputs/predefined-identifiers.c
+inputs/qualified-operands.c
+inputs/statements.c
+inputs/tag-scopes.c
+inputs/type-operators.c
+inputs/typeof.c
+inputs/vla.c
+inputs/wide-types.c
+
+# Both compilers refuse the names of sections, and Clang aliases, for macOS.
+inputs/sections-and-aliases.c targets=x86_64-linux-gnu,aarch64-linux-gnu
+# Clang refuses objects of threads for the names of the macOS targets, which have no version.
+inputs/thread-local.c targets=x86_64-linux-gnu,aarch64-linux-gnu
+# Clang 23 ignores `const` and `pure` on what is no function, with a warning.
+inputs/pure-pointers.c clang=18
+# In Clang 18 the constants that fit into `int` have that type, and so have the operators over them;
+# in Clang 23 and in subc all have the type of the enumeration.
+inputs/wide-enumerations.c clang=23
+
+# These have forms of GNU C and of Clang's that subc does not support yet. When it does, a line of
+# one is to lose its `#`, with `targets=x86_64-linux-gnu` for gnu-asm.c and gnu-float128.c.
+# inputs/gnu-asm.c: `asm` as a statement and at file scope, registers of objects
+# inputs/gnu-auto-type.c: `__auto_type`
+# inputs/gnu-case-ranges.c: ranges of `case`
+# inputs/gnu-complex.c: `__real__`, `__imag__`, imaginary constants, `__builtin_complex`
+# inputs/gnu-float128.c: `__float128` and its constants
+# inputs/gnu-labels.c: `&&label`, `goto *`, `__label__`
+# inputs/gnu-source-location.c: `__builtin_LINE` and the like, `__builtin_elementwise_abs`
+# inputs/gnu-spellings.c: `$`, universal characters and UTF-8 in names, `\e`
+# inputs/gnu-statement-expressions.c: `({ })`
+# inputs/gnu-threads.c: `__thread`, the attribute `musttail`
+# inputs/gnu-vectors.c: the attribute `vector_size`, and the operators on vectors

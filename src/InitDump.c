@@ -314,7 +314,9 @@ static void referToLists(Dump *d, const Init *list) {
   d->children_.used = kept * sizeof(InitLine);
 }
 
-/// Put the lines under a node on the stack of the walk, the first one on top.
+/// Put the lines under a node on the stack of the walk, the first one on top. Not one for each
+/// child that Tree_childAt() (Tree.h) gives: the members of a structure are all looked at, those
+/// after the last one set too, and consecutive subobjects that hold the same have one line.
 ///
 /// \param d The dump.
 /// \param init A list, an update or an INIT_ATOMIC.

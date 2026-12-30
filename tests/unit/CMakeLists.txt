@@ -97,6 +97,8 @@ add_executable(all_tests
     test_scope.c
     test_sema_types.c
     test_sema_decl.c
+    test_sema_expr_convert.c
+    test_sema_gnu_conditional.c
     test_parse_decl.c
     test_attr.c
     test_parse_expr.c
@@ -109,6 +111,8 @@ add_executable(all_tests
     test_parse_body_errors.c
     test_parse_stmt.c
     test_stmt.c
+    test_tree.c
+    test_tree_dump.c
     test_sema_const.c
     test_type_size.c
     test_type_size_limit.c
@@ -184,6 +188,8 @@ add_test(NAME decl COMMAND all_tests decl)
 add_test(NAME scope COMMAND all_tests scope)
 add_test(NAME sema_types COMMAND all_tests sema_types)
 add_test(NAME sema_decl COMMAND all_tests sema_decl)
+add_test(NAME sema_expr_convert COMMAND all_tests sema_expr_convert)
+add_test(NAME sema_gnu_conditional COMMAND all_tests sema_gnu_conditional)
 add_test(NAME parse_decl COMMAND all_tests parse_decl)
 add_test(NAME attr COMMAND all_tests attr)
 add_test(NAME parse_expr COMMAND all_tests parse_expr)
@@ -191,6 +197,8 @@ add_test(NAME parse_expr_warn COMMAND all_tests parse_expr_warn)
 add_test(NAME parse_expr_forms COMMAND all_tests parse_expr_forms)
 add_test(NAME parse_atomic COMMAND all_tests parse_atomic)
 add_test(NAME stmt COMMAND all_tests stmt)
+add_test(NAME tree COMMAND all_tests tree)
+add_test(NAME tree_dump COMMAND all_tests tree_dump)
 add_test(NAME body_expr COMMAND all_tests body_expr)
 add_test(NAME sema_attr COMMAND all_tests sema_attr)
 add_test(NAME sema_knr COMMAND all_tests sema_knr)

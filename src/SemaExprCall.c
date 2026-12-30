@@ -18,21 +18,24 @@
 // Calls
 
 /// The default argument promotions (C11 6.5.2.2p6) of an argument without a parameter: its
-/// default conversions, the integer promotions, `float` to `double`; an argument of an
-/// incomplete type is Clang's `argument type 'T' is incomplete`.
+/// default conversions, the integer promotions, `float` to `double`, or as much of that as the
+/// function takes; an argument of an incomplete type is Clang's `argument type 'T' is incomplete`,
+/// whatever the function takes.
 ///
 /// \param s The state.
-/// \param e The argument (must not be NULL).
+/// \param arg The argument (must not be NULL).
+/// \param passing What the function takes.
 /// \return its conversion, or NULL after an error.
-static Expr *promoteArgument(Sema *s, Expr *e) {
-  e = Sema_usualUnaryConversion(s, e);
+static Expr *promoteArgument(Sema *s, Expr *arg, VariadicPassing passing) {
+  Expr *e =
+      passing == PASS_PROMOTED ? Sema_usualUnaryConversion(s, arg) : Sema_defaultConversion(s, arg);
   if (!e)
     return NULL;
   if (QualType_kind(e->type) == TY_VOID || !QualType_isComplete(e->type)) {
     Sema_errorIncomplete(s, e->range.start, e->type, "argument type %T is incomplete", e->type);
     return NULL;
   }
-  if (QualType_kind(e->type) == TY_FLOAT)
+  if (passing == PASS_PROMOTED && QualType_kind(e->type) == TY_FLOAT)
     e = Sema_implicitCast(s, e, Sema_builtinType(s, TY_DOUBLE), CAST_FLOATING);
   return e;
 }
@@ -122,7 +125,8 @@ static bool checkArgumentCount(
 /// Convert the arguments of a call to a function with a prototype: each one with a parameter by
 /// the assignment conversion (its parameter's type complete, else Clang's `argument type 'T' is
 /// incomplete`; none if an error leaves something of it unknown), with the note at the parameter
-/// of the function the call names; the others by the default argument promotions.
+/// of the function the call names; the others by the default argument promotions, or as the builtin
+/// function takes them (see Sema_variadicPassing()).
 ///
 /// \param s The state.
 /// \param fnType The function type.
@@ -133,12 +137,15 @@ static bool checkArgumentCount(
 static bool
 convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned count) {
   size_t params = FunctionType_paramCount(fnType);
+  VariadicPassing passing = Sema_variadicPassing(fn);
   bool ok = true;
   for (unsigned i = 0; i < count; ++i) {
     if (i >= params) {
-      args[i] = promoteArgument(s, args[i]);
-      Sema_checkArrayAccess(s, args[i]);
-      ok = ok && args[i];
+      Expr *promoted = promoteArgument(s, args[i], passing);
+      Sema_checkArrayAccess(s, promoted);
+      if (!promoted || passing != PASS_AS_WRITTEN)
+        args[i] = promoted;
+      ok = ok && promoted;
       continue;
     }
     QualType pt = QualType_unqualified(FunctionType_paramAsWritten(fnType, i));
@@ -222,7 +229,7 @@ static const Decl *parsedDefinition(const Decl *fn) {
 /// Clang, for which that declaration has a prototype, then has errors about the number too. Without
 /// such parameters arguments are `passing arguments to 'f' without a prototype is deprecated in all
 /// versions of C and is not supported in C23` at the `(`. The other arguments get the default
-/// argument promotions.
+/// argument promotions, or what the builtin function takes (see Sema_variadicPassing()).
 ///
 /// \param s The state.
 /// \param fn The function the call names (see calleeDecl()), or NULL.
@@ -277,12 +284,13 @@ static bool convertUnprototyped(
     }
   }
   size_t params = listed ? FunctionType_paramCount(fn->type) : 0;
+  VariadicPassing passing = Sema_variadicPassing(fn);
   for (unsigned i = 0; i < count; ++i) {
     QualType type = {NULL, 0};
     if (i < params)
       type = FunctionType_paramAsWritten(fn->type, i);
     if (i >= params) {
-      args[i] = promoteArgument(s, args[i]);
+      args[i] = promoteArgument(s, args[i], passing);
     } else {
       AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
       const Decl *p = chosen && i < fn->u.function.paramCount ? fn->u.function.params[i] : NULL;
@@ -378,12 +386,10 @@ static Expr *checkedCall(
     free(converted);
     if (!chosen)
       return NULL;
-    callee = Sema_makeDeclRef(s, chosen, named->range);
-    callee->kind = EXPR_DECL_REF;
-    Sema_useDecl(s, chosen, named->range.start);
+    callee = Sema_referToChosen(s, callee, chosen);
   }
   const Decl *noted = calleeDecl(callee);
-  named = Expr_ignoreParens(callee);
+  named = Expr_ignoreParensAndSelections(callee);
   const Decl *fn = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION
       ? named->u.declRef.decl
       : NULL;
@@ -412,7 +418,8 @@ static Expr *checkedCall(
     if (!Sema_checkCustomBuiltinCall(s, builtin, callee, args, count, rparen.start))
       return NULL;
   } else if (fn && Sema_isTypecheckedBuiltin(fn)) {
-    TypecheckedCall call = {named->range, args, count, rparen.start, {0}, NULL};
+    TypecheckedCall call = {
+        named->range, callee->range.start, args, count, rparen.start, {0}, NULL};
     if (!Sema_checkTypecheckedBuiltinCall(s, fn, &call))
       return NULL;
     ret = call.result;

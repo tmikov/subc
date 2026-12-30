@@ -1,0 +1,78 @@
+trees
+0	EnumDecl	name=Wide	file=operands.c	decl=10	complete=1
+1	EnumConstantDecl	name=W0	type=unsigned int	decl=2	value=0
+1	EnumConstantDecl	name=W1	type=unsigned int	decl=3	value=2147483648
+0	FunctionDecl	name=wide_enumeration	file=operands.c	type=long (int)	decl=11
+1	ParmVarDecl	name=x	type=int	decl=1
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=long	category=prvalue	cast=IntegralCast
+4	ConditionalOperator	type=unsigned int	category=prvalue
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=1	declkind=ParmVarDecl	name=x	decltype=int
+5	DeclRefExpr	type=unsigned int	category=prvalue	decl=2	declkind=EnumConstantDecl	name=W0	decltype=unsigned int
+5	DeclRefExpr	type=unsigned int	category=prvalue	decl=3	declkind=EnumConstantDecl	name=W1	decltype=unsigned int
+0	EnumDecl	name=Enumerator_tag	file=operands.c	decl=12	complete=1
+1	EnumConstantDecl	name=SIZE	type=int	decl=13	value=4
+1	EnumConstantDecl	name=NEXT	type=int	decl=14	value=5
+0	RecordDecl	name=Hidden	file=operands.c	decl=15	tag=struct	complete=1
+1	FieldDecl	name=m	type=int	decl=16
+0	FunctionDecl	name=constant_expr	file=operands.c	type=void (int)	decl=17
+1	ParmVarDecl	name=x	type=int	decl=4
+1	CompoundStmt
+2	SwitchStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=x	decltype=int
+3	CompoundStmt
+4	CaseStmt	constant=3
+5	BinaryOperator	type=int	category=prvalue	op=+
+6	IntegerLiteral	type=int	category=prvalue	value=1
+6	IntegerLiteral	type=int	category=prvalue	value=2
+5	null
+5	ReturnStmt
+6	null
+0	FunctionDecl	name=opaque_value	file=operands.c	type=int (int)	decl=18
+1	ParmVarDecl	name=x	type=int	decl=5
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryConditionalOperator	type=int	category=prvalue
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=ParmVarDecl	name=x	decltype=int
+4	OpaqueValueExpr	type=int	category=prvalue
+4	IntegerLiteral	type=int	category=prvalue	value=2
+0	FunctionDecl	name=complex_operand	file=operands.c	type=_Complex double (_Complex double, int)	decl=19
+1	ParmVarDecl	name=x	type=_Complex double	decl=6
+1	ParmVarDecl	name=y	type=int	decl=7
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=_Complex double	category=prvalue	op=*
+4	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=_Complex double	category=lvalue	decl=6	declkind=ParmVarDecl	name=x	decltype=_Complex double
+4	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=FloatingRealToComplex
+5	ImplicitCastExpr	type=double	category=prvalue	cast=IntegralToFloating
+6	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=ParmVarDecl	name=y	decltype=int
+0	FunctionDecl	name=complex_assignment	file=operands.c	type=void (_Complex double, int)	decl=20
+1	ParmVarDecl	name=x	type=_Complex double	decl=8
+1	ParmVarDecl	name=y	type=int	decl=9
+1	CompoundStmt
+2	CompoundAssignOperator	type=_Complex double	category=prvalue	op=-=	compute=_Complex double
+3	DeclRefExpr	type=_Complex double	category=lvalue	decl=8	declkind=ParmVarDecl	name=x	decltype=_Complex double
+3	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=FloatingRealToComplex
+4	ImplicitCastExpr	type=double	category=prvalue	cast=IntegralToFloating
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=9	declkind=ParmVarDecl	name=y	decltype=int
+0	FunctionDecl	name=type_trait_types	file=operands.c	type=int (void)	decl=21
+1	CompoundStmt
+2	ReturnStmt
+3	TypeTraitExpr	type=int	category=prvalue	types=int, long
+0	EnumDecl	name=Fixed	file=operands.c	decl=22	underlying=unsigned char	complete=1
+1	EnumConstantDecl	name=FIXED	type=unsigned char	decl=23	value=1
+0	EnumDecl	name=Wrapped	file=operands.c	decl=24	complete=1
+1	Attr	name=packed
+1	EnumConstantDecl	name=WRAPPED_MAX	type=unsigned long	decl=25	value=18446744073709551615
+1	EnumConstantDecl	name=WRAPPED	type=unsigned long	decl=26	value=0
+0	EnumDecl	name=Cut	file=operands.c	decl=27	complete=1
+1	Attr	name=mode
+1	EnumConstantDecl	name=CUT	type=int	decl=28	value=-1
+end	functions=6	declarations=12	nodes=76

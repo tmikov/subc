@@ -22,9 +22,9 @@
 /// type), neither for a redefinition, which is not one. `invalid` is there where Clang's
 /// declaration is invalid. `<attributes>` are what changes layout or the symbol, or what calls and
 /// scopes do with it: `packed`, `pure`, `const` and `warn_unused_result` (the marks of Decl, also
-/// those a builtin has), `cleanup=<function>`, `aligned=N` (the larger of `aligned` and
-/// `_Alignas`), `asm="name"` (`"`, `\` and non-printable bytes escaped). The line and the column
-/// are those of the name, without a file name.
+/// those a builtin has), `cleanup=<function>` (that of the first one), `aligned=N` (the larger of
+/// `aligned` and `_Alignas`), `asm="name"` (`"`, `\` and non-printable bytes escaped). The line and
+/// the column are those of the name, without a file name.
 ///
 /// `<layout>` is `size=N align=N` in bytes, for an object or a typedef of a complete type (the
 /// alignment of an object is the one its attributes give it; an array with an error in its bound,
@@ -32,7 +32,7 @@
 /// structure, a union or an enumeration; a declaration of a tag that is nowhere defined says
 /// `incomplete`. Under a definition, indented:
 ///
-///     member <name|(anonymous)> '<type>' offset=N [invalid] [warn_unused_result]
+///     member <name|(anonymous)> '<type>' offset=N [invalid] [pure] [const] [warn_unused_result]
 ///
 ///     member <name|(unnamed bit-field)> '<type>' bit-offset=N width=W [invalid]
 ///
@@ -42,8 +42,8 @@
 /// of the structure or union of the definition. They are listed there only: the line of the
 /// definition of the anonymous member's type has no members under it, so that nested anonymous
 /// members are listed once. Under a function its parameters:
-/// `param <name|(unnamed)> '<type>' [invalid] [warn_unused_result]`, those of its type, unnamed,
-/// where the declaration writes none (`F f;` after `typedef int F(int);`).
+/// `param <name|(unnamed)> '<type>' [invalid] [pure] [const] [warn_unused_result]`, those of its
+/// type, unnamed, where the declaration writes none (`F f;` after `typedef int F(int);`).
 ///
 /// What the declaration of an object or a typedef of variably modified type evaluates where it is
 /// reached is under it, first, in the order in which it does: `bound <expr>` for the bound of an

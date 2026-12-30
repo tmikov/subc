@@ -481,6 +481,11 @@ typedef struct Declarator {
   /// Whether it is the declarator of a function definition: its first derivation may then have
   /// an identifier list.
   bool isDefinition;
+  /// Whether it is one of a declaration without `typedef`, whose first derivation, if it is that of
+  /// a function, is that of the function it declares. Set by the parser.
+  bool mayDeclareFunction;
+  /// Where its derivations start on the parser's stack of them. Set by the parser.
+  size_t chunkStart;
   /// Whether an initializer follows. Set by the parser.
   bool hasInitializer;
   /// Whether parentheses that group a declarator were opened: in a type name, which has no name, an

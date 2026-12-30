@@ -1,0 +1,88 @@
+trees
+0	RecordDecl	name=S	file=members.c	decl=17	tag=struct	complete=1
+1	FieldDecl	name=a	type=int	decl=18
+0	FunctionDecl	name=shadowed_tag	file=members.c	type=int (void)	decl=19
+1	CompoundStmt
+2	DeclStmt
+3	RecordDecl	name=S	decl=1	tag=struct	complete=1
+4	FieldDecl	name=a	type=int	decl=2
+2	DeclStmt
+3	VarDecl	name=y	type=struct S	decl=3
+4	InitListExpr	type=struct S	category=prvalue
+5	IntegerLiteral	type=int	category=prvalue	value=2
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	MemberExpr	type=int	category=lvalue	name=a	index=0	decl=2
+5	DeclRefExpr	type=struct S	category=lvalue	decl=3	declkind=VarDecl	name=y	decltype=struct S
+0	FunctionDecl	name=parameter_tag	file=members.c	type=int (struct P *)	decl=20
+1	ParmVarDecl	name=p	type=struct P *	decl=5
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=-
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	MemberExpr	type=int	category=lvalue	name=b	arrow=1	index=1	decl=4
+6	ImplicitCastExpr	type=struct P *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=struct P *	category=lvalue	decl=5	declkind=ParmVarDecl	name=p	decltype=struct P *
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	MemberExpr	type=int	category=lvalue	name=b	arrow=1	index=1	decl=4
+6	ImplicitCastExpr	type=struct P *	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=struct P *	category=lvalue	decl=5	declkind=ParmVarDecl	name=p	decltype=struct P *
+0	RecordDecl	name=Listed	file=members.c	decl=21	tag=struct	complete=1
+1	FieldDecl	name=a	type=int	decl=22
+1	FieldDecl	name=b	type=int	decl=6
+0	FunctionDecl	name=listed_tag	file=members.c	type=int (struct Listed *)	decl=23
+1	ParmVarDecl	name=p	type=struct Listed *	decl=7
+1	CompoundStmt
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	MemberExpr	type=int	category=lvalue	name=b	arrow=1	index=1	decl=6
+5	ImplicitCastExpr	type=struct Listed *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=struct Listed *	category=lvalue	decl=7	declkind=ParmVarDecl	name=p	decltype=struct Listed *
+0	RecordDecl	name=Union	file=members.c	decl=24	tag=union	complete=1
+1	FieldDecl	name=i	type=int	decl=25
+1	FieldDecl	name=f	type=float	decl=9
+1	RecordDecl	type=struct (unnamed struct at members.c:9:31)	decl=26	tag=struct	complete=1
+2	FieldDecl	name=in	type=int	decl=27
+2	FieldDecl	name=inner	type=int	decl=12
+1	FieldDecl	type=struct (unnamed struct at members.c:9:31)	desugared=struct (unnamed at members.c:9:31)	decl=11
+0	FunctionDecl	name=union_member	file=members.c	type=float (void)	decl=28
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=u	type=union Union	decl=8
+4	InitListExpr	type=union Union	category=prvalue	field=f	decl=9
+5	ImplicitCastExpr	type=float	category=prvalue	cast=IntegralToFloating
+6	IntegerLiteral	type=int	category=prvalue	value=1
+3	VarDecl	name=v	type=union Union	decl=10
+4	InitListExpr	type=union Union	category=prvalue	field=	decl=11
+5	InitListExpr	type=struct (unnamed struct at members.c:9:31)	desugared=struct (unnamed at members.c:9:31)	category=prvalue
+6	ImplicitValueInitExpr	type=int	category=prvalue
+6	IntegerLiteral	type=int	category=prvalue	value=2
+2	ReturnStmt
+3	BinaryOperator	type=float	category=prvalue	op=+
+4	ImplicitCastExpr	type=float	category=prvalue	cast=LValueToRValue
+5	MemberExpr	type=float	category=lvalue	name=f	index=1	decl=9
+6	DeclRefExpr	type=union Union	category=lvalue	decl=8	declkind=VarDecl	name=u	decltype=union Union
+4	ImplicitCastExpr	type=float	category=prvalue	cast=IntegralToFloating
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	MemberExpr	type=int	category=lvalue	name=inner	index=1	decl=12
+7	MemberExpr	type=struct (unnamed struct at members.c:9:31)	desugared=struct (unnamed at members.c:9:31)	category=lvalue	name=	index=2	decl=11
+8	DeclRefExpr	type=union Union	category=lvalue	decl=10	declkind=VarDecl	name=v	decltype=union Union
+0	RecordDecl	file=members.c	type=struct (unnamed struct at members.c:20:1)	decl=29	tag=struct	complete=1
+1	FieldDecl	name=m	type=int	decl=13
+0	VarDecl	name=one	file=members.c	type=struct (unnamed struct at members.c:20:1)	desugared=struct (unnamed at members.c:20:1)	decl=14
+1	null
+0	RecordDecl	file=members.c	type=struct (unnamed struct at members.c:20:1)	decl=30	tag=struct	complete=1
+1	FieldDecl	name=n	type=int	decl=15
+0	VarDecl	name=other	file=members.c	type=struct (unnamed struct at members.c:20:1)	desugared=struct (unnamed at members.c:20:1)	decl=16
+1	null
+0	FunctionDecl	name=unnamed_tags	file=members.c	type=int (void)	decl=31
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	MemberExpr	type=int	category=lvalue	name=m	index=0	decl=13
+6	DeclRefExpr	type=struct (unnamed struct at members.c:20:1)	desugared=struct (unnamed at members.c:20:1)	category=lvalue	decl=14	declkind=VarDecl	name=one	decltype=struct (unnamed struct at members.c:20:1)
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	MemberExpr	type=int	category=lvalue	name=n	index=0	decl=15
+6	DeclRefExpr	type=struct (unnamed struct at members.c:20:1)	desugared=struct (unnamed at members.c:20:1)	category=lvalue	decl=16	declkind=VarDecl	name=other	decltype=struct (unnamed struct at members.c:20:1)
+end	functions=5	declarations=12	nodes=86

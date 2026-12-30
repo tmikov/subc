@@ -677,7 +677,7 @@ static void testLinearChain(void) {
     printf("  a chain to %s: %.3f s\n", kEnds[i], seconds);
     // The members, once: an offset and a type, a bit-field of three objects.
     TEST_ASSERT(lineCount(out.data) == 1 + 3 * 8000 + 1 + i * 5, "the lines of the chain");
-    TEST_ASSERT(seconds < 0.5, "the time is linear in the length of the chain");
+    TEST_ASSERT(seconds < TEST_MAX_SECONDS(0.5), "the time is linear in the length of the chain");
     ParserFixture_done(&f);
     StringBuffer_done(&out);
     StringBuffer_done(&src);

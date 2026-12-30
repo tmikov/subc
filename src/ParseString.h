@@ -38,6 +38,10 @@ typedef enum LiteralEncoding {
 LiteralEncoding ParseString_getEncoding(SMRange range, size_t *prefixLength);
 
 /// \param encoding An encoding.
+/// \return the prefix that names it, empty for LITERAL_ENCODING_ORDINARY.
+const char *ParseString_getPrefix(LiteralEncoding encoding);
+
+/// \param encoding An encoding.
 /// \param target The target, or NULL.
 /// \return the size in bytes of a code unit of \p encoding on \p target: 1 for
 ///   LITERAL_ENCODING_ORDINARY and LITERAL_ENCODING_UTF8, the size of wchar_t, char16_t and

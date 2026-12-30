@@ -49,7 +49,10 @@ cmake --install cmake-build-debug --prefix <dir>
 # stream's diagnostics on bare tokens use it).
 # Test-only, hidden too: with -Xsubc-dump-decls, -c and -fsyntax-only write the dump of the
 # file-scope declarations (the format is in src/DeclDump.h) to stdout after the parse, even after
-# errors, with the bodies of functions. With -Xsubc-layout-asserts, they write the layout
+# errors, with the bodies of functions. With -Xsubc-dump-trees, they write the typed trees of the
+# declarations and the bodies, a line for each node, named as in Clang's AST (the format is in
+# src/TreeDump.h), after that dump if both are given, nothing after an error. With
+# -Xsubc-layout-asserts, they write the layout
 # assertions (src/LayoutAssert.h: `_Static_assert`s on the layout of each type, the value and type
 # of each enumeration constant and the types of members and typedef names, and each object and
 # function declared once more, for a reference compiler to check after the preprocessed text) to
@@ -113,6 +116,44 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
     --parse --parse-cc clang --rejected utils/sweep-rejected.txt \
     --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
+
+# Compare subc's typed trees with Clang's (18 or 23; status 77 with another one), node by node:
+# every declaration of the file scope and every function body (its tests, with captured trees, are
+# in ctest, as `compare_trees_script`). What is meant to differ is a rule of utils/tree_rules.py,
+# and is counted; so is what one of the two outputs does not have. `-v` reports every difference and
+# not the first of each declaration, `--keep DIR` keeps the preprocessed text and subc's trees,
+# `--target` (repeated) names other targets (for macOS on Linux set SDKROOT,
+# tests/filecheck/Inputs/macos-bare-sdk will do). `--list FILE` has the inputs, a line each, with
+# `targets=`, `clang=` (versions) and `refuses=clang:"TEXT"` (or `subc:`), a compiler that must
+# refuse it and a part of its first message; `--expected FILE` has what a run over them compares,
+# the uses of each rule and what was not compared, exactly; `--floor FILE` with `--own DIR` what is
+# compared at least of the files in DIR, and the kinds of what was not; `--write-expected FILE`
+# writes either, if nothing else fails. An input, or a target, of which nothing is compared fails.
+python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
+    -I src -I external/hashmap --own src 'src/*.c'
+# In ctest: `trees_inputs`, the list tests/trees/inputs.txt on the four targets, with each known
+# version of Clang among several `--cc` (`--every-cc`), and `trees_own_sources`, src/*.c, with the
+# first known one; skipped (status 77) without one. `--exclude PATTERN` leaves inputs out. With
+# `--own DIR` only the declarations in DIR are judged and recorded (by the names in the line
+# markers: after a `#line` with another name a declaration is one of that file): what is found in
+# other files, the host's headers, is printed as "in other files" and fails only if nothing could be
+# compared (a body missing, nodes left out, output cut off, an unknown form). A changed input, dump
+# or rule changes the numbers of tests/trees/expected.txt: write them anew with both Clangs (18,
+# 23). Those of own.txt are the least; write it anew, once with each Clang, when the sources use a
+# rule or have a kind of what is not compared that is new, or after they have shrunk.
+SDKROOT=$PWD/tests/filecheck/Inputs/macos-bare-sdk python3 -B utils/compare-trees.py \
+    --subc cmake-build-debug/src/subc --cc clang --cc clang-23 --every-cc \
+    --target x86_64-linux-gnu --target aarch64-linux-gnu \
+    --target arm64-apple-macos --target x86_64-apple-macos \
+    --list tests/trees/inputs.txt --write-expected tests/trees/expected.txt
+python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
+    --target x86_64-linux-gnu --target aarch64-linux-gnu -I external/hashmap --own src \
+    --exclude 'src/*.templ.c' 'src/*.c' --write-expected tests/trees/own.txt
+
+# Write the captured trees of tests/trees/captured anew, after a change of the dump or of a C file
+# there (CLANG23 is a clang of LLVM 23)
+python3 -B tests/trees/fake_tree_tools.py --capture tests/trees/captured \
+    --subc cmake-build-debug/src/subc --clang clang CLANG23
 
 # Measure the layout fixtures with GCC and Clang and regenerate their expectations (x86-64
 # Linux only: needs gcc, aarch64-linux-gnu-gcc and clang; not part of ctest; its tests, with a
@@ -253,7 +294,8 @@ cmake --build cmake-build-debug --target gen-templates
   `overloadable` sets, `SemaExprAssign.c` the one assignment conversion of `=`, initializers and
   arguments, `SemaExprLvalue.c` modifiable lvalues, `SemaConvert.c` casts and the conversions of
   operands, `SemaExprConv.c` Clang's warnings about converted values and array bounds,
-  `SemaExprWarn.c` Clang's warnings about operators, `SemaWaiting.c` (`SemaContext.h`) how the
+  `SemaExprWarn.c` Clang's warnings about operators, `SemaSideEffects.c` the search for side effects
+  (Clang's HasSideEffects()), `SemaWaiting.c` (`SemaContext.h`) how the
   expression being parsed is evaluated, as Clang's evaluation contexts, the warnings about what a
   function does when it runs, which wait for the closing brace of its body, and what Clang gives
   when it builds the operand of a `sizeof` or `typeof` a second time, `SemaRecovery.c` the nodes of
@@ -265,11 +307,12 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaBuiltinAtomic.c` the atomic and other type-checked builtins, `SemaExprInternal.h` what they
   share, `SemaBuiltinInternal.h` the builtin functions, for the files that call, fold or declare
   them; the constant evaluator: `SemaConst.c` the walk (Clang's CheckICE() and values, no
-  recursion), `SemaConstAddress.c` lvalues and addresses, `SemaConstRead.c` the reads of constant
-  objects, compound literals and strings, `SemaConstBuiltin.c` the builtin calls the evaluator folds
-  (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
-  builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration context
-  and the overflow warnings, `SemaConstStatic.c` static initializers (Clang's
+  recursion), `SemaConstUnknown.c` whether a node has a value at all, where one this host
+  cannot compute decides it, `SemaConstAddress.c` lvalues and addresses, `SemaConstRead.c` the
+  reads of constant objects, compound literals and strings, `SemaConstBuiltin.c` the builtin calls
+  the evaluator folds (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the
+  alignment builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration
+  context and the overflow warnings, `SemaConstStatic.c` static initializers (Clang's
   isConstantInitializer()) and the values of constant objects, `SemaConstInit.c` the values of the
   nodes of an initializer, and what is left of an expression whose value later items with elided
   braces update, `SemaConstType.c` alignments and variably modified types folded,
@@ -278,10 +321,20 @@ cmake --build cmake-build-debug --target gen-templates
   arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
   InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
   `SemaInitUnion.c` the member a list initializes in a union, and what is gone when it changes,
-  `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
+  `SemaInitInternal.h` what they share), `Tree` (`Tree.h`, `Tree.c`: the children of each node of a
+  body, an expression, an initializer or a declaration, in the order of the source, with what each
+  is to its parent (a part, never evaluated, not chosen), the one place to add those of a new kind
+  to; the walk over them without recursion, and the bounds in a type as written. `SemaConst.c`,
+  `SemaExprConv.c`, `ExprPrint.c`, `InitDump.c` and `Init_release()` have lists of their own, and
+  say why), `DeclDump` (the text dump of the file-scope declarations
   with their layouts and initializers and what their types evaluate (`bound`, `typeof`), a test
   output of the driver; `InitDump.c` its initializers, `StmtDump` its function bodies,
-  `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `LayoutAssert` (the assertions
+  `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `TreeDump` (the trees of the
+  bodies and the declarations as text, a line for each node, for a comparison with Clang's JSON
+  AST, a test output of the driver; `TreeDump.h` documents the format, which a script reads: change
+  both together; `TreeDump.c` the walk, statements and initializers, `TreeDumpDecl.c` declarations
+  and attributes, `TreeDumpExpr.c` expressions, `TreeDumpInternal.h` what they share),
+  `LayoutAssert` (the assertions
   on the layouts and the declared types of the translation unit, for a reference compiler, and its
   bit-field objects, two test outputs of the driver), `DiagRecorder` (a `SourceMgr` observer that
   records diagnostics and reports them again, for the elements of a GNU range, with the warnings
@@ -359,6 +412,8 @@ cmake --build cmake-build-debug --target gen-templates
   function body of a parse while it is there) and `FloatFixture` (a
   `TypeTable` over one target, floating values written as their encodings, and a hostile
   floating-point environment). `test_parse_body_errors.c` breaks a token at a time of 60 functions.
+  A test with a limit of processor time takes it from `TEST_MAX_SECONDS()` (`test_common.h`), which
+  allows more under the address sanitizer.
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
@@ -374,6 +429,19 @@ cmake --build cmake-build-debug --target gen-templates
   `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
   share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
   `--parse` compiles as a JSON file says.
+- `tests/trees/` - `test_compare_trees.py`, the tests of `utils/compare-trees.py`: whole runs with
+  `fake_tree_tools.py`, which plays subc and Clang from `captured/` (C files with what the real ones
+  wrote for them), the differences nearest to each rule (`tree_nearest.py`), and, with
+  `tree_mutations.py`, a change of each field, key and node of the captured trees in turn, each of
+  which must be found (the ctest test `compare_trees_script`).
+  `inputs/` are C files without headers that have each kind of node; `inputs.txt` lists them, with
+  the targets and versions of those that are not for all, and names in comments the `gnu-*.c`, which
+  subc does not support yet; `expected.txt` is what a run over them compares and `own.txt` what one
+  over `src/` compares at least, with the rules it uses, both written by the script (the ctest tests
+  `trees_inputs` and `trees_own_sources`; the latter not on x86-64 macOS, whose headers have `asm`).
+  `test_tree_kinds.py` has a row for each enumerator of `ExprKind`, `ExprOp`, `CastKind`, `StmtKind`
+  and `InitKind`, by which node it shows in the inputs: a new one needs a row and an input, and a
+  `gnu-*.c` that subc takes is to be listed (the ctest test `trees_kinds`).
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
   format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `const:TYPE` and
   `volatile:TYPE` qualified ones, `typedef NAME[DIM]...` and `object NAME[DIM]...` arrays), and
@@ -406,8 +474,9 @@ cmake --build cmake-build-debug --target gen-templates
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
 - `utils/` - `reference_compilers.py` (what the scripts that run GCC and Clang on subc's output
-  share: the processes with their limits, what a compiler is by its macros, the parts of subc's
-  output, the compilation of the assertions and of the bit-field objects after a text),
+  share: the processes with their limits, their output read whole or as it comes, what a compiler is
+  by its macros, the parts of subc's output, the compilation of the assertions and of the bit-field
+  objects after a text),
   `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
   Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py` (each RUN line in a process group of its own, killed whole when it ends
@@ -420,7 +489,11 @@ cmake --build cmake-build-debug --target gen-templates
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
   results, the recorded rejections, refusals, totals and differences), `sweep_inventory.py` (what
-  subc must have asserted of a header, from Clang's JSON AST), `measure-layout.py` (measures the
+  subc must have asserted of a header, from Clang's JSON AST), `compare-trees.py` (compares subc's
+  trees with Clang's), `tree_clang.py` (reads Clang's JSON a declaration at a time and makes subc's
+  nodes of it: the tables of what is compared), `tree_subc.py` (reads `-Xsubc-dump-trees`),
+  `tree_compare.py` (the walk over both), `tree_rules.py` (the rules for what is meant to differ; it
+  reads `src/attrs.def` for the attributes that subc drops), `measure-layout.py` (measures the
   layout fixtures with GCC and Clang and writes `tests/layout/expected.txt`),
   `measure-consteval.py` (measures the constant cases with Clang 18 and writes
   `tests/consteval/expected.txt`; its header lists the problem names shared with the constant
