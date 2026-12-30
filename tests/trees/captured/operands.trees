@@ -66,7 +66,7 @@ trees
 1	CompoundStmt
 2	ReturnStmt
 3	TypeTraitExpr	type=int	category=prvalue	types=int, long
-0	EnumDecl	name=Fixed	file=operands.c	decl=22	complete=1
+0	EnumDecl	name=Fixed	file=operands.c	decl=22	underlying=unsigned char	complete=1
 1	EnumConstantDecl	name=FIXED	type=unsigned char	decl=23	value=1
 0	EnumDecl	name=Wrapped	file=operands.c	decl=24	complete=1
 1	Attr	name=packed

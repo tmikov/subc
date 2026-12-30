@@ -243,6 +243,8 @@ void TreeWriter_decl(TreeWriter *w, const Decl *decl, unsigned depth) {
   }
   if (isTag && QualType_kind(decl->type) != TY_ENUM)
     TreeDump_key(out, "tag", TypeKind_tagKeyword(QualType_kind(decl->type)));
+  else if (isTag && EnumType_isFixed(decl->type))
+    TreeDump_keyType(out, "underlying", EnumType_fixedType(decl->type));
   bool isDefinition = TreeDump_isTagDefinition(decl);
   TreeDump_keyFlag(out, "complete", isDefinition);
   TreeWriter_endNode(w);

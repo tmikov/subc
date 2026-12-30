@@ -75,9 +75,11 @@
 /// - `RecordDecl`: `tag=struct` or `tag=union`; the declaration that defines it has `complete=1`
 ///   and as children what is declared in it: `FieldDecl`s, `RecordDecl`s, `EnumDecl`s and
 ///   `StaticAssertDecl`s;
-/// - `EnumDecl`: `complete=1` and the `EnumConstantDecl`s, likewise. A tag declared in the value of
-///   an enumerator, `struct T` of `enum { X = sizeof(struct T { int m; }) }`, is a child of the
-///   `EnumDecl` in Clang; here it is a line of depth 0 after it, inside a body no line at all;
+/// - `EnumDecl`: `underlying`, the type written after its name (`enum E : short`), without
+///   qualifiers, on each declaration; `complete=1` and the `EnumConstantDecl`s, likewise. A tag
+///   declared in the value of an enumerator, `struct T` of `enum { X = sizeof(struct T { int m; })
+///   }`, is a child of the `EnumDecl` in Clang; here it is a line of depth 0 after it, inside a
+///   body no line at all;
 /// - `FieldDecl`: `width`, of a bit-field; no child;
 /// - `EnumConstantDecl`: `value`; no child, not even the expression of the value;
 /// - `StaticAssertDecl`: its condition; its message is not in the tree.

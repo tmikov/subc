@@ -422,7 +422,7 @@ FIELDS = {
     "ParmVarDecl": STORED,
     "TypedefDecl": VALUE,
     "RecordDecl": {**NAMED, "tagUsed": (TEXT, "tag"), "completeDefinition": (FLAG, "complete")},
-    "EnumDecl": {**NAMED, "fixedUnderlyingType": (OWN, None)},
+    "EnumDecl": {**NAMED, "fixedUnderlyingType": (SPELLING, "underlying")},
     "FieldDecl": {**VALUE, "isBitfield": (OWN, None)},
     "EnumConstantDecl": VALUE,
     "StaticAssertDecl": DECLARATION,
@@ -637,7 +637,8 @@ class Converter:
         elif action == TYPE:
             node.keys[key] = type_of(value)
         elif action == SPELLING:
-            node.keys[key] = self.spelling(value, f"the operand of a {node.kind}")
+            node.keys[key] = self.spelling(value, "an enumeration" if key == "underlying"
+                                           else f"the operand of a {node.kind}")
         elif value is True:
             node.keys[key] = "1"
 
@@ -997,8 +998,6 @@ class Converter:
                 self.after.append(other)
         if constants:
             node.keys["complete"] = "1"
-        if "fixedUnderlyingType" in j:
-            self.count_hidden("the type written after the name of an enumeration")
         # The value of one that has no expression is that of the one before it and one.
         value, values = -1, []
         for constant in constants:

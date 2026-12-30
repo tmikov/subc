@@ -59,6 +59,7 @@ FIELDS = {
     ("DeclRefExpr", "referencedDecl.type"): "its text is compared, the rest is the declaration's",
     ("InitListExpr", "field.type"): "that of the member is compared where it is declared",
     ("CleanupAttr", "cleanup_function.type"): "that of the function is, where it is declared",
+    ("EnumDecl", "fixedUnderlyingType.desugaredQualType"): "only the text is in subc's dump",
     ("FieldDecl", "isImplicit"): "a member is anonymous if it has no name",
 }
 # The parts of Clang's trees that subc's dump does not have, by the kind of the node and of the one
@@ -119,8 +120,6 @@ BY_RULE = [
      r"(?!a key).*"),
     ((18, 23), "clang", "union-update: subc's dump does not have the whole",
      r"union_update: .*/DesignatedInitUpdateExpr/ImplicitCastExpr(?:/.*)?", r"(?!a field).*"),
-    ((18, 23), "clang", "the type after an enumeration's name is not in subc's dump, and counted",
-     r"Fixed: EnumDecl", r"fixedUnderlyingType\..*"),
 ]
 
 

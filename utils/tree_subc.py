@@ -55,7 +55,7 @@ SUBC_KEYS = {kind: frozenset(keys.split()) for kind, keys in {
     "ParmVarDecl": f"{DECLARATION} type desugared",
     "TypedefDecl": f"{DECLARATION} type desugared",
     "RecordDecl": f"{DECLARATION} type tag complete",
-    "EnumDecl": f"{DECLARATION} type complete",
+    "EnumDecl": f"{DECLARATION} type underlying complete",
     "FieldDecl": f"{DECLARATION} type desugared width",
     "EnumConstantDecl": f"{DECLARATION} type desugared value",
     "StaticAssertDecl": DECLARATION,

@@ -60,7 +60,6 @@ x86_64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of w
 x86_64-linux-gnu clang-18 not-in-subc 3 the list of another element of a GNU range
 x86_64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-linux-gnu clang-18 not-in-subc 1 the type written after the name of an enumeration
 x86_64-linux-gnu clang-18 not-in-subc 9 the value of a ConstantExpr
 aarch64-linux-gnu clang-18 inputs=29 functions=196 declarations=625 nodes=11977
 aarch64-linux-gnu clang-18 rule array-literal 1
@@ -121,7 +120,6 @@ aarch64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of 
 aarch64-linux-gnu clang-18 not-in-subc 3 the list of another element of a GNU range
 aarch64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-aarch64-linux-gnu clang-18 not-in-subc 1 the type written after the name of an enumeration
 aarch64-linux-gnu clang-18 not-in-subc 9 the value of a ConstantExpr
 aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal, not computed on this host
 arm64-apple-macos clang-18 inputs=27 functions=193 declarations=615 nodes=11912
@@ -183,7 +181,6 @@ arm64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of 
 arm64-apple-macos clang-18 not-in-subc 3 the list of another element of a GNU range
 arm64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-arm64-apple-macos clang-18 not-in-subc 1 the type written after the name of an enumeration
 arm64-apple-macos clang-18 not-in-subc 9 the value of a ConstantExpr
 x86_64-apple-macos clang-18 inputs=27 functions=193 declarations=615 nodes=11928
 x86_64-apple-macos clang-18 rule array-literal 1
@@ -243,7 +240,6 @@ x86_64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of
 x86_64-apple-macos clang-18 not-in-subc 3 the list of another element of a GNU range
 x86_64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-apple-macos clang-18 not-in-subc 1 the type written after the name of an enumeration
 x86_64-apple-macos clang-18 not-in-subc 9 the value of a ConstantExpr
 x86_64-linux-gnu clang-23 inputs=30 functions=197 declarations=629 nodes=12038
 x86_64-linux-gnu clang-23 rule array-literal 1
@@ -309,7 +305,6 @@ x86_64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of w
 x86_64-linux-gnu clang-23 not-in-subc 3 the list of another element of a GNU range
 x86_64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-linux-gnu clang-23 not-in-subc 1 the type written after the name of an enumeration
 x86_64-linux-gnu clang-23 not-in-subc 10 the value of a ConstantExpr
 aarch64-linux-gnu clang-23 inputs=30 functions=197 declarations=629 nodes=12022
 aarch64-linux-gnu clang-23 rule array-literal 1
@@ -376,7 +371,6 @@ aarch64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of 
 aarch64-linux-gnu clang-23 not-in-subc 3 the list of another element of a GNU range
 aarch64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-aarch64-linux-gnu clang-23 not-in-subc 1 the type written after the name of an enumeration
 aarch64-linux-gnu clang-23 not-in-subc 10 the value of a ConstantExpr
 aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal, not computed on this host
 arm64-apple-macos clang-23 inputs=28 functions=194 declarations=619 nodes=11957
@@ -444,7 +438,6 @@ arm64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of 
 arm64-apple-macos clang-23 not-in-subc 3 the list of another element of a GNU range
 arm64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-arm64-apple-macos clang-23 not-in-subc 1 the type written after the name of an enumeration
 arm64-apple-macos clang-23 not-in-subc 10 the value of a ConstantExpr
 x86_64-apple-macos clang-23 inputs=28 functions=194 declarations=619 nodes=11973
 x86_64-apple-macos clang-23 rule array-literal 1
@@ -510,5 +503,4 @@ x86_64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of
 x86_64-apple-macos clang-23 not-in-subc 3 the list of another element of a GNU range
 x86_64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-apple-macos clang-23 not-in-subc 1 the type written after the name of an enumeration
 x86_64-apple-macos clang-23 not-in-subc 10 the value of a ConstantExpr

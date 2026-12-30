@@ -324,7 +324,7 @@ class Comparison(NodeRules):
                 continue
             if key == "type":
                 self.compare_types(frame, x, y)
-            elif key in ("decltype", "argtype", "compute", "controltype"):
+            elif key in ("decltype", "argtype", "compute", "controltype", "underlying"):
                 self.compare_spellings(frame, key, x, y)
             elif key == "category":
                 self.compare_categories(frame, x, y)
