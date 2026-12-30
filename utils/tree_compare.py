@@ -18,11 +18,13 @@ from tree_clang import TAG_PLACE_RE, TreeError, Type, array_length
 from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUALIFIER_RE, QUALIFIER,
                         RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
                         VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
-                        function_named, is_selection, plain_unnamed, selected, without_parens)
+                        function_named, is_cast, is_decay, is_selection, own_parameters,
+                        plain_unnamed, selected, unqualified, without_parens)
 
 VA_LIST = "__builtin_va_list"
 # An array that a string can initialize.
 STRING_TYPE_RE = re.compile(r"[\w ]+\[\d+\]")
+QUALIFIERS = ("const", "volatile", "restrict")
 INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
 
 # {(kind, key): what Clang's dump does not show}: keys that only subc's has.
@@ -73,7 +75,7 @@ class Result:
         self.functions = 0  # with a body
         self.declarations = 0  # of the file scope
         self.nodes = 0
-        self.own = Counter()  # `files`, `functions` and `nodes` of those in the directory asked for
+        self.files = 0  # the inputs that are among them
         self.rules = Counter()  # {name: uses}
         self.not_in_clang = Counter()  # {what: how many}
         self.not_in_subc = Counter()
@@ -84,10 +86,13 @@ class Result:
 class Comparison(NodeRules):
     """Compares the declarations of a file."""
 
-    def __init__(self, major, result, verbose=False):
-        """major is the version whose rules are used; result, a Result, gets what is found, with
-        verbose every difference of a declaration."""
-        self.result = result
+    def __init__(self, major, judged, verbose=False, others=None):
+        """major is the version whose rules are used; judged, a Result, gets what is found, but for
+        that in declarations which are not judged, which others gets; with verbose every difference
+        of a declaration."""
+        self.judged = judged
+        self.others = others
+        self.result = judged  # that of the declaration being compared
         self.verbose = verbose
         self.active = {r.name for r in RULES if r.versions is None or major in r.versions}
         self.text_rules = [(n, c) for n, c in TEXT_CHANGES.items() if n in self.active]
@@ -98,6 +103,7 @@ class Comparison(NodeRules):
         self.implicit = set()  # the first declarations that Clang made itself
         self.explicit = set()  # those with one that is written
         self.unseen = {}  # {id referred to and not declared so far: (kind, name)}
+        self.judged_uses = set()  # the first declarations that one that is judged refers to
         self.no_return = set()  # subc's numbers of the functions with the key `noreturn`
         self.names = {}  # {subc's number: what to call it}
         # {id of a member: (its index in the record, its name)}, by its declaration or else by the
@@ -175,22 +181,29 @@ class Comparison(NodeRules):
         self.implicit.add(root)
         self.declare_id(j_id, root)
 
-    def missing(self, node, side):
-        """Report a declaration of the file scope that the other side does not have."""
+    def choose(self, judged):
+        """Say whether what is found from now on is judged."""
+        self.result = self.judged if judged else self.others
+
+    def missing(self, node, side, judged):
+        """Report a declaration of the file scope that the other side does not have; judged tells
+        whether those of its file are, and one with a body is always, as that was not compared."""
+        self.choose(judged or has_body(node))
         self.declaration = title(node)
         self.differs = False
         sides = ("there", None) if side == "clang" else (None, "there")
         self.add(node.kind, "declaration", *sides, f"declaration of {node.kind}")
 
-    def compare(self, a, b, size, made, own):
+    def compare(self, a, b, size, made, judged):
         """Compare two declarations of the file scope: Clang's, made of made nodes, and subc's, of
-        size lines. own tells whether a file is in the directory that is counted apart."""
+        size lines; judged tells whether those of their file are. That a body, or a node, was not
+        compared always is."""
+        self.choose(judged or has_body(a) != has_body(b))
         self.declaration = title(b)
         self.differs = False
         self.walked = [0, 0]
         self.labels, self.labels_declared = {}, set()
         self.label_names, self.gotos = {}, []
-        before = self.result.nodes
         self.walk(Frame(a, b, None, 0))
         for label in self.labels:
             if label not in self.labels_declared:
@@ -200,19 +213,17 @@ class Comparison(NodeRules):
             if name != self.label_names.get(number, name):
                 self.report(frame, "name", self.label_names[number], name)
         if not self.differs and self.walked != [made, size]:
+            self.choose(True)
             self.add(b.kind, "nodes compared", f"{self.walked[0]} of {made}",
                      f"{self.walked[1]} of {size}", "nodes left out")
         self.result.declarations += 1
-        is_function = b.kind == "FunctionDecl" and bool(b.kids) and b.kids[-1].kind != "null"
-        self.result.functions += is_function
-        if own:
-            self.result.own["functions"] += is_function
-            self.result.own["nodes"] += self.result.nodes - before
+        self.result.functions += has_body(b)
 
     def finish(self):
         """After the last declaration: what was referred to and never declared."""
         self.declaration, self.differs = "the end of the file", False
-        for kind, name in self.unseen.values():
+        for j_id, (kind, name) in self.unseen.items():
+            self.choose(self.others is None or j_id in self.judged_uses)
             if kind == "EnumConstantDecl":
                 self.result.not_in_clang["the declaration of an enumerator, compared by its name "
                                          "and type"] += 1
@@ -223,6 +234,7 @@ class Comparison(NodeRules):
                          f"decl of {kind}")
         for root in self.implicit - self.explicit:
             if root in self.numbers:
+                self.choose(self.others is None or root in self.judged_uses)
                 self.result.not_in_subc["the declaration of a builtin function, compared by its "
                                         "name and type"] += 1
 
@@ -369,7 +381,7 @@ class Comparison(NodeRules):
         """Compare the value categories of two expressions."""
         if frame.init is not None and (x, y) == ("prvalue", "lvalue"):
             self.rule("string-initializer", frame)
-        elif (x, y) == ("xvalue", "prvalue") and without_parens(frame.a).kind == "MemberExpr" \
+        elif (x, y) == ("xvalue", "prvalue") and selected(frame.a).kind == "MemberExpr" \
                 and "struct-value-member" in self.active:
             self.rule("struct-value-member", frame)
         elif (x, y) == ("prvalue", "lvalue") and self.initializes_array(frame):
@@ -462,6 +474,7 @@ class Comparison(NodeRules):
                              and self.changed(x.desugared) in (f"_Atomic({y.text})",
                                                                f"_Atomic({y.desugared})")),
                             ("knr-typedef", self.is_knr_typedef(frame, x, y)),
+                            ("knr-prototype", self.is_knr_prototype(a, b)),
                             ("typedef-tag", self.changed(x.text) == y.text and
                              x.desugared != y.desugared and TAG_RE.sub(
                                  lambda m: m.group(1 if m.group(1) in self.named_tags else 0),
@@ -518,6 +531,10 @@ class Comparison(NodeRules):
         elif key == "decltype" and self.roots.get(a.keys["decl"]) in self.implicit \
                 and self.canonical(x.text) == self.canonical(y.text):
             self.rule("builtin-declaration", frame)
+        elif key == "compute" and x.text.endswith(QUALIFIERS) and \
+                x.text == a.kids[0].keys["type"].text and \
+                self.same(Type(*[unqualified(x.text)] * 2, None), y):
+            self.rule("compute-qualifiers", frame)
         elif key == "compute" and self.canonical(x.text) == self.canonical(y.text):
             frame.suspects.append((key, x.text, y.text, frame))
         else:
@@ -539,13 +556,13 @@ class Comparison(NodeRules):
         alone."""
         if x.text != init:
             return self.same(x, Type(init, init, None))
-        if TYPEOF_RE.match(init):
+        # Clang writes an array of a typedef name as that, and the same again without its sugar.
+        if x.desugared.endswith("]") and \
+                (x.desugared == x.text or self.canonical(x.desugared) == self.canonical(init)):
+            return True
+        if TYPEOF_RE.match(re.sub(rf"^(?:{QUALIFIER} )+", "", init)):
             self.hidden("the desugared type of an array that a string initializes")
             return STRING_TYPE_RE.fullmatch(x.desugared) is not None
-        # Clang writes an array of a typedef name as that, and the same again without its sugar.
-        if self.changed(x.desugared) == self.canonical(init) or \
-                x.desugared == x.text and x.text.endswith("]"):
-            return True
         # A name in it may have another declaration, which of them only Clang's output tells.
         shadowed = any(self.changed(x.desugared) == init.replace(name, meaning)
                        for name in WORD_RE.findall(init) for meaning in self.meanings.get(name, ()))
@@ -592,6 +609,21 @@ class Comparison(NodeRules):
         return x.text.startswith(y.text[:-1]) and x.text.endswith(")") and \
             (x.desugared, y.desugared) == (x.text, y.text) and \
             result is not None and "(" in self.typedefs.get(result.group(0), "")
+
+    @staticmethod
+    def is_knr_prototype(a, b):
+        """Whether the nodes are references to a function, maybe in parentheses, or the pointer
+        made of one, with the type of its declaration in subc's, and with that but for the
+        parameters in Clang's."""
+        if is_cast(a, "FunctionToPointerDecay") and is_decay(a) and is_decay(b):
+            a, b = a.kids[0], b.kids[0]
+        x, y = a.keys["type"], b.keys["type"]
+        a, b = without_parens(a), without_parens(b)
+        parameters = own_parameters(y.text), own_parameters(y.desugared)
+        return a.kind == b.kind == "DeclRefExpr" and \
+            a.keys["decltype"] == b.keys.get("decltype") == y.text and None not in parameters and \
+            all(text == whole.replace(own, "()", 1)
+                for text, whole, own in zip(x[:2], y[:2], parameters))
 
     def count_written(self, kind, x):
         """Count the expressions that are only in the text of the type x that a node has. The bounds
@@ -671,7 +703,8 @@ class Comparison(NodeRules):
         implicit = a.keys.pop("implicit", None)
         if implicit is not None:
             text = self.canonical(implicit)
-            if self.canonical(b.keys["type"].desugared).endswith((f"{text})", f"{text}, ...)")):
+            if own_parameters(self.canonical(b.keys["type"].desugared)) in (f"{text})",
+                                                                            f"{text}, ...)"):
                 self.rule("implicit-parameter")
             else:
                 self.report(frame, "the types of implicit parameters", implicit,
@@ -723,6 +756,8 @@ class Comparison(NodeRules):
         if root is None:
             self.roots[j_id] = root = j_id
             self.unseen[j_id] = kind, name
+        if self.result is self.judged:
+            self.judged_uses.add(root)
         if not self.bind(root, number):
             self.report(frame, "decl", self.called(self.numbers.get(root), name),
                         self.called(number, name))
@@ -807,6 +842,11 @@ class Comparison(NodeRules):
         if "decl" in left.keys or "decl" in right.keys:
             self.compare_reference(frame, left.keys.get("decl"), right.keys.get("decl"),
                                    "FunctionDecl", left.keys.get("function", ""))
+
+
+def has_body(node):
+    """Whether a node is the definition of a function."""
+    return node.kind == "FunctionDecl" and bool(node.kids) and node.kids[-1].kind != "null"
 
 
 def title(node):

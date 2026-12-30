@@ -98,8 +98,15 @@ RULES = [
     Rule("knr-typedef", "Clang gives a K&R function whose result is a typedef of a function type "
          "a prototype (issue 01a2ba72-584a)", ALL, ("DeclRefExpr", "ImplicitCastExpr"), ALL,
          "type"),
+    Rule("knr-prototype", "Clang refers to a K&R definition after a prototype as to a function "
+         "without one; in subc it has the composite type (C11 6.2.7p4), and so has the "
+         "declaration in both, which is compared", ALL,
+         ("DeclRefExpr", "ImplicitCastExpr", "ParenExpr"), ALL, "type"),
     Rule("typedef-tag", "`typedef struct {} R`: the type `R` without its sugar is `struct R` in "
          "Clang 23, `R` in 18 and in subc", NEW, ALL, ALL, "type"),
+    Rule("compute-qualifiers", "Clang does the `+=` and `-=` of a qualified pointer in the type of "
+         "that object, qualifiers too; in subc in the type of its value", ALL,
+         ("CompoundAssignOperator",), ALL, "compute"),
     Rule("builtin-fn-type", "a reference to a builtin that is only there to be called has no type "
          "of a function in Clang; `decltype` has it, and is compared", ALL,
          ("DeclRefExpr", "ParenExpr"), ALL, "type"),
@@ -156,9 +163,10 @@ RULES = [
          "Clang; in subc it is a declaration after it, or in a body nowhere", ALL, ("EnumDecl",),
          ALL, "node"),
     Rule("struct-value-member", "of the member of a structure that is a value, Clang 23 makes an "
-         "object with a lifetime, reads the member from it, or converts it if it is an array, and "
-         "calls it an xvalue", NEW, ("ExprWithCleanups", "MaterializeTemporaryExpr",
-                                     "ImplicitCastExpr", "MemberExpr", "ParenExpr"), ALL,
+         "object with a lifetime, reads the member from it, or, for an array that nothing uses, "
+         "converts it to a pointer, and calls it an xvalue", NEW,
+         ("ExprWithCleanups", "MaterializeTemporaryExpr", "ImplicitCastExpr", "MemberExpr",
+          "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
          "node, category"),
     Rule("complex-operand", "Clang 23 leaves the real operand beside a complex one real", NEW, ALL,
          ("BinaryOperator", "CompoundAssignOperator"), "node"),
@@ -180,6 +188,10 @@ VA_REFERENCE = "__builtin_va_list &"
 BUILTIN_TYPE = "<builtin fn type>"
 NONNULL = " _Nonnull _Nonnull"
 LOOPS = ("WhileStmt", "DoStmt", "ForStmt")
+# {kind of a statement: the children whose value, if they are expressions, nothing uses}.
+UNUSED_CHILDREN = {"CompoundStmt": range(1 << 31), "LabelStmt": (0,), "CaseStmt": (2,),
+                   "DefaultStmt": (0,), "AttributedStmt": (0,), "IfStmt": (1, 2),
+                   "SwitchStmt": (1,), "WhileStmt": (1,), "DoStmt": (0,), "ForStmt": (0, 2, 3)}
 # {kind: the children whose type the node's own comes from}.
 TYPE_SOURCES = {"ParenExpr": (0,), "ImplicitCastExpr": (0,), "UnaryOperator": (0,),
                 "CallExpr": (0,), "ConditionalOperator": (1, 2),
@@ -273,6 +285,20 @@ def decayed(text):
     return f"{before}{space}*{after}"
 
 
+def own_parameters(text):
+    """The parameters in the text of a function type, with their parentheses, or None if it is that
+    of another type: `(int)` of `void (*(int))(long)`."""
+    m = DECLARATOR_END_RE.search(text)
+    if m is None or not text.startswith("(", m.start()):
+        return None
+    depth = 0
+    for i in range(m.start(), len(text)):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        if depth == 0:
+            return text[m.start():i + 1]
+    return None
+
+
 def unqualified(text):
     """The text of a type without its own qualifiers."""
     if text.endswith(("*", ")", "]")):
@@ -307,6 +333,16 @@ def selected(node):
         if inside is None:
             return node
         node = inside
+
+
+def is_unused(parent, index):
+    """Whether nothing uses the value of a child of a node: it is a statement, a part of a `for`,
+    converted to `void` or on the left side of a `,`."""
+    if index in UNUSED_CHILDREN.get(parent.kind, ()):
+        return True
+    return parent.kind in ("CStyleCastExpr", "ImplicitCastExpr") and \
+        parent.keys.get("cast") == "ToVoid" or \
+        parent.kind == "BinaryOperator" and parent.keys.get("op") == "," and index == 0
 
 
 def function_named(node):
@@ -398,10 +434,12 @@ class NodeRules:
     def struct_member_read(self, frame):
         """struct-value-member: the read of a member of a value, or its conversion, for an array
         that nothing uses."""
-        a, b = frame.a, frame.b
-        if "struct-value-member" in self.active and (is_read(a) or is_decay(a)) and \
+        a, b, parent = frame.a, frame.b, frame.parent
+        if "struct-value-member" in self.active and \
+                (is_read(a) or is_decay(a) and parent is not None
+                 and is_unused(parent.b, frame.index)) and \
                 a.kids[0].kind == b.kind and \
-                without_parens(a.kids[0]).kind == without_parens(b).kind == "MemberExpr" and \
+                selected(a.kids[0]).kind == selected(b).kind == "MemberExpr" and \
                 a.kids[0].keys["category"] == "xvalue" and b.keys["category"] == "prvalue":
             self.strip(frame, 0, "struct-value-member")
 
@@ -488,10 +526,12 @@ class NodeRules:
             self.rule("elided-update", frame)
 
     def union_update(self, frame):
-        """union-update: the update, and what it changes."""
+        """union-update: the update, and what it changes. A list has the key `field`, the member
+        that it initializes, if it is that of a union."""
         a, b = frame.a, frame.b
         if a.kind == "DesignatedInitUpdateExpr" and b.kind == "InitListExpr" and \
-                b.keys.get("overridden") == "1" and len(a.kids) == 2 and \
+                b.keys.get("overridden") == "1" and "field" in b.keys and len(a.kids) == 2 and \
+                "field" in a.kids[1].keys and \
                 all(a.keys.get(k) == a.kids[1].keys.get(k) for k in ("type", "category")):
             base, changes = a.kids
             for key in PLACE_KEYS & a.keys.keys():

@@ -12,3 +12,7 @@ int array_selected[2] = __builtin_choose_expr(1, __extension__(int[2]){1, 2}, 0)
 __typeof__("abc") string_typeof = "abc";
 typedef const char Character;
 Character string_element[] = "abc";
+typedef Character Four[4];
+Four string_const = "ab";
+const __typeof__("abc") string_const_typeof = "abc";
+__typeof__(char) string_of_typeof[4] = "abc";

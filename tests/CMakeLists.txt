@@ -157,9 +157,9 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/trees/test_compare_trees.py)
 endif()
 
 # The trees that subc makes of the inputs of tests/trees/inputs.txt, compared with Clang's, and
-# whether those have each kind of node. They are for the first Clang of these whose differences from
-# subc are known, and are skipped without one. Those of macOS are for its own Clang there; on Linux
-# subc then gets an SDK that is there, though the inputs include nothing.
+# whether those have each kind of node. They are for each version of Clang among these whose
+# differences from subc are known, and are skipped without one. Those of macOS are for its own Clang
+# there; on Linux subc then gets an SDK that is there, though the inputs include nothing.
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/trees/inputs.txt)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     if(APPLE)
@@ -175,11 +175,11 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/trees/inputs.txt)
     add_test(
         NAME trees_inputs
         COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/utils/compare-trees.py
-                --subc $<TARGET_FILE:subc> ${TREES_CC} ${TREES_TARGETS}
+                --subc $<TARGET_FILE:subc> ${TREES_CC} --every-cc ${TREES_TARGETS} -j 4
                 --list ${PROJECT_SOURCE_DIR}/tests/trees/inputs.txt
                 --expected ${PROJECT_SOURCE_DIR}/tests/trees/expected.txt
     )
-    set_tests_properties(trees_inputs PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600
+    set_tests_properties(trees_inputs PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 PROCESSORS 4
                          ENVIRONMENT "${TREES_ENVIRONMENT}")
     add_test(
         NAME trees_kinds
@@ -300,19 +300,20 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/own_sources.py)
     )
     set_tests_properties(own_sources_parse PROPERTIES TIMEOUT 300)
 
-    # The trees that subc makes of its own sources, compared with Clang's, as trees_inputs. Not on
-    # x86-64 macOS: a file with an error has no trees, and there each has one, the `asm` in those
-    # headers.
+    # The trees that subc makes of its own sources, compared with those of the first Clang of
+    # trees_inputs that is known; what is in the host's headers is not judged. Not on x86-64 macOS:
+    # a file with an error has no trees, and there each has one, the `asm` in those headers.
     if(NOT SUBC_HOST_IS_MACOS_X86_64)
         add_test(
             NAME trees_own_sources
             COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/utils/compare-trees.py
-                    --subc $<TARGET_FILE:subc> ${TREES_CC} -I ${EXTERNAL_DIR}/hashmap
+                    --subc $<TARGET_FILE:subc> ${TREES_CC} -I ${EXTERNAL_DIR}/hashmap -j 4
                     --own ${PROJECT_SOURCE_DIR}/src
                     --floor ${PROJECT_SOURCE_DIR}/tests/trees/own.txt
                     --exclude "${PROJECT_SOURCE_DIR}/src/*.templ.c" "${PROJECT_SOURCE_DIR}/src/*.c"
         )
-        set_tests_properties(trees_own_sources PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        set_tests_properties(trees_own_sources PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600
+                             PROCESSORS 4)
     endif()
 
     # The tests of that script, with a fake subc

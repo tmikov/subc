@@ -1038,6 +1038,414 @@
           }
         }
       ]
+    },
+    {
+      "id": "0x5d",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "signal",
+      "mangledName": "signal",
+      "type": {
+        "qualType": "void (*(int, void (*)(int)))(int)"
+      },
+      "inner": [
+        {
+          "id": "0x5e",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x5f",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "void (*)(int)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x60",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "implicit_parameter_signal",
+      "mangledName": "implicit_parameter_signal",
+      "type": {
+        "desugaredQualType": "void (*(int, void (*)(int)))(int)",
+        "qualType": "typeof (signal)"
+      },
+      "inner": [
+        {
+          "id": "0x61",
+          "kind": "ParmVarDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x62",
+          "kind": "ParmVarDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "void (*)(int)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x63",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Rows",
+      "type": {
+        "qualType": "int (*(long, ...))[3]"
+      },
+      "inner": [
+        {
+          "id": "0x64",
+          "kind": "FunctionProtoType",
+          "type": {
+            "qualType": "int (*(long, ...))[3]"
+          },
+          "variadic": true,
+          "cc": "cdecl",
+          "inner": [
+            {
+              "id": "0x65",
+              "kind": "PointerType",
+              "type": {
+                "qualType": "int (*)[3]"
+              },
+              "inner": [
+                {
+                  "id": "0x66",
+                  "kind": "ParenType",
+                  "type": {
+                    "qualType": "int[3]"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x67",
+                      "kind": "ConstantArrayType",
+                      "type": {
+                        "qualType": "int[3]"
+                      },
+                      "size": 3,
+                      "inner": [
+                        {
+                          "id": "0x27",
+                          "kind": "BuiltinType",
+                          "type": {
+                            "qualType": "int"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x58",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "long"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x68",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "implicit_parameter_rows",
+      "mangledName": "implicit_parameter_rows",
+      "type": {
+        "desugaredQualType": "int (*(long, ...))[3]",
+        "qualType": "Rows",
+        "typeAliasDeclId": "0x63"
+      },
+      "variadic": true,
+      "inner": [
+        {
+          "id": "0x69",
+          "kind": "ParmVarDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "long"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6a",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "name": "prototyped",
+      "mangledName": "prototyped",
+      "type": {
+        "qualType": "long (int, Offset)"
+      },
+      "inner": [
+        {
+          "id": "0x6b",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x6c",
+          "kind": "ParmVarDecl",
+          "type": {
+            "desugaredQualType": "long",
+            "qualType": "Offset",
+            "typeAliasDeclId": "0x57"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x6d",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "previousDecl": "0x6a",
+      "name": "prototyped",
+      "mangledName": "prototyped",
+      "type": {
+        "qualType": "long (int, Offset)"
+      },
+      "inner": [
+        {
+          "id": "0x6e",
+          "kind": "ParmVarDecl",
+          "name": "a",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x6f",
+          "kind": "ParmVarDecl",
+          "name": "b",
+          "type": {
+            "desugaredQualType": "long",
+            "qualType": "Offset",
+            "typeAliasDeclId": "0x57"
+          }
+        },
+        {
+          "id": "0x70",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x71",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x72",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "long"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralCast",
+                  "inner": [
+                    {
+                      "id": "0x73",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x74",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "knr_prototype",
+      "mangledName": "knr_prototype",
+      "type": {
+        "qualType": "void (void)"
+      },
+      "inner": [
+        {
+          "id": "0x75",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x76",
+              "kind": "CallExpr",
+              "type": {
+                "qualType": "long"
+              },
+              "valueCategory": "prvalue",
+              "inner": [
+                {
+                  "id": "0x77",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "qualType": "long (*)()"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "FunctionToPointerDecay",
+                  "inner": [
+                    {
+                      "id": "0x78",
+                      "kind": "DeclRefExpr",
+                      "type": {
+                        "qualType": "long ()"
+                      },
+                      "valueCategory": "prvalue",
+                      "referencedDecl": {
+                        "id": "0x6d",
+                        "kind": "FunctionDecl",
+                        "name": "prototyped",
+                        "type": {
+                          "qualType": "long (int, Offset)"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "0x79",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                },
+                {
+                  "id": "0x7a",
+                  "kind": "ImplicitCastExpr",
+                  "type": {
+                    "desugaredQualType": "long",
+                    "qualType": "Offset",
+                    "typeAliasDeclId": "0x57"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralCast",
+                  "inner": [
+                    {
+                      "id": "0x7b",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x7c",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "compute_qualifiers",
+      "mangledName": "compute_qualifiers",
+      "type": {
+        "qualType": "void (int *volatile)"
+      },
+      "inner": [
+        {
+          "id": "0x7d",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "p",
+          "type": {
+            "qualType": "int *volatile"
+          }
+        },
+        {
+          "id": "0x7e",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x7f",
+              "kind": "CompoundAssignOperator",
+              "type": {
+                "qualType": "int *"
+              },
+              "valueCategory": "prvalue",
+              "opcode": "+=",
+              "computeLHSType": {
+                "qualType": "int *volatile"
+              },
+              "computeResultType": {
+                "qualType": "int *volatile"
+              },
+              "inner": [
+                {
+                  "id": "0x80",
+                  "kind": "DeclRefExpr",
+                  "type": {
+                    "qualType": "int *volatile"
+                  },
+                  "valueCategory": "lvalue",
+                  "referencedDecl": {
+                    "id": "0x7d",
+                    "kind": "ParmVarDecl",
+                    "name": "p",
+                    "type": {
+                      "qualType": "int *volatile"
+                    }
+                  }
+                },
+                {
+                  "id": "0x81",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

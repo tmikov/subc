@@ -4,6 +4,7 @@ differences that are like the one it is for and are none of its. Each must be re
 """
 
 import re
+from typing import List
 
 # {rule: [(the capture, Clang's version, the side, the declaration, what is changed in it, into
 # what, what is reported)]}: differences that are like the one of the rule, and are none of its.
@@ -39,7 +40,12 @@ NEAREST = {
          "UnaryOperator: op: __extension__ | +"),
         ("strings", 18, "subc", "string_typeof", 'init=typeof ("abc")', "init=char *", "type"),
         ("strings", 18, "clang", "string_typeof", '"desugaredQualType": "char[4]"',
-         '"desugaredQualType": "char"', "StringLiteral: type")],
+         '"desugaredQualType": "char"', "StringLiteral: type"),
+        ("strings", 18, "clang", "string_const", '"Character[4]"', '"Six"', "StringLiteral: type"),
+        ("strings", 18, "clang", "string_const_typeof", '"const char[4]"', '"const char *"',
+         "StringLiteral: type"),
+        ("strings", 18, "subc", "string_of_typeof", "init=typeof(char)[4]", "init=typeof(char)[5]",
+         "StringLiteral: type")],
     "builtin-declaration": [
         ("builtins", 18, "clang", "builtin_declaration",
          "void *(void *, const void *, unsigned long)",
@@ -73,6 +79,15 @@ NEAREST = {
         ("types", 18, "subc", "knr_typedef", "type=Callback *()", "type=Callback *(long)",
          "DeclRefExpr: type"),
         ("types", 18, "both", "knr_typedef", "Callback", "Tagged", "DeclRefExpr: type")],
+    "knr-prototype": [
+        ("types", 18, "clang", "knr_prototype", '"qualType": "long ()"', '"qualType": "int ()"',
+         "DeclRefExpr: type: int () | long (int, Offset)"),
+        ("types", 18, "clang", "knr_prototype", '"qualType": "long (*)()"',
+         '"qualType": "long (*)(int)"', "ImplicitCastExpr: type: long (*)(int) | long (*)(int, Of"),
+        ("types", 18, "subc", "knr_prototype", "type=long (int, Offset)", "type=long (int, long)",
+         "DeclRefExpr: type: long () | long (int, long)"),
+        ("types", 18, "subc", "knr_prototype", "\ttype=long (*)(int, Offset)",
+         "\ttype=long (*)(int)", "ImplicitCastExpr: type: ")],
     "typedef-tag": [
         ("types", 23, "clang", "typedef_tag", "struct Tagged", "struct Other", "ParmVarDecl: type"),
         ("types", 23, "subc", "typedef_tag", "\ttype=Tagged", "\ttype=Tagged\tdesugared=int",
@@ -123,7 +138,14 @@ NEAREST = {
         ("types", 18, "clang", "implicit_parameter", '"isImplicit": true', '"isUsed": true',
          "implicit_parameter: FunctionDecl: children: ParmVarDecl ParmVarDecl null | null"),
         ("types", 18, "both", "implicit_parameter", "char *, ...)", "char *, int)",
-         "the types of implicit parameters: (int, char * | Function")],
+         "the types of implicit parameters: (int, char * | Function"),
+        # Those of the function that the result points to.
+        ("types", 18, "clang", "implicit_parameter_signal", '"qualType": "void (*)(int)"\n',
+         '"qualType": "int"\n', "the types of implicit parameters: (int, int | typeof (signal)"),
+        ("types", 18, "both", "implicit_parameter_signal", "(int, void (*)(int))", "(int, long)",
+         "the types of implicit parameters: (int, void (*)(int) | typeof (signal)"),
+        ("types", 18, "clang", "implicit_parameter_rows", '"qualType": "long"', '"qualType": "int"',
+         "the types of implicit parameters: (int | Rows")],
     "enumerator-tag": [
         ("operands", 18, "clang", "Enumerator_tag", '"name": "Hidden",', '"name": "Shown",',
          "Shown: RecordDecl: declaration: there | -"),
@@ -142,6 +164,14 @@ NEAREST = {
          '"qualType": "int **"', "ParenExpr: kind: ImplicitCastExpr | ParenExpr"),
         ("lists", 23, "clang", "struct_value_unused", '"valueCategory": "xvalue",\n',
          '"valueCategory": "lvalue",\n', "ParenExpr: kind: ImplicitCastExpr | ParenExpr")],
+    "compute-qualifiers": [
+        ("types", 18, "clang", "compute_qualifiers", '"computeLHSType": {\n'
+         '                "qualType": "int *volatile"', '"computeLHSType": {\n'
+         '                "qualType": "int *const"', "CompoundAssignOperator: compute: "),
+        ("types", 18, "subc", "compute_qualifiers", "compute=int *", "compute=long *",
+         "CompoundAssignOperator: compute: int *volatile | long *"),
+        ("types", 18, "subc", "compute_qualifiers", "compute=int *", "compute=int *const",
+         "CompoundAssignOperator: compute: int *volatile | int *const")],
     "builtin-fn-type": [
         ("builtins", 18, "clang", "builtin_fn_type", "<builtin fn type>", "<other fn type>",
          "DeclRefExpr: type: <other fn type> | double (double)"),
@@ -283,3 +313,28 @@ def change_in(text: str, side: str, name: str, old: str, new: str) -> str:
     if side == "subc" and old == "*":
         old, new = "op=*", f"op={new}"
     return text[:m.start()] + m.group(0).replace(old, new) + text[m.end():]
+
+
+def lifted(trees: str, name: str, outer: str, inner: str) -> List[str]:
+    """What becomes of subc's trees if, in the declaration name, each node whose line has the text
+    outer in turn is replaced by the first node in it whose line has the text inner."""
+    lines, res = trees.splitlines(), []
+    start = next(i for i, line in enumerate(lines) if f"\tname={name}\t" in line)
+
+    def depth(i):
+        return int(lines[i].split("\t")[0]) if lines[i][0].isdigit() else -1
+
+    def end_of(i):
+        return next(e for e in range(i + 1, len(lines)) if depth(e) <= depth(i))
+
+    for i in range(start, end_of(start)):
+        if outer not in lines[i]:
+            continue
+        j = next(k for k in range(i + 1, end_of(i)) if inner in lines[k])
+        up = depth(j) - depth(i)
+        new = [f"{int(d) - up}\t{rest}" for d, _, rest in
+               (line.partition("\t") for line in lines[j:end_of(j)])]
+        changed = lines[:i] + new + lines[end_of(i):]
+        changed[-1] = re.sub(r"nodes=\d+", f"nodes={len(changed) - 2}", changed[-1])
+        res.append("\n".join(changed) + "\n")
+    return res

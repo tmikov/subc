@@ -53,4 +53,11 @@ trees
 0	TypedefDecl	name=Character	file=strings.c	type=const char	decl=15
 0	VarDecl	name=string_element	file=strings.c	type=Character[4]	decl=16
 1	StringLiteral	type=char[4]	category=lvalue	units=61 62 63	init=Character[4]
-end	functions=1	declarations=14	nodes=54
+0	TypedefDecl	name=Four	file=strings.c	type=Character[4]	decl=17
+0	VarDecl	name=string_const	file=strings.c	type=Four	desugared=Character[4]	decl=18
+1	StringLiteral	type=char[3]	category=lvalue	units=61 62	init=Four
+0	VarDecl	name=string_const_typeof	file=strings.c	type=const typeof ("abc")	desugared=const char[4]	decl=19
+1	StringLiteral	type=char[4]	category=lvalue	units=61 62 63	init=const typeof ("abc")
+0	VarDecl	name=string_of_typeof	file=strings.c	type=typeof(char)[4]	decl=20
+1	StringLiteral	type=char[4]	category=lvalue	units=61 62 63	init=typeof(char)[4]
+end	functions=1	declarations=18	nodes=61

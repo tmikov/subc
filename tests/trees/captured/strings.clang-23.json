@@ -896,6 +896,139 @@
           "value": "\"abc\""
         }
       ]
+    },
+    {
+      "id": "0x54",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Four",
+      "type": {
+        "qualType": "Character[4]"
+      },
+      "inner": [
+        {
+          "id": "0x55",
+          "kind": "ConstantArrayType",
+          "type": {
+            "qualType": "Character[4]"
+          },
+          "size": 4,
+          "inner": [
+            {
+              "id": "0x56",
+              "kind": "TypedefType",
+              "type": {
+                "qualType": "Character"
+              },
+              "decl": {
+                "id": "0x50",
+                "kind": "TypedefDecl",
+                "name": "Character"
+              },
+              "inner": [
+                {
+                  "id": "0x51",
+                  "kind": "QualType",
+                  "type": {
+                    "qualType": "const char"
+                  },
+                  "qualifiers": "const",
+                  "inner": [
+                    {
+                      "id": "0xb",
+                      "kind": "BuiltinType",
+                      "type": {
+                        "qualType": "char"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x57",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "string_const",
+      "mangledName": "string_const",
+      "type": {
+        "desugaredQualType": "Character[4]",
+        "qualType": "Four",
+        "typeAliasDeclId": "0x54"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x58",
+          "kind": "StringLiteral",
+          "type": {
+            "desugaredQualType": "Character[4]",
+            "qualType": "Four",
+            "typeAliasDeclId": "0x54"
+          },
+          "valueCategory": "prvalue",
+          "value": "\"ab\""
+        }
+      ]
+    },
+    {
+      "id": "0x59",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "string_const_typeof",
+      "mangledName": "string_const_typeof",
+      "type": {
+        "desugaredQualType": "const char[4]",
+        "qualType": "const typeof (\"abc\")"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x5a",
+          "kind": "StringLiteral",
+          "type": {
+            "desugaredQualType": "const char[4]",
+            "qualType": "const typeof (\"abc\")"
+          },
+          "valueCategory": "prvalue",
+          "value": "\"abc\""
+        }
+      ]
+    },
+    {
+      "id": "0x5b",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "string_of_typeof",
+      "mangledName": "string_of_typeof",
+      "type": {
+        "qualType": "typeof(char)[4]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x5c",
+          "kind": "StringLiteral",
+          "type": {
+            "qualType": "typeof(char)[4]"
+          },
+          "valueCategory": "prvalue",
+          "value": "\"abc\""
+        }
+      ]
     }
   ]
 }

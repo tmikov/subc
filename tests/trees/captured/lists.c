@@ -8,3 +8,18 @@ void struct_value_unused(void) { make().inner.b; (make().inner.b); (make().z); }
 union Either { struct Inner inner; int other; };
 struct Holder { union Either either; };
 struct Holder union_update = {.either = (union Either){.inner = {1, {2}}}, .either.other = 3};
+void struct_value_used(void) {
+  make().inner.b[1];
+  *make().inner.b;
+  int *p = make().inner.b;
+  make().inner.b + 1;
+}
+void struct_value_left(int x) {
+  (void)make().inner.b;
+  make().inner.b, x;
+  for (make().inner.b; x; make().inner.b)
+    make().inner.b;
+  if (x)
+    make().inner.b;
+}
+struct Outer struct_update = {.inner = (struct Inner){1, {2}}, .inner.a = 3};

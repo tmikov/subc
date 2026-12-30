@@ -19,3 +19,11 @@ Function implicit_parameter;
 typedef long Offset;
 int implicit_parameter_again(Offset);
 int implicit_parameter_again();
+void (*signal(int, void (*)(int)))(int);
+__typeof__(signal) implicit_parameter_signal;
+typedef int (*Rows(long, ...))[3];
+Rows implicit_parameter_rows;
+long prototyped(int, Offset);
+long prototyped(a, b) int a; Offset b; { return 0; }
+void knr_prototype(void) { prototyped(1, 2); }
+void compute_qualifiers(int *volatile p) { p += 1; }

@@ -19,7 +19,7 @@ no question about themselves in FAKE_LOG.
 
 writes these files for each C file in DIR, for each CLANG, for x86-64 Linux but for the files that
 CAPTURED_FOR names. Of Clang's output only the places that tell the file of a declaration are kept
-(all of them for files.c), and its ids are numbered.
+(all of them for the files of ALL_PLACES), and its ids are numbered.
 """
 
 import os
@@ -34,7 +34,7 @@ sys.dont_write_bytecode = True
 # What stands for the name of the file Clang was given.
 TEXT_NAME = "@TEXT@"
 # The files whose captures keep every place.
-ALL_PLACES = ("files",)
+ALL_PLACES = ("files", "project", "project_new")
 # {capture: its target}, where it is not the usual one.
 CAPTURED_FOR = {"va_list": "aarch64-linux-gnu"}
 

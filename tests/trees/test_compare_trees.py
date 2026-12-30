@@ -30,14 +30,14 @@ sys.path.insert(0, HERE)
 
 # pylint: disable=wrong-import-position
 import tree_mutations as mutations
-from tree_nearest import NEAREST, change_in
+from tree_nearest import NEAREST, change_in, lifted
 from tree_mutations import CAPTURED, SCRIPT, compare, compare_trees, read_captured, to_lines
 
 FAKE = os.path.join(HERE, "fake_tree_tools.py")
 UTILS = os.path.dirname(SCRIPT)
 CAPTURES = ("declarations", "initializers", "statements", "expressions", "members", "bounds",
             "files", "names", "types", "strings", "builtins", "atomics", "operands", "lists",
-            "attributes", "tags", "va_list")
+            "attributes", "tags", "va_list", "project", "project_new")
 ERROR = "stderr=names.c:1:1:_error:_no status=1"
 
 # Two on a core would only take more time of the processor.
@@ -151,7 +151,7 @@ def test_equal(c: Case) -> None:
 def test_equal_all(c: Case) -> None:
     for version in ("18", "23"):
         p = c.run(*CAPTURES[:-1], env={"FAKE_VERSION": version})
-        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 16 inputs")
+        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 18 inputs")
         p = c.run("va_list", "--target", "aarch64-linux-gnu", env={"FAKE_VERSION": version})
         expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 13\n")
 
@@ -295,6 +295,32 @@ def test_several_compilers(c: Case) -> None:
            0, "clang-17: compared 1 inputs")
     expect("a compiler that does not work before one that is known",
            c.run("names", "--cc", "clang", cc="broken"), 2, "`broken` does not work")
+
+
+def test_every_compiler(c: Case) -> None:
+    """With --every-cc each --cc whose version is known runs, one of each version."""
+    for name, version in (("clang-18", "18"), ("clang-23", "23"), ("gcc", "gcc")):
+        c.compiler(name, version)
+    args = ("names", "--every-cc", "--cc", "clang", "--cc", "gcc", "--cc", "clang-23")
+    p = c.run(*args, cc="clang-18")
+    expect("each that is known", p, 0, "x86_64-linux-gnu clang-18: compared 1 inputs",
+           "x86_64-linux-gnu clang-23: compared 1 inputs", "not run: `gcc` is no Clang")
+    check(p.stdout.count("clang-18: compared") == 1, "one of each version", shown(p))
+    expect("only one is there", c.run("names", "--every-cc", "--cc", "clang", cc="none"), 0,
+           "not run: there is no 'none'", "clang-18: compared 1 inputs")
+    expect("none is there", c.run("names", "--every-cc", cc="none"), 77,
+           "skipped: there is no 'none'")
+    listed, expected = c.write("inputs.list", "captured/names.c\n"), c.path("expected.txt")
+    args = ("--list", listed, *args[1:])
+    expect("both written", c.run(*args, "--write-expected", expected), 0)
+    text = c.read("expected.txt")
+    expect("both judged", c.run(*args, "--expected", expected), 0)
+    c.write("expected.txt", "".join(l for l in text.splitlines(True) if "clang-23" not in l))
+    expect("one without a line", c.run(*args, "--expected", expected), 1,
+           "x86_64-linux-gnu clang-23: nothing is recorded for it")
+    # A difference with the second one alone.
+    c.change("names.clang-23.json", '"value": "1"', '"value": "7"')
+    expect("a difference with one of them", c.run(*args), 1, "value: 7 | 1")
 
 
 def test_setup(c: Case) -> None:
@@ -592,6 +618,84 @@ def test_floor_kinds(c: Case) -> None:
     expect("more than was met", c.run(*args, "--floor", floor), 0)
 
 
+def test_other_files(c: Case) -> None:
+    """With --own only the declarations in the files of that directory are judged."""
+    def in_directory(name: str) -> None:
+        for end in ("trees", "clang-18.json"):
+            path = f"captured/{name}.{end}"
+            c.write(path, c.read(path).replace("own/project", f"{c.tmp}/own/project"))
+
+    floor, own = c.path("floor.txt"), c.path("own")
+    os.mkdir(own)
+    in_directory("project")
+    in_directory("project_new")
+    start = "x86_64-linux-gnu clang-18"
+    kinds = ["not-in-clang the value of a `case`"]
+    new = "not-in-subc the operand of a `typeof` in a typedef"
+    p = c.run("project", "--own", own, "--write-expected", floor)
+    expect("written", p, 0, "2 functions, 3 declarations",
+           "of them in the project 0 files, 1 functions, 18 nodes",
+           "  not in Clang's output: the value of a `case` 1\n",
+           "  in other files: not in Clang's output: the value of a `case` 1\n",
+           "  in other files: not in subc's dump: the operand of a `typeof` in a typedef 1\n")
+    text = c.read("floor.txt")
+    check([line[len(start) + 1:] for line in text.splitlines()[1:]] ==
+          ["rule constant-expr"] + kinds, "only what is in the project", text)
+    expect("what a header has is not judged", c.run("project", "--own", own, "--floor", floor), 0)
+    expect("a kind that is new in the project, and was in a header before",
+           c.run("project_new", "--own", own, "--floor", floor), 1,
+           f"{start}: {new}: such a thing is not recorded")
+    c.write("floor.txt", text.replace(f"{start} rule constant-expr\n", ""))
+    expect("a rule that is new in the project", c.run("project", "--own", own, "--floor", floor), 1,
+           "rule constant-expr: such a thing is not recorded")
+    c.write("floor.txt", text)
+    args = ("project", "project_new", "--own", own, "--floor", floor)
+    trees, clang = c.read("captured/project.trees"), c.read("captured/project.clang-18.json")
+
+    def project(changed: str, what: str, status: int, *texts: str) -> None:
+        c.write("captured/project.trees", changed)
+        expect(what, c.run("project", "--own", own, "--floor", floor), status, *texts)
+
+    project(trees.replace("value=2", "value=5"), "a difference in a header", 0,
+            "in other files: in_header: CompoundStmt/SwitchStmt/CompoundStmt/CaseStmt/ReturnStmt/"
+            "IntegerLiteral: value: 2 | 5",
+            "  in other files: DIFFERENT: value of IntegerLiteral 1\n")
+    project(trees.replace("value=4", "value=5"), "one in the project", 1,
+            "project.c: in_project: CompoundStmt/", "  DIFFERENT: value of IntegerLiteral 1\n")
+    lines = trees.splitlines(True)
+    at = [i for i, line in enumerate(lines) if line.startswith("0\t")] + [len(lines) - 1]
+    end = lines[-1]
+    without = "".join(lines[:at[1] + 2] + ["1\tnull\n"] + lines[at[2]:-1])
+    project(without + end.replace("functions=2", "functions=1").replace(
+        "nodes=33", f"nodes={without.count(chr(10)) - 1}"), "a body in a header is missing", 1,
+        "project.c: in_header: ", "CompoundStmt | null")
+    without = "".join(lines[:at[1]] + lines[at[2]:-1])
+    project(without + end.replace("functions=2", "functions=1").replace(
+        "declarations=3", "declarations=2").replace(
+        "nodes=33", f"nodes={without.count(chr(10)) - 1}"),
+        "a function with a body in a header is missing", 1, "in_header: FunctionDecl: declaration")
+    without = "".join(lines[:at[0]] + lines[at[1]:-1])
+    project(without + end.replace("declarations=3", "declarations=2").replace(
+        "nodes=33", "nodes=32"), "another declaration in a header is missing", 0,
+            "in other files: other_t: TypedefDecl: declaration")
+    project("".join(lines[:-1]), "output that is cut off", 1, "cut off")
+    c.write("captured/project.trees", trees)
+    cut = clang[:clang.index('"name": "in_header"')]
+    c.write("captured/project.clang-18.json", cut)
+    expect("Clang's output is cut off", c.run("project", "--own", own, "--floor", floor), 1)
+    c.write("captured/project.clang-18.json", clang)
+    # A header that all inputs include.
+    for name in ("project", "project_new"):
+        c.change(f"{name}.trees", "value=2", "value=5")
+    c.write("floor.txt", text + f"{start} {new}\n")
+    p = c.run(*args)
+    expect("a difference in a header of two inputs", p, 0,
+           "  in other files: DIFFERENT: value of IntegerLiteral 2\n")
+    check(p.stdout.count("in other files: in_header") == 1, "it is printed once", shown(p))
+    for name in ("project", "project_new"):
+        check("in_header" in c.run(name, "--own", own).stdout, "in each alone", name)
+
+
 def test_own_refused(c: Case) -> None:
     """A refused input is none of the `files`."""
     listed = c.write("inputs.list", "captured/names.c refuses=clang:no\ncaptured/files.c\n")
@@ -817,7 +921,7 @@ def test_shadowed_array(_: Case) -> None:
     clang, trees = texts("strings")
     result = compare(clang.encode().split(b"\n"), trees, 18)
     hidden = result.not_in_subc["the desugared type of an array that a string initializes"]
-    check(not result.differences and hidden == 2, "they are counted", str(vars(result)))
+    check(not result.differences and hidden == 3, "they are counted", str(vars(result)))
 
 
 def test_members(_: Case) -> None:
@@ -1029,6 +1133,27 @@ def test_rules(_: Case) -> None:
             check(side == "clang" or trees_changed != trees, f"{what}: changes subc's")
             found = differences(changed.encode().split(b"\n"), trees_changed, major)
             expect_found(what, found, wanted)
+
+
+def test_nodes_near_rules(_: Case) -> None:
+    """Nodes that subc's trees lack where a rule takes off those that only Clang has."""
+    for what, name, outer, inner, count, wanted in (
+            ("the conversion of an array that is used", "struct_value_used",
+             "cast=ArrayToPointerDecay", "\tMemberExpr\ttype=int[2]", 4,
+             "MemberExpr: kind: ImplicitCastExpr | MemberExpr"),
+            ("the whole of a structure that is changed", "struct_update",
+             "\tDesignatedInitUpdateExpr\t", "3\tInitListExpr\ttype=struct Inner", 1,
+             "kind: DesignatedInitUpdateExpr | InitListExpr")):
+        for major in (18, 23):
+            clang, trees = texts("lists", major)
+            changed = lifted(trees, name, outer, inner)
+            check(len(changed) == count, f"{what}: is there", str(len(changed)))
+            for text in changed:
+                # As a union has it.
+                text = re.sub(r"(?m)^(2\tInitListExpr\ttype=struct Inner\t.*)", r"\1\toverridden=1",
+                              text)
+                found = differences(clang.encode().split(b"\n"), text, major)
+                expect_found(f"{what}, Clang {major}", found, wanted)
 
 
 def test_nodes_left_out(_: Case) -> None:
