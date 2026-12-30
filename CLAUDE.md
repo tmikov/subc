@@ -287,9 +287,11 @@ cmake --build cmake-build-debug --target gen-templates
   `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its `case`s
   and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
   (`Ident::label`), `SemaJump.c` the jumps of a body into the scope of an object or a typedef name of
-  variably modified type, or of an object with `cleanup`; the expressions, as typed trees of `Expr`
-  (`Expr.h`,
-  `Expr.c`, nodes sized by kind in the arena, implicit conversions as nodes; `ExprPrint.c` prints
+  variably modified type, or of an object with `cleanup`, `SemaFlow.c` (`SemaFlow.h`) what control
+  comes to in a body, as Clang's graph of it (its CFG) has it, in one walk in the order of execution
+  (each new kind of statement or expression needs its place there), `SemaFlowCond.c` what a
+  condition is known to be before it runs (Clang's tryEvaluateBool()); the expressions, as typed
+  trees of `Expr` (`Expr.h`, `Expr.c`, nodes sized by kind in the arena, implicit conversions as nodes; `ExprPrint.c` prints
   them as Clang's StmtPrinter, for diagnostics and type spellings): `SemaExpr.c` (declared in
   `SemaExpr.h`) literals and unary operators, `SemaExprTrait.c` `sizeof` and `_Alignof`, and Clang's
   warnings about the `sizeof` of an array that is a pointer, `SemaExprBinary.c` the binary
@@ -301,8 +303,9 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaExprWarn.c` Clang's warnings about operators, `SemaSideEffects.c` the search for side effects
   (Clang's HasSideEffects()), `SemaWaiting.c` (`SemaContext.h`) how the
   expression being parsed is evaluated, as Clang's evaluation contexts, the warnings about what a
-  function does when it runs, which wait for the closing brace of its body, and what Clang gives
-  when it builds the operand of a `sizeof` or `typeof` a second time, `SemaRecovery.c` the nodes of
+  function does when it runs, which wait for the closing brace of its body and are given there but
+  for those about what control never comes to (`SemaFlow.h`; all of them after an error), and what
+  Clang gives when it builds the operand of a `sizeof` or `typeof` a second time, `SemaRecovery.c` the nodes of
   expressions with an error (Clang's RecoveryExpr) and operators over an operand that is not
   checked, `SemaTypo.c` Clang's typo correction, and that of the name a statement starts with,
   `SemaBuiltin.c` the builtins sema folds or checks, `_Generic`, `__builtin_choose_expr`,
