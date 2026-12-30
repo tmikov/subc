@@ -31,4 +31,8 @@ enum { InTypeName = _Alignof(High __attribute__((noreturn))) };
 // The function type has the attribute already.
 struct Had { char c; Never p; };
 struct HadIt { char c; Never p __attribute__((noreturn)); };
+struct HadItConst { char c; const Never p __attribute__((noreturn)); };
 typedef Never NeverNever __attribute__((noreturn));
+typedef HighNever AlignedAgain __attribute__((aligned(16)));
+struct HadItAgain { char c; AlignedAgain p __attribute__((noreturn)); };
+struct HadItUnder { char c; Never *p __attribute__((noreturn)); };

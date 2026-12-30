@@ -25,16 +25,27 @@
 // LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct Pointer p
 // LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof Under
 // LAYOUT-DIFFERS: aarch64-linux-gnu value InTypeName
-// If the function type has the attribute already, GCC takes the alignment away even so, Clang does
-// not.
-// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu sizeof struct HadIt
-// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof struct HadIt
-// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu offsetof struct HadIt p
-// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof NeverNever
-// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu sizeof struct HadIt
-// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof struct HadIt
-// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu offsetof struct HadIt p
-// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof NeverNever
+// Nor does one whose function type has the attribute already, where Clang keeps the alignment.
+// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct HadIt
+// LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof struct HadIt
+// LAYOUT-DIFFERS: x86_64-linux-gnu offsetof struct HadIt p
+// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct HadItConst
+// LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof struct HadItConst
+// LAYOUT-DIFFERS: x86_64-linux-gnu offsetof struct HadItConst p
+// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct HadItAgain
+// LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof struct HadItAgain
+// LAYOUT-DIFFERS: x86_64-linux-gnu offsetof struct HadItAgain p
+// LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof NeverNever
+// LAYOUT-DIFFERS: aarch64-linux-gnu sizeof struct HadIt
+// LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof struct HadIt
+// LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct HadIt p
+// LAYOUT-DIFFERS: aarch64-linux-gnu sizeof struct HadItConst
+// LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof struct HadItConst
+// LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct HadItConst p
+// LAYOUT-DIFFERS: aarch64-linux-gnu sizeof struct HadItAgain
+// LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof struct HadItAgain
+// LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct HadItAgain p
+// LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof NeverNever
 
 #include "Inputs/noreturn-aligned.h"
 
@@ -138,12 +149,30 @@
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Had *)0)->c), char), "type struct Had c");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Had, p) == 16, "offsetof struct Had p");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Had *)0)->p), Never), "type struct Had p");
-// CHECK-NEXT: _Static_assert(sizeof(struct HadIt) == 32, "sizeof struct HadIt");
-// CHECK-NEXT: _Static_assert(_Alignof(struct HadIt) == 16, "_Alignof struct HadIt");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadIt) == 16, "sizeof struct HadIt");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadIt) == 8, "_Alignof struct HadIt");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadIt, c) == 0, "offsetof struct HadIt c");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadIt *)0)->c), char), "type struct HadIt c");
-// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadIt, p) == 16, "offsetof struct HadIt p");
-// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadIt *)0)->p), Never), "type struct HadIt p");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadIt, p) == 8, "offsetof struct HadIt p");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadItConst) == 16, "sizeof struct HadItConst");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadItConst) == 8, "_Alignof struct HadItConst");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItConst, c) == 0, "offsetof struct HadItConst c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItConst *)0)->c), char), "type struct HadItConst c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItConst, p) == 8, "offsetof struct HadItConst p");
 // CHECK-NEXT: _Static_assert(sizeof(NeverNever) == 8, "sizeof NeverNever");
-// CHECK-NEXT: _Static_assert(_Alignof(NeverNever) == 16, "_Alignof NeverNever");
-// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(NeverNever, Never), "type NeverNever");
+// CHECK-NEXT: _Static_assert(_Alignof(NeverNever) == 8, "_Alignof NeverNever");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(NeverNever, NeverNever), "name NeverNever"); /* void (*)(void) __attribute__((noreturn)) */
+// CHECK-NEXT: _Static_assert(sizeof(AlignedAgain) == 8, "sizeof AlignedAgain");
+// CHECK-NEXT: _Static_assert(_Alignof(AlignedAgain) == 16, "_Alignof AlignedAgain");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(AlignedAgain, HighNever), "type AlignedAgain");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadItAgain) == 16, "sizeof struct HadItAgain");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadItAgain) == 8, "_Alignof struct HadItAgain");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItAgain, c) == 0, "offsetof struct HadItAgain c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItAgain *)0)->c), char), "type struct HadItAgain c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItAgain, p) == 8, "offsetof struct HadItAgain p");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadItUnder) == 16, "sizeof struct HadItUnder");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadItUnder) == 8, "_Alignof struct HadItUnder");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItUnder, c) == 0, "offsetof struct HadItUnder c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItUnder *)0)->c), char), "type struct HadItUnder c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItUnder, p) == 8, "offsetof struct HadItUnder p");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItUnder *)0)->p), Never *), "type struct HadItUnder p");

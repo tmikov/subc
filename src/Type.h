@@ -422,15 +422,15 @@ QualType TypeTable_withNoReturn(TypeTable *tt, QualType function, bool noReturn)
 ///
 /// The alignments that `aligned` gave those names are lost as well, where layout follows Clang.
 /// GCC, which it follows on Linux, takes the attribute only on the declaration of a pointer to a
-/// function, and ignores it elsewhere: such a pointer loses its alignment, all others keep theirs.
-/// (If the function type has the attribute already, GCC takes the alignment away even so, Clang
-/// does not: there layout follows Clang on Linux too.)
+/// function, and ignores it elsewhere: such a pointer loses its alignment, even if the function
+/// type has the attribute already, and all others keep theirs.
 ///
 /// \param tt The table (must not be NULL).
 /// \param t A type.
 /// \param isDeclared Whether \p t is all of the type of a declaration: no type name, and without
 ///   derivations around it.
-/// \return the type; \p t if there is no function type under it, or it has the attribute already.
+/// \return the type; \p t if there is no function type under it, or it has the attribute already
+///   and no such alignment to lose.
 QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t, bool isDeclared);
 
 /// What an error in the way a type is written leaves of it, as Clang has it; the stronger last, and

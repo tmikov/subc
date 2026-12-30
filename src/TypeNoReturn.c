@@ -43,10 +43,13 @@ QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t, bool isDeclared)
     GrowableBuffer_append(&layers, &layer, sizeof(layer));
   }
   size_t count = layers.used / sizeof(QualType);
-  // GCC makes a new type only of a pointer to a function that a declaration has.
+  // GCC makes a new type only of a pointer to a function that a declaration has, also if the
+  // function type has the attribute already: that matters if there is an alignment to lose.
   bool isRemadeByGcc = isDeclared && count == 1;
-  bool keepsAlignment = followsGcc(tt->target_) && !isRemadeByGcc;
-  if (QualType_kind(inner) == TY_FUNCTION && !Type_isNoReturn(inner.type)) {
+  bool isGcc = followsGcc(tt->target_);
+  bool keepsAlignment = isGcc && !isRemadeByGcc;
+  bool losesAlignment = isGcc && isRemadeByGcc && QualType_alignedAttr(t);
+  if (QualType_kind(inner) == TY_FUNCTION && (losesAlignment || !Type_isNoReturn(inner.type))) {
     t = TypeTable_withNoReturn(tt, inner, true);
     const QualType *l = (const QualType *)layers.data;
     for (size_t i = count; i-- > 0;) {

@@ -272,7 +272,16 @@ static void testAlignments(void) {
         "a typedef of a typedef");
 
     QualType never = typedefOf(&f, "AlignedNever", pNever, 32);
-    TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, never, true), never), "it has it");
+    TEST_ASSERT(
+        QualType_equals(TypeTable_withNoReturnUnder(tt, never, true), isGcc ? pNever : never),
+        "it has it");
+    TEST_ASSERT(
+        QualType_equals(TypeTable_withNoReturnUnder(tt, never, false), never),
+        "it has it, within a declarator, a type name");
+    QualType named = typedefOf(&f, "Never", pNever, 0);
+    TEST_ASSERT(
+        QualType_equals(TypeTable_withNoReturnUnder(tt, named, true), named),
+        "it has it, and no alignment: the typedef name stays");
 
     // On a layer that is not the outermost, and above more than one.
     t = TypeTable_withNoReturnUnder(tt, TypeTable_pointer(tt, aligned), true);

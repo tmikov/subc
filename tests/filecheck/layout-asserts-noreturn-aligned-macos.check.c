@@ -1,7 +1,8 @@
 // RUN: %subc --target=x86_64-apple-macos -fsyntax-only -Xsubc-layout-asserts %s | %filecheck %s
 // RUN: %subc --target=arm64-apple-macos -fsyntax-only -Xsubc-layout-asserts %s | %filecheck %s
 
-// On macOS, as in Clang, no type that `noreturn` changes keeps the alignment of a typedef name.
+// On macOS, as in Clang, no type that `noreturn` changes keeps the alignment of a typedef name;
+// one whose function type has the attribute already is not changed.
 
 #include "Inputs/noreturn-aligned.h"
 
@@ -111,6 +112,27 @@
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadIt *)0)->c), char), "type struct HadIt c");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadIt, p) == 16, "offsetof struct HadIt p");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadIt *)0)->p), Never), "type struct HadIt p");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadItConst) == 32, "sizeof struct HadItConst");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadItConst) == 16, "_Alignof struct HadItConst");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItConst, c) == 0, "offsetof struct HadItConst c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItConst *)0)->c), char), "type struct HadItConst c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItConst, p) == 16, "offsetof struct HadItConst p");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItConst *)0)->p), const Never), "type struct HadItConst p");
 // CHECK-NEXT: _Static_assert(sizeof(NeverNever) == 8, "sizeof NeverNever");
 // CHECK-NEXT: _Static_assert(_Alignof(NeverNever) == 16, "_Alignof NeverNever");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(NeverNever, Never), "type NeverNever");
+// CHECK-NEXT: _Static_assert(sizeof(AlignedAgain) == 8, "sizeof AlignedAgain");
+// CHECK-NEXT: _Static_assert(_Alignof(AlignedAgain) == 16, "_Alignof AlignedAgain");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(AlignedAgain, HighNever), "type AlignedAgain");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadItAgain) == 32, "sizeof struct HadItAgain");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadItAgain) == 16, "_Alignof struct HadItAgain");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItAgain, c) == 0, "offsetof struct HadItAgain c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItAgain *)0)->c), char), "type struct HadItAgain c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItAgain, p) == 16, "offsetof struct HadItAgain p");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItAgain *)0)->p), AlignedAgain), "type struct HadItAgain p");
+// CHECK-NEXT: _Static_assert(sizeof(struct HadItUnder) == 16, "sizeof struct HadItUnder");
+// CHECK-NEXT: _Static_assert(_Alignof(struct HadItUnder) == 8, "_Alignof struct HadItUnder");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItUnder, c) == 0, "offsetof struct HadItUnder c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItUnder *)0)->c), char), "type struct HadItUnder c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct HadItUnder, p) == 8, "offsetof struct HadItUnder p");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct HadItUnder *)0)->p), Never *), "type struct HadItUnder p");
