@@ -49,7 +49,10 @@ cmake --install cmake-build-debug --prefix <dir>
 # stream's diagnostics on bare tokens use it).
 # Test-only, hidden too: with -Xsubc-dump-decls, -c and -fsyntax-only write the dump of the
 # file-scope declarations (the format is in src/DeclDump.h) to stdout after the parse, even after
-# errors, with the bodies of functions. With -Xsubc-layout-asserts, they write the layout
+# errors, with the bodies of functions. With -Xsubc-dump-trees, they write the typed trees of the
+# declarations and the bodies, a line for each node, named as in Clang's AST (the format is in
+# src/TreeDump.h), after that dump if both are given, nothing after an error. With
+# -Xsubc-layout-asserts, they write the layout
 # assertions (src/LayoutAssert.h: `_Static_assert`s on the layout of each type, the value and type
 # of each enumeration constant and the types of members and typedef names, and each object and
 # function declared once more, for a reference compiler to check after the preprocessed text) to
@@ -288,7 +291,12 @@ cmake --build cmake-build-debug --target gen-templates
   say why), `DeclDump` (the text dump of the file-scope declarations
   with their layouts and initializers and what their types evaluate (`bound`, `typeof`), a test
   output of the driver; `InitDump.c` its initializers, `StmtDump` its function bodies,
-  `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `LayoutAssert` (the assertions
+  `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `TreeDump` (the trees of the
+  bodies and the declarations as text, a line for each node, for a comparison with Clang's JSON
+  AST, a test output of the driver; `TreeDump.h` documents the format, which a script reads: change
+  both together; `TreeDump.c` the walk, statements and initializers, `TreeDumpDecl.c` declarations
+  and attributes, `TreeDumpExpr.c` expressions, `TreeDumpInternal.h` what they share),
+  `LayoutAssert` (the assertions
   on the layouts and the declared types of the translation unit, for a reference compiler, and its
   bit-field objects, two test outputs of the driver), `DiagRecorder` (a `SourceMgr` observer that
   records diagnostics and reports them again, for the elements of a GNU range, with the warnings
