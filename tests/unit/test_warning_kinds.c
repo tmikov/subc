@@ -254,6 +254,57 @@ static void test_should_report(void) {
   SourceMgr_done(&sm);
 }
 
+/// SourceMgr_hasUncompilableError(): only what is an error by itself keeps the program from being
+/// compiled, not what a setting makes one of.
+static void test_uncompilable(void) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, "x\n", NULL);
+  SourceMgr *sm = &tsm.sm;
+  SourceMgr_setPedantic(sm, false, true);
+  TEST_ASSERT(reportAt(&tsm, WARN_VA_ARGS_OUTSIDE_VARIADIC) == OC_ERR, "an extension");
+  TEST_ASSERT(reportAt(&tsm, WARN_EXTRA_TOKENS) == OC_ERR, "an extension warning");
+  TEST_ASSERT(reportAt(&tsm, WARN_PP_OVERFLOW) == OC_WARN, "a warning");
+  SourceMgr_setWarningState(sm, WARN_PP_OVERFLOW, WARN_STATE_ERROR);
+  TEST_ASSERT(reportAt(&tsm, WARN_PP_OVERFLOW) == OC_ERR, "a warning made an error");
+  TEST_ASSERT(SourceMgr_hasErrors(sm), "all of them are errors");
+  TEST_ASSERT(!SourceMgr_hasUncompilableError(sm), "but none that keeps the program from it");
+  TEST_ASSERT(reportAt(&tsm, WARN_INT_CONVERSION) == OC_ERR, "an error by default");
+  TEST_ASSERT(SourceMgr_hasUncompilableError(sm), "it keeps the program from being compiled");
+  TestSourceMgr_done(&tsm);
+  for (int fatal = 0; fatal < 2; ++fatal) {
+    TestSourceMgr_init(&tsm);
+    TestSourceMgr_setSource(&tsm, "x\n", NULL);
+    SMLoc loc = BufferZ_getStart(&tsm.testBuffer->buffer);
+    SourceMgr_reportNote(&tsm.sm, loc, "n");
+    TEST_ASSERT(!SourceMgr_hasUncompilableError(&tsm.sm), "a note");
+    if (fatal)
+      SourceMgr_reportFatal(&tsm.sm, loc, "f");
+    else
+      SourceMgr_reportError(&tsm.sm, loc, "e");
+    TEST_ASSERT(SourceMgr_hasUncompilableError(&tsm.sm), "an error or a fatal one");
+    TestSourceMgr_done(&tsm);
+  }
+}
+
+/// SourceMgr_dropsWarningsAt(): by -w, or in a system header, but with -Wsystem-headers.
+static void test_drops_warnings(void) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, "x\n", NULL);
+  SMLoc loc = BufferZ_getStart(&tsm.testBuffer->buffer);
+  for (int bits = 0; bits < 8; ++bits) {
+    bool noWarnings = bits & 1, inSystem = bits & 2, systemWarnings = bits & 4;
+    SourceMgr_setIgnoreAllWarnings(&tsm.sm, noWarnings);
+    SourceBuffer_setSystemHeader(tsm.testBuffer, inSystem);
+    SourceMgr_setSystemHeaderWarnings(&tsm.sm, systemWarnings);
+    bool drops = SourceMgr_dropsWarningsAt(&tsm.sm, loc);
+    TEST_ASSERT(drops == (noWarnings || (inSystem && !systemWarnings)), "each combination");
+    TEST_ASSERT(drops == (reportAt(&tsm, WARN_PP_OVERFLOW) == OC_DROP), "as a warning there is");
+  }
+  TestSourceMgr_done(&tsm);
+}
+
 /// The kinds of the warnings that exist, as Clang 18 has them; the preprocessor's extensions in
 /// particular.
 static void test_existing_kinds(void) {
@@ -407,6 +458,8 @@ int test_warning_kinds_main(void) {
   test_resolve_rows();
   test_report_real_warnings();
   test_should_report();
+  test_uncompilable();
+  test_drops_warnings();
   test_existing_kinds();
   test_extension_nesting();
   PPFixture_runIsolated(test_pp_kinds, "pp_kinds");

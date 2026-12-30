@@ -433,6 +433,9 @@ typedef struct Decl {
       /// after that of such a constant by implicit increments: the type of a reference to it is
       /// then not known. An ordinary constant once the enumeration is complete.
       bool hasError;
+      /// Whether a `switch` over its enumeration has every constant without it, as in Clang: it has
+      /// the attribute `deprecated`, `unavailable` or `unused`.
+      bool mayBeMissing;
     } enumConst;
     /// DECL_TAG.
     struct {

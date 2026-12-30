@@ -1,0 +1,1061 @@
+/// \file SemaFlow.c
+/// The walk over a function body that finds what control comes to, with the results of Clang's
+/// graph of the function (its CFG, and the reachability of its blocks from the entry).
+///
+/// The walk goes over the body in the order of execution. What it knows is where control has come
+/// from (Walk::at), a FlowPoint: the start of the function; a label, a loop or the end of an `if`,
+/// where the ways from several points meet; or nowhere, after a jump, a `return` or a call that
+/// does not return. Each node is marked with the point it is at when it is left (an expression,
+/// once its operands are evaluated) or come to (a statement). At the end of the walk the ways from
+/// the start are followed, those back too, and the marks say whether their points are reached.
+///
+/// An `&&` or `||` that is the condition of an `if`, a `while`, a `for` or a `?:`, or an operand of
+/// another one, leads on in two ways, as true and as false (Walk::onTrue, Walk::onFalse), and is
+/// itself in no block of Clang's graph: `if (x && die()) S` never comes to S. Anywhere else the two
+/// ways meet again after it. Any other condition is a value, from which control goes on by both
+/// ways but the one that its truth excludes (SemaFlowCond.c).
+///
+/// What Clang's graph does not contain is not walked and stays FLOW_NOT_MET: the operand of
+/// `sizeof`, but the bounds of a type name that is an array; the parts of `_Generic` and
+/// `__builtin_choose_expr` that are not chosen; the arguments of `__builtin_object_size`; the
+/// bounds in a type that is no array, such as `int (*)[n]`, and those in a cast; the constants of
+/// `case`s.
+///
+/// Nothing is recursive: the nodes being walked are on a stack (Walk::frames).
+
+#include "SemaFlow.h"
+
+#include "Decl.h"
+#include "Init.h"
+#include "SemaBuiltinInternal.h"
+#include "SemaExprInternal.h"
+
+#include <assert.h>
+#include <string.h>
+
+/// A point of the function that several ways may lead to: POINT_NOWHERE, POINT_START, or the number
+/// of a FlowPointState. What comes after it, up to the next one, is at it.
+typedef size_t FlowPoint;
+
+/// Control never comes here.
+#define POINT_NOWHERE ((FlowPoint)0)
+/// The start of the function, and all that is known to be reached from it.
+#define POINT_START ((FlowPoint)1)
+
+/// How a node is walked.
+typedef enum FrameKind {
+  /// An expression whose operands are evaluated one after another, or a call.
+  FRAME_EXPR,
+  /// `&&` or `||`.
+  FRAME_LOGICAL,
+  /// `?:`.
+  FRAME_CONDITIONAL,
+  /// A node of an initializer.
+  FRAME_INIT,
+  /// A statement.
+  FRAME_STMT,
+} FrameKind;
+
+/// No frame.
+#define NO_FRAME SIZE_MAX
+
+/// A node being walked.
+typedef struct FlowFrame {
+  /// The node: an Expr, an Init or a Stmt, by \c kind.
+  const void *node;
+  /// How it is walked.
+  FrameKind kind;
+  /// FRAME_LOGICAL: whether it leads on in two ways.
+  bool isRouted;
+  /// A loop: the start of each round.
+  FlowPoint head;
+  /// What waits for the rest of the node. FRAME_LOGICAL: where it is left after its left operand.
+  /// FRAME_CONDITIONAL and `if`: where the condition is false, then the end of the first arm.
+  /// A loop and a `switch`: where control goes on after it from, by `break` or otherwise.
+  FlowPoint after;
+  /// A loop: where it goes on from by `continue`.
+  FlowPoint continued;
+  /// The number of steps done.
+  size_t step;
+  /// A loop and a `switch`: Walk::breakable and Walk::loop around it.
+  size_t outerBreakable, outerLoop;
+} FlowFrame;
+
+/// A `switch` whose body is walked.
+typedef struct FlowSwitch {
+  /// Where it selects.
+  FlowPoint from;
+  /// Whether it selects by a constant: control goes to \c match alone, if there is one.
+  bool isConstant;
+  /// The `case` of that constant; NULL for none.
+  const Stmt *match;
+  /// Where control comes to its `default` from, or to what is after it without one.
+  FlowPoint toDefault;
+} FlowSwitch;
+
+/// No way.
+#define NO_WAY SIZE_MAX
+
+/// What is known of a point.
+typedef struct FlowPointState {
+  /// The last way from it, an index in Walk::ways, or NO_WAY.
+  size_t lastWay;
+  /// Whether it is reached; known once the walk is over.
+  bool isReached;
+} FlowPointState;
+
+/// A way from one point to another.
+typedef struct FlowWay {
+  /// Where it leads.
+  FlowPoint to;
+  /// The way from the same point before it, or NO_WAY.
+  size_t next;
+} FlowWay;
+
+/// The state of a walk.
+typedef struct Walk {
+  /// The state of sema.
+  Sema *s;
+  /// Whether each `case` and `default` is reached.
+  bool casesLive;
+  /// The marks, and whether there are any to set. During the walk they are FLOW_NOT_MET or the
+  /// point of the node plus 1, so that a mark for POINT_NOWHERE is FLOW_DEAD and one for
+  /// POINT_START is FLOW_REACHED.
+  UintptrVoidTable *marks;
+  bool hasMarks;
+  /// What the conditions are.
+  FlowTruths truths;
+  /// The nodes being walked, FlowFrame, the innermost last.
+  GrowableBuffer frames;
+  /// The `switch`es being walked, FlowSwitch, the innermost last.
+  GrowableBuffer switches;
+  /// The points, FlowPointState, by their numbers, and the ways between them, FlowWay.
+  GrowableBuffer points, ways;
+  /// Where the walk is.
+  FlowPoint at;
+  /// After an `&&` or `||` that leads on in two ways, or split(): where control leaves it as true,
+  /// and as false.
+  FlowPoint onTrue, onFalse;
+  /// Where control leaves the function by a `return` or a call that does not return.
+  FlowPoint elsewhere;
+  /// The index of the frame that a `break` leaves, and of the loop that a `continue` goes on with;
+  /// NO_FRAME outside of one.
+  size_t breakable, loop;
+  /// The points of the labels, by their Decl.
+  UintptrVoidTable labels;
+  /// The nodes of initializers that several places hold and that were walked.
+  UintptrVoidTable shared;
+} Walk;
+
+// ---------------------------------------------------------------------------------------------
+// Points
+
+/// \param w The walk.
+/// \return a new point, to which no way leads yet.
+static FlowPoint newPoint(Walk *w) {
+  FlowPointState state = {NO_WAY, false};
+  GrowableBuffer_append(&w->points, &state, sizeof(state));
+  return w->points.used / sizeof(FlowPointState) - 1;
+}
+
+/// \param w The walk.
+/// \param point A point.
+/// \return what is known of it, valid until the next one is made.
+static FlowPointState *pointState(Walk *w, FlowPoint point) {
+  return (FlowPointState *)(void *)w->points.data + point;
+}
+
+/// Add a way.
+///
+/// \param w The walk.
+/// \param from Where it starts; from POINT_NOWHERE there is none.
+/// \param to Where it leads.
+static void addWay(Walk *w, FlowPoint from, FlowPoint to) {
+  if (from == POINT_NOWHERE || from == to)
+    return;
+  FlowPointState *state = pointState(w, from);
+  FlowWay way = {to, state->lastWay};
+  state->lastWay = w->ways.used / sizeof(FlowWay);
+  GrowableBuffer_append(&w->ways, &way, sizeof(way));
+}
+
+/// \param w The walk.
+/// \param a A point.
+/// \param b Another one.
+/// \return the point where the ways from the two meet.
+static FlowPoint join(Walk *w, FlowPoint a, FlowPoint b) {
+  if (a == b || b == POINT_NOWHERE || a == POINT_START)
+    return a;
+  if (a == POINT_NOWHERE || b == POINT_START)
+    return b;
+  FlowPoint both = newPoint(w);
+  addWay(w, a, both);
+  addWay(w, b, both);
+  return both;
+}
+
+/// Come to a point that there may be other ways to.
+///
+/// \param w The walk; it is at the point after it.
+/// \param point The point.
+static void comeTo(Walk *w, FlowPoint point) {
+  addWay(w, w->at, point);
+  if (w->at != POINT_START)
+    w->at = point;
+}
+
+/// \param w The walk.
+/// \param label The declaration of a label.
+/// \return its point.
+static FlowPoint labelPoint(Walk *w, const Decl *label) {
+  UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&w->labels, (uintptr_t)label, NULL);
+  if (!entry->value)
+    entry->value = (void *)(uintptr_t)newPoint(w);
+  return (FlowPoint)(uintptr_t)entry->value;
+}
+
+/// Leave the function, by a `return` or a call that does not return.
+///
+/// \param w The walk.
+static void leaveFunction(Walk *w) {
+  w->elsewhere = join(w, w->elsewhere, w->at);
+  w->at = POINT_NOWHERE;
+}
+
+/// Set the mark of a node, if it is one of interest.
+///
+/// \param w The walk, at the node.
+/// \param node The node.
+static void mark(Walk *w, const void *node) {
+  if (!w->hasMarks)
+    return;
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(w->marks, (uintptr_t)node);
+  if (!entry)
+    return;
+  uintptr_t before = (uintptr_t)entry->value;
+  FlowPoint point = before == FLOW_NOT_MET ? w->at : join(w, (FlowPoint)before - 1, w->at);
+  entry->value = (void *)(uintptr_t)(point + 1);
+}
+
+/// Follow the ways from the start of the function.
+///
+/// \param w The walk, which is over; FlowPointState::isReached is set.
+static void findReached(Walk *w) {
+  // The points reached whose ways are still to be followed.
+  GrowableBuffer left;
+  GrowableBuffer_init(&left, 16 * sizeof(FlowPoint));
+  FlowPoint point = POINT_START;
+  pointState(w, point)->isReached = true;
+  GrowableBuffer_append(&left, &point, sizeof(point));
+  while (left.used) {
+    left.used -= sizeof(point);
+    memcpy(&point, left.data + left.used, sizeof(point));
+    const FlowWay *ways = (const FlowWay *)(const void *)w->ways.data;
+    for (size_t i = pointState(w, point)->lastWay; i != NO_WAY; i = ways[i].next) {
+      FlowPointState *to = pointState(w, ways[i].to);
+      if (to->isReached)
+        continue;
+      to->isReached = true;
+      GrowableBuffer_append(&left, &ways[i].to, sizeof(point));
+    }
+  }
+  GrowableBuffer_done(&left);
+}
+
+/// Say of each node of interest whether it is reached.
+///
+/// \param w The walk, after findReached(); its marks become FlowMarks.
+static void finishMarks(Walk *w) {
+  UintptrVoidTableIterator it;
+  UintptrVoidTable_createIterator(w->marks, &it);
+  for (UintptrVoidTableEntry *entry; (entry = UintptrVoidTable_iteratorNext(&it));) {
+    uintptr_t value = (uintptr_t)entry->value;
+    if (value != FLOW_NOT_MET)
+      entry->value =
+          (void *)(uintptr_t)(pointState(w, (FlowPoint)value - 1)->isReached ? FLOW_REACHED
+                                                                             : FLOW_DEAD);
+  }
+}
+
+/// Leave a condition that is a value by the ways its truth allows.
+///
+/// \param w The walk, after the condition; Walk::onTrue and Walk::onFalse are set.
+/// \param truth What it is.
+static void split(Walk *w, FlowTruth truth) {
+  w->onTrue = truth == FLOW_FALSE ? POINT_NOWHERE : w->at;
+  w->onFalse = truth == FLOW_TRUE ? POINT_NOWHERE : w->at;
+}
+
+/// Leave a condition that is a value by the ways that what it is allows.
+///
+/// \param w The walk, after the condition; Walk::onTrue and Walk::onFalse are set.
+/// \param e The condition.
+static void splitBy(Walk *w, const Expr *e) {
+  // What it is does not matter where control does not come.
+  split(w, w->at != POINT_NOWHERE ? FlowTruths_ask(&w->truths, e) : FLOW_UNKNOWN);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The stack
+
+/// \param w The walk.
+/// \param i The index of a frame.
+/// \return the frame, valid until the next one is pushed.
+static FlowFrame *frameAt(Walk *w, size_t i) {
+  return (FlowFrame *)(void *)w->frames.data + i;
+}
+
+/// \param w The walk.
+/// \return the number of frames.
+static size_t frameCount(const Walk *w) {
+  return w->frames.used / sizeof(FlowFrame);
+}
+
+/// Put a node on the stack: it is walked before what is there already.
+///
+/// \param w The walk.
+/// \param kind How it is walked.
+/// \param node The node.
+/// \param isRouted FlowFrame::isRouted.
+static void push(Walk *w, FrameKind kind, const void *node, bool isRouted) {
+  FlowFrame f = {
+      node, kind, isRouted, POINT_NOWHERE, POINT_NOWHERE, POINT_NOWHERE, 0, NO_FRAME, NO_FRAME};
+  GrowableBuffer_append(&w->frames, &f, sizeof(f));
+}
+
+/// \param e An expression.
+/// \return whether it is `&&` or `||`, not in parentheses.
+static bool isLogical(const Expr *e) {
+  return e->kind == EXPR_BINARY &&
+      (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR);
+}
+
+/// Walk an expression as a value. Of parentheses, `__extension__`, `_Generic` and
+/// `__builtin_choose_expr` Clang's graph has what is in them alone.
+///
+/// \param w The walk.
+/// \param e The expression, or NULL (nothing is walked).
+static void pushValue(Walk *w, const Expr *e) {
+  if (!e)
+    return;
+  e = Expr_ignoreParensAndSelections(e);
+  push(
+      w,
+      isLogical(e)                      ? FRAME_LOGICAL
+          : e->kind == EXPR_CONDITIONAL ? FRAME_CONDITIONAL
+                                        : FRAME_EXPR,
+      e,
+      false);
+}
+
+/// Walk a condition: finishCondition() is to be called after it.
+///
+/// \param w The walk.
+/// \param e The condition.
+static void pushCondition(Walk *w, const Expr *e) {
+  const Expr *inner = Expr_ignoreParensAndSelections(e);
+  if (isLogical(inner))
+    push(w, FRAME_LOGICAL, inner, true);
+  else
+    pushValue(w, inner);
+}
+
+/// Leave a condition: Walk::onTrue and Walk::onFalse are set.
+///
+/// \param w The walk, after pushCondition() of \p e.
+/// \param e The condition.
+static void finishCondition(Walk *w, const Expr *e) {
+  // In parentheses it is asked as it is written: other rules hold for it then.
+  if (!isLogical(Expr_ignoreParensAndSelections(e)))
+    splitBy(w, e);
+}
+
+/// Walk the bounds of an array of variable length, the innermost first, as Clang's graph has them:
+/// through arrays alone, as they are written.
+///
+/// \param w The walk.
+/// \param type A type; nothing is walked if it is no such array.
+static void pushBounds(Walk *w, QualType type) {
+  while (QualType_typeKind(type) == TY_ARRAY && QualType_isVariablyModified(type)) {
+    // The last one pushed is walked first.
+    if (ArrayType_bound(type) != ARRAY_BOUND_ERROR)
+      pushValue(w, ArrayType_sizeExpr(type));
+    type = ArrayType_elementAsWritten(type);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Expressions
+
+/// \param s The state.
+/// \param callee What a call calls (see Expr_calleeDecl()), or NULL.
+/// \param name The name of a builtin that is no library function.
+/// \return whether it is that builtin.
+static bool isBuiltin(Sema *s, const Decl *callee, const char *name) {
+  return callee && callee->kind == DECL_FUNCTION && !strcmp(Decl_name(callee), name) &&
+      Sema_isBuiltinAlone(s, callee);
+}
+
+/// \param s The state.
+/// \param call A call.
+/// \return whether it does not return: by the type of what is called, by its declaration, or as
+///   `__builtin_assume()` of what is always false.
+static bool isNoReturnCall(Sema *s, const Expr *call) {
+  QualType type = QualType_canonical(call->u.call.callee->type);
+  if (QualType_kind(type) == TY_POINTER)
+    type = PointerType_pointee(type);
+  if (Type_isNoReturn(type.type))
+    return true;
+  const Decl *callee = Expr_calleeDecl(call);
+  if (!callee || callee->kind != DECL_FUNCTION)
+    return false;
+  return callee->noreturn || Type_isNoReturn(callee->type.type) ||
+      (call->u.call.argCount && isBuiltin(s, callee, "__builtin_assume") &&
+       Sema_foldsToFalse(s, call->u.call.args[0]));
+}
+
+/// Walk the operands of a call: what is called, then the arguments. An atomic operation, a node of
+/// its own in Clang (AtomicExpr), has its operands in an order of its own, and no callee.
+///
+/// \param w The walk.
+/// \param call The call.
+static void pushCall(Walk *w, const Expr *call) {
+  // By the number of arguments, which tells the forms apart: the pointer, the memory order, the
+  // first value, the order after a failure, the second value, whether it may fail.
+  static const unsigned char kAtomic[][6] = {
+      [3] = {0, 2, 1},
+      [4] = {0, 3, 1, 2},
+      [5] = {0, 3, 1, 4, 2},
+      [6] = {0, 4, 1, 5, 2, 3},
+  };
+  unsigned count = call->u.call.argCount;
+  const Decl *builtin = Expr_builtinCallee(call);
+  bool isAtomic = builtin && Sema_isAtomicOperation(builtin);
+  bool omitted = builtin &&
+      (isBuiltin(w->s, builtin, "__builtin_object_size") ||
+       isBuiltin(w->s, builtin, "__builtin_dynamic_object_size"));
+  for (unsigned i = omitted ? 0 : count; i-- > 0;)
+    pushValue(w, call->u.call.args[isAtomic && count >= 3 && count <= 6 ? kAtomic[count][i] : i]);
+  if (!isAtomic)
+    pushValue(w, call->u.call.callee);
+}
+
+/// Walk the operands of an expression, in the order of their evaluation in Clang's graph: the last
+/// one is pushed first.
+///
+/// \param w The walk.
+/// \param e An expression of FRAME_EXPR.
+static void pushOperands(Walk *w, const Expr *e) {
+  switch (e->kind) {
+  case EXPR_INT_LITERAL:
+  case EXPR_FLOAT_LITERAL:
+  case EXPR_CHAR_LITERAL:
+  case EXPR_STRING_LITERAL:
+  case EXPR_ENUM_CONST:
+  case EXPR_DECL_REF:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_TYPES_COMPATIBLE:
+  case EXPR_PREDEFINED:
+  // The value of what was walked before it.
+  case EXPR_OPAQUE_VALUE:
+  // Never evaluated.
+  case EXPR_ALIGNOF:
+    break;
+  case EXPR_SIZEOF:
+    // An expression is not walked even where it is evaluated, as in Clang.
+    if (e->u.trait.isType)
+      pushBounds(w, e->u.trait.argType);
+    break;
+  case EXPR_UNARY:
+    pushValue(w, e->u.unary.operand);
+    break;
+  case EXPR_BINARY:
+    pushValue(w, e->u.binary.rhs);
+    pushValue(w, e->u.binary.lhs);
+    break;
+  case EXPR_ASSIGN: {
+    // The right one of `=` first, the left one of a compound assignment.
+    bool simple = e->u.assign.op == EXPR_OP_ASSIGN;
+    pushValue(w, simple ? e->u.assign.lhs : e->u.assign.rhs);
+    pushValue(w, simple ? e->u.assign.rhs : e->u.assign.lhs);
+    break;
+  }
+  case EXPR_CAST:
+  case EXPR_IMPLICIT_CAST:
+    pushValue(w, e->u.cast.operand);
+    break;
+  case EXPR_SUBSCRIPT:
+    pushValue(w, e->u.subscript.rhs);
+    pushValue(w, e->u.subscript.lhs);
+    break;
+  case EXPR_CALL:
+    pushCall(w, e);
+    break;
+  case EXPR_MEMBER:
+    pushValue(w, e->u.member.base);
+    break;
+  case EXPR_OFFSETOF:
+    for (unsigned i = e->u.offsetOf.count; i-- > 0;) {
+      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY)
+        pushValue(w, e->u.offsetOf.comps[i].index);
+    }
+    break;
+  case EXPR_VA_ARG:
+    pushValue(w, e->u.vaArg.list);
+    break;
+  case EXPR_TRANSPARENT_UNION:
+    pushValue(w, e->u.unionArg.operand);
+    break;
+  case EXPR_COMPOUND_LITERAL:
+    if (e->u.compound.init)
+      push(w, FRAME_INIT, e->u.compound.init, false);
+    break;
+  case EXPR_RECOVERY:
+    for (size_t i = e->u.recovery.count; i-- > 0;)
+      pushValue(w, e->u.recovery.subs[i]);
+    break;
+  case EXPR_PAREN:
+  case EXPR_GENERIC:
+  case EXPR_CHOOSE:
+  case EXPR_CONDITIONAL:
+    assert(false && "pushValue() looks through it, or walks it in another way");
+    break;
+  }
+}
+
+/// Go on with an expression whose operands are evaluated one after another.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepExpr(Walk *w, const FlowFrame *f) {
+  const Expr *e = f->node;
+  if (f->step == 0) {
+    pushOperands(w, e);
+    return false;
+  }
+  mark(w, e);
+  if (e->kind == EXPR_CALL && isNoReturnCall(w->s, e))
+    leaveFunction(w);
+  return true;
+}
+
+/// Go on with an `&&` or `||`.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done; then Walk::onTrue and Walk::onFalse are set if it leads on in two
+///   ways, and otherwise Walk::at.
+static bool stepLogical(Walk *w, FlowFrame *f) {
+  const Expr *e = f->node;
+  bool isOr = e->u.binary.op == EXPR_OP_LOR;
+  const Expr *lhs = Expr_ignoreParensAndSelections(e->u.binary.lhs);
+  const Expr *rhs = Expr_ignoreParensAndSelections(e->u.binary.rhs);
+  if (f->step == 0) {
+    pushCondition(w, lhs);
+    return false;
+  }
+  if (f->step == 1) {
+    finishCondition(w, lhs);
+    f->after = isOr ? w->onTrue : w->onFalse;
+    w->at = isOr ? w->onFalse : w->onTrue;
+    pushCondition(w, rhs);
+    return false;
+  }
+  if (!isLogical(rhs)) {
+    FlowTruth truth = FLOW_UNKNOWN;
+    if (f->isRouted && w->at != POINT_NOWHERE) {
+      truth = FlowTruths_ask(&w->truths, rhs);
+      if (truth == FLOW_UNKNOWN)
+        truth = FlowTruths_ask(&w->truths, e);
+    }
+    split(w, truth);
+  }
+  if (isOr)
+    w->onTrue = join(w, w->onTrue, f->after);
+  else
+    w->onFalse = join(w, w->onFalse, f->after);
+  if (!f->isRouted) {
+    w->at = join(w, w->onTrue, w->onFalse);
+    mark(w, e);
+  }
+  return true;
+}
+
+/// Go on with a `?:`.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepConditional(Walk *w, FlowFrame *f) {
+  const Expr *e = f->node;
+  const Expr *cond = e->u.conditional.cond;
+  bool truth;
+  switch (f->step) {
+  case 0:
+    // That of GNU `a ?: b` is a value, of which the constant evaluator alone knows.
+    if (e->u.conditional.omitted)
+      pushValue(w, cond);
+    else
+      pushCondition(w, cond);
+    return false;
+  case 1:
+    if (!e->u.conditional.omitted)
+      finishCondition(w, cond);
+    else if (w->at != POINT_NOWHERE && Sema_foldTruth(w->s, cond, &truth))
+      split(w, truth ? FLOW_TRUE : FLOW_FALSE);
+    else
+      split(w, FLOW_UNKNOWN);
+    f->after = w->onFalse;
+    w->at = w->onTrue;
+    pushValue(w, e->u.conditional.lhs);
+    return false;
+  case 2: {
+    FlowPoint otherwise = f->after;
+    f->after = w->at;
+    w->at = otherwise;
+    pushValue(w, e->u.conditional.rhs);
+    return false;
+  }
+  default:
+    w->at = join(w, w->at, f->after);
+    mark(w, e);
+    return true;
+  }
+}
+
+/// \param w The walk.
+/// \param init A node of an initializer.
+/// \return whether it is walked now: not if several places hold it and one of them was walked.
+///   Nothing in an initializer brings control back between them, so that there is
+///   nothing to find in the others; and each may hold shared ones, so that the places double with
+///   each level.
+static bool isWalkedHere(Walk *w, const Init *init) {
+  if (!Init_isShared(init))
+    return true;
+  bool isNew;
+  UintptrVoidTable_insertKey(&w->shared, (uintptr_t)init, &isNew);
+  return isNew;
+}
+
+/// Go on with a node of an initializer.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepInit(Walk *w, const FlowFrame *f) {
+  const Init *init = f->node;
+  const Init *part = NULL;
+  switch (init->kind) {
+  case INIT_EXPR:
+    if (f->step)
+      return true;
+    pushValue(w, init->u.expr);
+    return false;
+  case INIT_STRING:
+    return true;
+  case INIT_LIST:
+    if (f->step >= Init_entryCount(init))
+      return true;
+    part = Init_entry(init, f->step, NULL, NULL);
+    break;
+  case INIT_UPDATE:
+    if (f->step >= 2)
+      return true;
+    part = f->step ? init->u.update.updater : init->u.update.base;
+    break;
+  case INIT_ATOMIC:
+    if (f->step)
+      return true;
+    part = init->u.atomic.value;
+    break;
+  }
+  if (part && isWalkedHere(w, part))
+    push(w, FRAME_INIT, part, false);
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Statements
+
+/// Walk what a declaration in a block evaluates: the bounds of its type, then the initializer.
+///
+/// \param w The walk.
+/// \param d The declaration.
+static void pushDecl(Walk *w, const Decl *d) {
+  switch (d->kind) {
+  case DECL_VAR:
+    if (d->u.var.init)
+      push(w, FRAME_INIT, d->u.var.init, false);
+    pushBounds(w, d->type);
+    break;
+  case DECL_TYPEDEF:
+    // The type of an invalid one may be another.
+    if (QualType_typeKind(d->type) == TY_TYPEDEF)
+      pushBounds(w, TypedefType_underlying(d->type));
+    break;
+  case DECL_FUNCTION:
+  case DECL_PARAM:
+  case DECL_ENUM_CONST:
+  case DECL_FIELD:
+  case DECL_TAG:
+  case DECL_STATIC_ASSERT:
+  case DECL_LABEL:
+    break;
+  }
+}
+
+/// Walk a statement.
+///
+/// \param w The walk.
+/// \param st The statement, or NULL (nothing is walked).
+static void pushStmt(Walk *w, const Stmt *st) {
+  if (st)
+    push(w, FRAME_STMT, st, false);
+}
+
+/// Come to the start of a round of a loop, whose `break`s and `continue`s are its own from here on.
+///
+/// \param w The walk.
+/// \param f The frame of the loop, the innermost.
+static void enterLoop(Walk *w, FlowFrame *f) {
+  if (w->at != POINT_START)
+    comeTo(w, newPoint(w));
+  f->head = w->at;
+  f->outerBreakable = w->breakable;
+  f->outerLoop = w->loop;
+  w->breakable = w->loop = frameCount(w) - 1;
+}
+
+/// Leave a loop at the end of a round.
+///
+/// \param w The walk, where control goes on to the next round.
+/// \param f The frame of the loop.
+static void leaveLoop(Walk *w, const FlowFrame *f) {
+  addWay(w, w->at, f->head);
+  w->at = f->after;
+  w->breakable = f->outerBreakable;
+  w->loop = f->outerLoop;
+}
+
+/// Go on with a `while` or a `for`.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \param cond Its condition; NULL for none.
+/// \param step The third clause of a `for`; NULL for none.
+/// \param body Its body.
+/// \param at The step: 0 before the condition.
+/// \return whether it is done.
+static bool
+stepLoop(Walk *w, FlowFrame *f, const Expr *cond, const Expr *step, const Stmt *body, size_t at) {
+  switch (at) {
+  case 0:
+    enterLoop(w, f);
+    if (cond)
+      pushCondition(w, cond);
+    return false;
+  case 1:
+    if (cond)
+      finishCondition(w, cond);
+    else
+      split(w, FLOW_TRUE);
+    f->after = join(w, f->after, w->onFalse);
+    w->at = w->onTrue;
+    pushStmt(w, body);
+    return false;
+  case 2:
+    w->at = join(w, w->at, f->continued);
+    pushValue(w, step);
+    return false;
+  default:
+    leaveLoop(w, f);
+    return true;
+  }
+}
+
+/// Go on with a `do`, whose condition is a value.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepDo(Walk *w, FlowFrame *f) {
+  const Stmt *st = f->node;
+  switch (f->step) {
+  case 0:
+    enterLoop(w, f);
+    pushStmt(w, st->u.loop.body);
+    return false;
+  case 1:
+    w->at = join(w, w->at, f->continued);
+    pushValue(w, st->u.loop.cond);
+    return false;
+  default:
+    splitBy(w, st->u.loop.cond);
+    f->after = join(w, f->after, w->onFalse);
+    w->at = w->onTrue;
+    leaveLoop(w, f);
+    return true;
+  }
+}
+
+/// Go on with an `if`.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepIf(Walk *w, FlowFrame *f) {
+  const Stmt *st = f->node;
+  switch (f->step) {
+  case 0:
+    pushCondition(w, st->u.ifElse.cond);
+    return false;
+  case 1:
+    finishCondition(w, st->u.ifElse.cond);
+    f->after = w->onFalse;
+    w->at = w->onTrue;
+    pushStmt(w, st->u.ifElse.then);
+    return false;
+  case 2: {
+    FlowPoint otherwise = f->after;
+    f->after = w->at;
+    w->at = otherwise;
+    pushStmt(w, st->u.ifElse.otherwise);
+    return false;
+  }
+  default:
+    w->at = join(w, w->at, f->after);
+    return true;
+  }
+}
+
+/// Go from what a `switch` selects by to its labels.
+///
+/// \param w The walk; it is nowhere after it, as nothing comes to the start of the body.
+/// \param st The `switch`.
+static void enterSwitch(Walk *w, const Stmt *st) {
+  FlowSwitch sw = {w->at, false, NULL, POINT_NOWHERE};
+  ConstValue v;
+  if (w->at != POINT_NOWHERE && Sema_foldIgnoringEffects(w->s, st->u.switchOn.cond, &v)) {
+    sw.isConstant = true;
+    const Stmt *l = st->u.switchOn.firstLabel;
+    for (; l && !sw.match; l = l->u.caseLabel.next) {
+      if (l->u.caseLabel.constant &&
+          !Int128_ucmp(ConstValue_int(l->u.caseLabel.constant), ConstValue_int(&v)))
+        sw.match = l;
+    }
+  }
+  if (!sw.match && !st->u.switchOn.coversEnum)
+    sw.toDefault = w->at;
+  GrowableBuffer_append(&w->switches, &sw, sizeof(sw));
+  w->at = POINT_NOWHERE;
+}
+
+/// \param w The walk, in the body of a `switch`.
+/// \return the innermost one.
+static FlowSwitch *innermostSwitch(Walk *w) {
+  assert(w->switches.used && "a label of a switch");
+  return (FlowSwitch *)(void *)(w->switches.data + w->switches.used - sizeof(FlowSwitch));
+}
+
+/// Go on with a `switch`.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepSwitch(Walk *w, FlowFrame *f) {
+  const Stmt *st = f->node;
+  switch (f->step) {
+  case 0:
+    pushValue(w, st->u.switchOn.cond);
+    return false;
+  case 1:
+    enterSwitch(w, st);
+    f->outerBreakable = w->breakable;
+    w->breakable = frameCount(w) - 1;
+    pushStmt(w, st->u.switchOn.body);
+    return false;
+  default:
+    w->at = join(w, w->at, f->after);
+    if (!st->u.switchOn.defaultLabel)
+      w->at = join(w, w->at, innermostSwitch(w)->toDefault);
+    w->switches.used -= sizeof(FlowSwitch);
+    w->breakable = f->outerBreakable;
+    return true;
+  }
+}
+
+/// Come to a `case` or a `default`.
+///
+/// \param w The walk.
+/// \param label The label.
+static void comeToCase(Walk *w, const Stmt *label) {
+  const FlowSwitch *sw = innermostSwitch(w);
+  if (w->casesLive)
+    w->at = POINT_START;
+  else if (label->kind == STMT_DEFAULT)
+    w->at = join(w, w->at, sw->toDefault);
+  else if (!sw->isConstant || sw->match == label)
+    w->at = join(w, w->at, sw->from);
+}
+
+/// Go on with a statement that holds at most one other, or a list of them.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepStmt(Walk *w, FlowFrame *f) {
+  const Stmt *st = f->node;
+  bool entering = f->step == 0;
+  // Where control comes from elsewhere it comes to the statement.
+  if (entering && st->kind == STMT_LABEL)
+    comeTo(w, labelPoint(w, st->u.label.decl));
+  else if (entering && (st->kind == STMT_CASE || st->kind == STMT_DEFAULT))
+    comeToCase(w, st);
+  if (entering)
+    mark(w, st);
+  switch (st->kind) {
+  case STMT_NULL:
+    return true;
+  case STMT_COMPOUND:
+    if (f->step >= st->u.compound.count)
+      return true;
+    pushStmt(w, st->u.compound.items[f->step]);
+    return false;
+  case STMT_DECL:
+    if (f->step >= st->u.decl.count)
+      return true;
+    pushDecl(w, st->u.decl.decls[f->step]);
+    return false;
+  case STMT_EXPR:
+    if (entering)
+      pushValue(w, st->u.expr.expr);
+    return !entering;
+  case STMT_IF:
+    return stepIf(w, f);
+  case STMT_SWITCH:
+    return stepSwitch(w, f);
+  case STMT_CASE:
+  case STMT_DEFAULT:
+    if (entering)
+      pushStmt(w, st->u.caseLabel.body);
+    return !entering;
+  case STMT_WHILE:
+    return stepLoop(w, f, st->u.loop.cond, NULL, st->u.loop.body, f->step);
+  case STMT_DO:
+    return stepDo(w, f);
+  case STMT_FOR:
+    if (entering) {
+      pushStmt(w, st->u.forLoop.init);
+      return false;
+    }
+    return stepLoop(w, f, st->u.forLoop.cond, st->u.forLoop.step, st->u.forLoop.body, f->step - 1);
+  case STMT_LABEL:
+    if (entering)
+      pushStmt(w, st->u.label.body);
+    return !entering;
+  case STMT_GOTO:
+    addWay(w, w->at, labelPoint(w, st->u.label.decl));
+    w->at = POINT_NOWHERE;
+    return true;
+  case STMT_BREAK: {
+    assert(w->breakable != NO_FRAME && "sema has checked it");
+    FlowFrame *left = frameAt(w, w->breakable);
+    left->after = join(w, left->after, w->at);
+    w->at = POINT_NOWHERE;
+    return true;
+  }
+  case STMT_CONTINUE: {
+    assert(w->loop != NO_FRAME && "sema has checked it");
+    FlowFrame *loop = frameAt(w, w->loop);
+    loop->continued = join(w, loop->continued, w->at);
+    w->at = POINT_NOWHERE;
+    return true;
+  }
+  case STMT_RETURN:
+    if (entering) {
+      pushValue(w, st->u.ret.value);
+      return false;
+    }
+    leaveFunction(w);
+    return true;
+  case STMT_ATTRIBUTED:
+    if (entering)
+      pushStmt(w, st->u.attributed.body);
+    return !entering;
+  }
+  assert(false && "unknown statement kind");
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The walk
+
+/// Go on with the innermost node.
+///
+/// \param w The walk.
+/// \param f Its frame.
+/// \return whether it is done.
+static bool stepFrame(Walk *w, FlowFrame *f) {
+  switch (f->kind) {
+  case FRAME_EXPR:
+    return stepExpr(w, f);
+  case FRAME_LOGICAL:
+    return stepLogical(w, f);
+  case FRAME_CONDITIONAL:
+    return stepConditional(w, f);
+  case FRAME_INIT:
+    return stepInit(w, f);
+  case FRAME_STMT:
+    return stepStmt(w, f);
+  }
+  assert(false && "unknown kind of frame");
+  return true;
+}
+
+void Sema_analyzeFlow(
+    Sema *s,
+    const Stmt *body,
+    bool casesLive,
+    UintptrVoidTable *marks,
+    FlowResult *result) {
+  Walk w = {
+      .s = s,
+      .casesLive = casesLive,
+      .marks = marks,
+      .hasMarks = !UintptrVoidTable_isEmpty(marks),
+      .breakable = NO_FRAME,
+      .loop = NO_FRAME};
+  FlowTruths_init(&w.truths, s);
+  GrowableBuffer_init(&w.frames, 32 * sizeof(FlowFrame));
+  UintptrVoidTable_init(&w.labels);
+  UintptrVoidTable_init(&w.shared);
+  // POINT_NOWHERE and POINT_START.
+  newPoint(&w);
+  w.at = newPoint(&w);
+  pushStmt(&w, body);
+  while (w.frames.used) {
+    size_t top = frameCount(&w) - 1;
+    FlowFrame f = *frameAt(&w, top);
+    bool done = stepFrame(&w, &f);
+    // What a step pushes may move the frames, but changes none.
+    if (done) {
+      assert(frameCount(&w) == top + 1 && "nothing in it is left");
+      w.frames.used -= sizeof(FlowFrame);
+    } else {
+      ++f.step;
+      *frameAt(&w, top) = f;
+    }
+  }
+  findReached(&w);
+  finishMarks(&w);
+  result->reachesEnd = pointState(&w, w.at)->isReached;
+  result->leavesElsewhere = pointState(&w, w.elsewhere)->isReached;
+  FlowTruths_done(&w.truths);
+  GrowableBuffer_done(&w.frames);
+  GrowableBuffer_done(&w.switches);
+  GrowableBuffer_done(&w.points);
+  GrowableBuffer_done(&w.ways);
+  UintptrVoidTable_done(&w.labels);
+  UintptrVoidTable_done(&w.shared);
+}

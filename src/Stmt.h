@@ -125,6 +125,11 @@ typedef struct Stmt {
       struct Stmt *lastLabel;
       /// Its `default`, one of them; NULL for none.
       struct Stmt *defaultLabel;
+      /// Whether it selects by an enumeration and each of its constants has a `case`, but for those
+      /// that need none (Decl::u.enumConst.mayBeMissing): control then goes to a `case`, as Clang's
+      /// graph has it (its isAllEnumCasesCovered()). False if it has no label, or selects by a
+      /// constant and has no `default`.
+      bool coversEnum;
     } switchOn;
     /// STMT_WHILE and STMT_DO.
     struct {

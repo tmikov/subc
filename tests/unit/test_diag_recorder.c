@@ -297,6 +297,34 @@ static void test_items(void) {
   doneFixture(&f);
 }
 
+/// Each item is visited once, whatever holds it, also where the ways to it double with each record.
+static void test_visit_items(void) {
+  Fixture f;
+  initFixture(&f);
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, "a");
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, "b");
+  const DiagRecord *record = DiagRecorder_end(&f.r);
+  DiagRecorder_replay(&f.r, record, UINT64_MAX);
+  DiagRecorder_addItem(&f.r, "c");
+  record = DiagRecorder_end(&f.r);
+  for (int i = 0; i < 100; ++i) {
+    DiagRecorder_begin(&f.r, &f.alloc);
+    DiagRecorder_replay(&f.r, record, 1);
+    DiagRecorder_addItem(&f.r, i % 10 ? "" : "d");
+    DiagRecorder_replay(&f.r, record, 2);
+    record = DiagRecorder_end(&f.r);
+  }
+  ItemReader reader = {.f = &f};
+  StringBuffer_init(&reader.text);
+  DiagRecorder_visitItems(&f.r, record, appendItem, &reader);
+  TEST_ASSERT(strcmp(reader.text.data, "abcdddddddddd") == 0, "each item once, in order");
+  expectDiags(&f, "", "visiting the items reports nothing");
+  StringBuffer_done(&reader.text);
+  doneFixture(&f);
+}
+
 int test_diag_recorder_main(void) {
   printf("Running DiagRecorder tests...\n");
   test_record_and_replay();
@@ -306,6 +334,7 @@ int test_diag_recorder_main(void) {
   test_observer_kept();
   test_arena_of_each();
   test_items();
+  test_visit_items();
   TEST_PASS();
   return 0;
 }

@@ -47,7 +47,9 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 /// that it has a prototype: of a definition with an identifier list, or with `()` after such a one,
 /// Clang warns that it has none, and of the declaration before it if that has none either, unless
 /// the definition was warned of where it was declared; then the jumps in it (see
-/// Sema_checkJumps()). There is no current function any more.
+/// Sema_checkJumps()), and at last the warnings are given that waited for the end of the body, but
+/// for those about what control never comes to (see Sema_analyzeFlow()). There is no current
+/// function any more.
 ///
 /// \param s The state (must not be NULL).
 /// \param body The body, or NULL if nothing is left of it.

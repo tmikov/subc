@@ -8,6 +8,7 @@
 #include "SemaAttr.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
+#include "SemaFlow.h"
 #include "SemaStmt.h"
 #include "SemaTag.h"
 
@@ -337,6 +338,20 @@ static void checkNakedBody(Sema *s, Decl *fn, const Stmt *body) {
   fn->invalid = true;
 }
 
+/// Decide what happens to the warnings that wait at the end of a body, as Clang's
+/// AnalysisBasedWarnings::IssueWarnings() does. After an error that keeps the program from being
+/// compiled no function is analysed: each is given.
+///
+/// \param s The state.
+/// \param fn The function.
+/// \param body Its body, or NULL.
+/// \return the verdict.
+static WaitingVerdict judgeWaiting(Sema *s, const Decl *fn, const Stmt *body) {
+  if (SourceMgr_dropsWarningsAt(s->sm, fn->nameRange.start))
+    return WAITING_DROP;
+  return !body || SourceMgr_hasUncompilableError(s->sm) ? WAITING_GIVE : WAITING_BY_MARKS;
+}
+
 void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   FunctionState *f = s->function;
   assert(f && "a body was started");
@@ -351,7 +366,19 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
     Sema_checkJumps(s, body);
   if (body)
     checkNakedBody(s, f->fn, body);
+  // A label that is not there and a jump into a scope are errors of this function already.
+  WaitingVerdict verdict = judgeWaiting(s, f->fn, body);
+  UintptrVoidTable marks;
+  bool analyzed = verdict == WAITING_BY_MARKS;
+  if (analyzed) {
+    UintptrVoidTable_initWithCapacity(&marks, 8);
+    FlowResult result;
+    if (Sema_collectWaiting(s, &marks))
+      Sema_analyzeFlow(s, body, false, &marks, &result);
+  }
   Sema_leaveContext(s, f->around_);
   s->function = NULL;
-  Sema_flushWaiting(s);
+  Sema_flushWaiting(s, verdict, analyzed ? &marks : NULL);
+  if (analyzed)
+    UintptrVoidTable_done(&marks);
 }

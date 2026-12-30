@@ -4,6 +4,8 @@
 
 #include "DiagRecorder.h"
 
+#include "UintptrVoidTable.h"
+
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,12 +150,15 @@ bool DiagRecord_hasItems(const DiagRecord *record) {
 /// \param r The recorder.
 /// \param record The record.
 /// \param times How many times.
+/// \param once Whether each record in it is gone through once, however often and wherever it was
+///   replayed.
 /// \param handler Called with each item; NULL to report the diagnostics.
 /// \param context Its context.
 static void walk(
     DiagRecorder *r,
     const DiagRecord *record,
     uint64_t times,
+    bool once,
     DiagItemHandler handler,
     void *context) {
   if (!times || !(handler ? record->hasItems : record->hasInfos))
@@ -168,6 +173,10 @@ static void walk(
   GrowableBuffer_init(&frames, 8 * sizeof(Frame));
   Frame top = {record, 0, times};
   GrowableBuffer_append(&frames, &top, sizeof(top));
+  // The records gone through, if once: each may hold the same ones, so that the ways to one double
+  // with each level.
+  UintptrVoidTable seen;
+  UintptrVoidTable_init(&seen);
   while (frames.used && !SourceMgr_isSilenced(r->sm_)) {
     Frame *f = (Frame *)(void *)(frames.data + frames.used - sizeof(Frame));
     if (f->next == f->record->count) {
@@ -184,10 +193,16 @@ static void walk(
       if (handler)
         handler(e->item, context);
     } else if (handler ? e->sub->hasItems : e->sub->hasInfos) {
-      Frame sub = {e->sub, 0, e->times};
+      bool isNew = true;
+      if (once)
+        UintptrVoidTable_insertKey(&seen, (uintptr_t)e->sub, &isNew);
+      if (!isNew)
+        continue;
+      Frame sub = {e->sub, 0, once ? 1 : e->times};
       GrowableBuffer_append(&frames, &sub, sizeof(sub));
     }
   }
+  UintptrVoidTable_done(&seen);
   GrowableBuffer_done(&frames);
 }
 
@@ -198,7 +213,7 @@ void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t tim
     append(r, (DiagRecordEntry){NULL, NULL, record, times});
   bool replaying = r->replaying_;
   r->replaying_ = true;
-  walk(r, record, times, NULL, NULL);
+  walk(r, record, times, false, NULL, NULL);
   r->replaying_ = replaying;
 }
 
@@ -208,5 +223,13 @@ void DiagRecorder_replayItems(
     uint64_t times,
     DiagItemHandler handler,
     void *context) {
-  walk(r, record, times, handler, context);
+  walk(r, record, times, false, handler, context);
+}
+
+void DiagRecorder_visitItems(
+    DiagRecorder *r,
+    const DiagRecord *record,
+    DiagItemHandler handler,
+    void *context) {
+  walk(r, record, 1, true, handler, context);
 }

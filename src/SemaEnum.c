@@ -219,6 +219,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   d->u.enumConst.negative = TypeTable_isSignedInteger(s->types, type) && Int128_isNegative(v);
   d->u.enumConst.hasError =
       ownError || (!hasValue && f->lastConst && f->lastConst->u.enumConst.hasError);
+  d->u.enumConst.mayBeMissing = false;
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;
@@ -234,11 +235,16 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     for (const Attr *a = attrs->first; a; a = a->next) {
       if (a->batch + 1 > dc.attrBatches)
         dc.attrBatches = a->batch + 1;
+      // Clang's AR_Unavailable; nothing else of the attribute is kept.
+      if (a->info && !strcmp(a->info->name, "unavailable"))
+        d->u.enumConst.mayBeMissing = true;
     }
     QualType t = type;
     DeclAttrs da;
     Sema_processDeclAttrs(s, DECL_ENUM_CONST, &ds, &dc, 0, &t, &da);
     Sema_applyDeclAttrs(s, d, &da, &dc);
+    if (d->deprecated || d->unused)
+      d->u.enumConst.mayBeMissing = true;
   }
   GrowableBuffer_append(&s->tags_.enumConsts_, &d, sizeof(d));
   f->lastConst = d;
