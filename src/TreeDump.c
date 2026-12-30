@@ -354,6 +354,8 @@ typedef struct Frame {
   QualType bounds;
   /// Whether only the bounds of the outermost dimensions of \c bounds are.
   bool outermost;
+  /// Whether the node entered last has no line of its own, nor any for what is in it.
+  bool leftOut;
 } Frame;
 
 /// Start on a tree.
@@ -473,6 +475,7 @@ static void enterNode(TreeWriter *w, Frame *f, TreeRef parent, const TreeStep *s
   const Init *list = asList(parent);
   if (list && !startEntry(w, list, step->index, f->depth)) {
     TreeWalk_skip(&f->walk);
+    f->leftOut = true;
     return;
   }
   bool inAssociation = isAssociation(parent, step);
@@ -513,9 +516,15 @@ static void enterNode(TreeWriter *w, Frame *f, TreeRef parent, const TreeStep *s
 /// Write what comes after the children of a node.
 ///
 /// \param w The writer.
+/// \param f The tree.
 /// \param ref The node.
 /// \param depth The depth of its children.
-static void leaveNode(TreeWriter *w, TreeRef ref, unsigned depth) {
+static void leaveNode(TreeWriter *w, Frame *f, TreeRef ref, unsigned depth) {
+  // Without its children it is left right after it was entered.
+  if (f->leftOut) {
+    f->leftOut = false;
+    return;
+  }
   const Decl *decl = asDecl(ref);
   if (decl && decl->kind != DECL_TAG)
     TreeWriter_attrs(w, depth, decl);
@@ -550,7 +559,7 @@ static void writeTree(TreeWriter *w, TreeRef root, unsigned depth) {
         enterNode(w, f, parent, &step);
         f->depth += levelsOf(parent, &step);
       } else {
-        leaveNode(w, step.ref, f->depth);
+        leaveNode(w, f, step.ref, f->depth);
         f->depth -= levelsOf(parent, &step);
       }
     }

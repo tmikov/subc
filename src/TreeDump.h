@@ -38,8 +38,8 @@
 ///
 /// `decl=` is a number for each entity: all declarations of an object, a function, a typedef name
 /// or a tag have the same one, in blocks too; a label has one as well (`label=`). A number may
-/// stand for a declaration that has no line: a builtin function, or what is declared in a parameter
-/// list.
+/// stand for a declaration that has no line: a builtin function, or a tag or an enumerator declared
+/// in a parameter list or, in a body, in a type name (`AA` of `(enum { AA })1; AA;`).
 ///
 /// ## Declarations
 ///
@@ -54,7 +54,8 @@
 ///   the type it names;
 /// - `storage`: `extern`, `static`, `auto` or `register`, if it is written;
 /// - `tls=1` with `_Thread_local`, `inline=1` with `inline`, `noreturn=1` for a function with
-///   `_Noreturn` or the attribute, or that declares a builtin that does not return (`exit`);
+///   `_Noreturn` or the attribute, or that declares a builtin that does not return (`exit`), and
+///   for each later declaration of one, without them too;
 /// - `decl`, but for a `FieldDecl` and a `StaticAssertDecl`;
 /// - `previous=1` if there is an earlier declaration of the entity.
 ///
@@ -67,13 +68,17 @@
 /// - `RecordDecl`: `tag=struct` or `tag=union`; the declaration that defines it has `complete=1`
 ///   and as children what is declared in it: `FieldDecl`s, `RecordDecl`s, `EnumDecl`s and
 ///   `StaticAssertDecl`s;
-/// - `EnumDecl`: `complete=1` and the `EnumConstantDecl`s, likewise;
+/// - `EnumDecl`: `complete=1` and the `EnumConstantDecl`s, likewise. A tag declared in the value of
+///   an enumerator, `struct T` of `enum { X = sizeof(struct T { int m; }) }`, is no child of it, as
+///   in Clang, but a line of depth 0 after it, in a body no line at all;
 /// - `FieldDecl`: `width`, of a bit-field; no child;
 /// - `EnumConstantDecl`: `value`; no child, not even the expression of the value;
 /// - `StaticAssertDecl`: its condition; its message is not in the tree.
 ///
 /// The attributes written on a declaration are children too, after the others, but before the
-/// members or enumerators of a tag: KIND `Attr`, no child, and the keys
+/// members or enumerators of a tag. Their order means nothing: `packed`, `overloadable` and `asm`
+/// come last wherever they are written, those of a tag are in an order of their own. KIND is
+/// `Attr`, there is no child, and the keys are
 ///
 /// - `name`: as in attrs.def (`packed`, not `__packed__`), or `_Alignas`, or `asm` for the asm
 ///   label;
@@ -95,7 +100,9 @@
 /// of two kinds. Of a `TypedefDecl` they are those of Tree_nextBound(), from the outermost one. Of
 /// a `UnaryExprOrTypeTraitExpr` of a type they are those of its outermost dimensions, as long as
 /// the type is an array written there: `n` and `m` of `int[n][m]`, `3` and `n` of `int[3][n]`, none
-/// of `int (*)[n]`, of a typedef name or of `typeof(int[n])`.
+/// of `int (*)[n]`, of a typedef name or of `typeof(int[n])`. A bound is a value: the `n` is an
+/// `ImplicitCastExpr` over the `DeclRefExpr`. Those in the parameters of a function type are not
+/// shown, of `typedef void F(int n, int (*a)[n])` none; Clang has that one in the type.
 ///
 /// ## Statements
 ///
@@ -120,8 +127,8 @@
 /// Every expression has `type`, `desugared` and `category`, `lvalue` or `prvalue`; a function
 /// designator is a `prvalue`. Then come, by kind:
 ///
-/// - `IntegerLiteral`: `value`; `CharacterLiteral`: `value` and `prefix` (`L`, `u` or `U`), if it
-///   has one;
+/// - `IntegerLiteral`: `value`; `CharacterLiteral`: `value`, with its sign (`'\xff'` is -1, where
+///   Clang writes 4294967295), and `prefix` (`L`, `u` or `U`), if it has one;
 /// - `FloatingLiteral`: `bits`, the encoding in the format of the type, in hexadecimal with all its
 ///   digits (4, 8, 16, 20 or 32); `unknown` if this host cannot compute it;
 /// - `StringLiteral`: `units`, the code units in hexadecimal, two digits at least, separated by
@@ -164,8 +171,10 @@
 ///
 /// An initializer that is an expression, or the string literal of an array, is the line of the
 /// expression; to the outermost line of such a string literal (it may be in parentheses) belongs
-/// `init`, the type of the array it initializes, that of the literal being its own. The other nodes
-/// have `type`, `desugared` and `category=prvalue`:
+/// `init`, the type of the array it initializes, that of the literal being its own. Braces around
+/// it are not in the tree: for `char m[] = {"hi"}`, and for a compound literal, Clang has an
+/// `InitListExpr` over it (not for one in a list). The other nodes have `type`, `desugared` and
+/// `category=prvalue`:
 ///
 /// - `InitListExpr`. Of an array its children are its entries, each with `first` and `last`, the
 ///   elements it is for, which cover all elements once and in order: elements after each other that

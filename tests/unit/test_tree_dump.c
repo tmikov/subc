@@ -9,6 +9,7 @@
 #include "test_common.h"
 
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// A declaration of `x` and how its type is spelled.
@@ -217,6 +218,143 @@ static void testFile(void) {
   TEST_PASS();
 }
 
+/// The deepest list checkForm() reads.
+#define MAX_DEPTH 16
+
+/// An initializer list of a dump whose children are being read.
+typedef struct ListForm {
+  /// How many subobjects it must have lines for: elements, parts or members; -1 for a union, a
+  /// scalar and what is no list.
+  long count;
+  /// The number of those it had lines for.
+  long seen;
+  /// Whether its children have `first` and `last`.
+  bool numbered;
+} ListForm;
+
+/// \param line A line of a dump, ended by a NUL.
+/// \param key A key with its tab and `=`.
+/// \param end Receives the end of the value.
+/// \return the value, NULL if the line does not have the key.
+static const char *valueOf(const char *line, const char *key, const char **end) {
+  const char *value = strstr(line, key);
+  if (!value)
+    return NULL;
+  value += strlen(key);
+  *end = value + strcspn(value, "\t");
+  return value;
+}
+
+/// \param line The line of an `InitListExpr`.
+/// \return what its children must be. A structure of the tests has its number of members with a
+///   line at the end of its name.
+static ListForm formOf(const char *line) {
+  ListForm form = {.count = -1};
+  const char *end;
+  const char *type = valueOf(line, "\tdesugared=", &end);
+  if (!type)
+    type = valueOf(line, "\ttype=", &end);
+  TEST_ASSERT(type, "the type of a list");
+  const char *bracket = memchr(type, '[', (size_t)(end - type));
+  if (bracket || strncmp(type, "_Complex", 8) == 0) {
+    form.numbered = true;
+    form.count = bracket ? strtol(bracket + 1, NULL, 10) : 2;
+  } else if (strncmp(type, "struct ", 7) == 0) {
+    form.count = strtol(type + strcspn(type, "0123456789"), NULL, 10);
+  }
+  return form;
+}
+
+/// Check in a dump that the lines of the children of each list are for all its subobjects, each
+/// once and in order.
+///
+/// \param text The dump; its lines are ended by NULs.
+/// \return whether it is so.
+static bool checkForm(char *text) {
+  ListForm lists[MAX_DEPTH];
+  long open = 0;
+  bool good = true;
+  for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+    long depth = *line >= '0' && *line <= '9' ? strtol(line, NULL, 10) : 0;
+    TEST_ASSERT(depth < MAX_DEPTH, "a depth that is read");
+    for (; open > depth; --open)
+      good = good && (lists[open - 1].count < 0 || lists[open - 1].seen == lists[open - 1].count);
+    if (depth > 0) {
+      ListForm *parent = &lists[depth - 1];
+      const char *end;
+      const char *first = valueOf(line, "\tfirst=", &end);
+      const char *last = valueOf(line, "\tlast=", &end);
+      good = good && (first != NULL) == parent->numbered && (last != NULL) == parent->numbered;
+      if (first && last) {
+        good = good && strtol(first, NULL, 10) == parent->seen;
+        parent->seen = strtol(last, NULL, 10);
+      }
+      ++parent->seen;
+    }
+    bool isList = strstr(line, "\tInitListExpr\t") != NULL;
+    lists[depth] = isList ? formOf(line) : (ListForm){.count = -1};
+    open = depth + 1;
+  }
+  return good;
+}
+
+/// Lists of every sort, with holes at each end, in ranges, dense and sparse, in each other.
+static void testListForm(void) {
+  static const char *const kRows[] = {
+      "int x[6] = {[2] = 1, 2};",
+      "int x[6] = {[2 ... 3] = 1};",
+      "int x[900] = {1, [500 ... 600] = 2};",
+      "struct P2 x[3] = {[0 ... 2] = {1}};",
+      "struct P2 x[3] = {[0 ... 2] = {}};",
+      "struct P2 x[3] = {[0 ... 2] = {.b = 1}, [1].a = 2};",
+      "struct P2 x[900] = {[100 ... 899] = {1}};",
+      "int x[3][2] = {[0 ... 2] = {}};",
+      "int x[2][3] = {[0 ... 1] = {[0 ... 1] = 7}};",
+      "int x[2][3][4] = {[0 ... 1] = {[1 ... 2] = {[1 ... 2] = 7}}};",
+      "struct Q4 x = {1};",
+      "struct Q4 x = {.y = {1}};",
+      "struct Q4 x[2] = {[0 ... 1] = {.y[0 ... 1] = {1}, .v = 2}};",
+      "struct Q4 x[2] = {[0 ... 1].y[0 ... 1].b = 3, [0].u.p = {1}};",
+      "_Complex double x[3] = {[0 ... 1] = {1, 2}};",
+      "union U x[3] = {[0 ... 1] = {}, {.p = {1}}};",
+      "typedef int T[3]; T x[2] = {[0 ... 1] = {1}};",
+      "void f(struct P2 p) { struct R2 x[4] = {[1 ... 2] = {p, .p.b = 1}}; }",
+  };
+  for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(
+        &src,
+        "struct P2 { int a, b; }; union U { int i; struct P2 p; };\n"
+        "struct Q4 { int x, : 3; struct P2 y[3]; union U u; int v; };\n"
+        "struct R2 { struct P2 p; int z; };\n%s",
+        kRows[i]);
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+    TreeDump d;
+    TreeDump_init(&d, &f.sema);
+    Parser_setBodyObserver(&f.parser, TreeDump_addBody, &d);
+    ParserFixture_parse(&f);
+    TEST_ASSERT(!SourceMgr_hasErrors(f.sema.sm), kRows[i]);
+    StringBuffer out, copy;
+    StringBuffer_init(&out);
+    StringBuffer_init(&copy);
+    TreeDump_print(&d, &out);
+    TEST_ASSERT(strstr(out.data, "\tInitListExpr\t"), "a list");
+    StringBuffer_appendStringBuffer(&copy, &out);
+    bool good = checkForm(copy.data);
+    if (!good)
+      printf("  %s\n%s", kRows[i], out.data);
+    TEST_ASSERT(good, "each subobject once and in order");
+    StringBuffer_done(&copy);
+    StringBuffer_done(&out);
+    TreeDump_done(&d);
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+  TEST_PASS();
+}
+
 /// Nothing is written after an error, wherever it is.
 static void testErrors(void) {
   static const char kUndeclared[] = "error 1:1 unknown type name 'bad'";
@@ -396,6 +534,7 @@ int test_tree_dump_main(void) {
   testDesugared();
   testOrder();
   testFile();
+  testListForm();
   testErrors();
   testBits();
   testDeep();

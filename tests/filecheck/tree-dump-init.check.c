@@ -253,5 +253,33 @@ void whole(struct P p) {
 // CHECK-NEXT: 7|ImplicitValueInitExpr|type=int|category=prvalue|first=0|last=0
 // CHECK-NEXT: 7|IntegerLiteral|type=int|category=prvalue|value=1|first=1|last=1
 
-// CHECK-NEXT: end|functions=2|declarations=28|nodes=188
+// An entry of several elements has its own holes once: those after its last item, all of them,
+// those of an array, and in a list that is sparse.
+struct P repeated[3] = {[0 ... 2] = {1}};
+int zeros[3][2] = {[0 ... 2] = {}};
+int nested[2][3] = {[0 ... 1] = {[0 ... 1] = 7}};
+struct P sparse[400] = {[100 ... 299] = {1}};
+// CHECK-NEXT: 0|VarDecl|name=repeated|file=t.c|type=struct P[3]|decl=38
+// CHECK-NEXT: 1|InitListExpr|type=struct P[3]|category=prvalue
+// CHECK-NEXT: 2|InitListExpr|type=struct P|category=prvalue|first=0|last=2
+// CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=1
+// CHECK-NEXT: 3|ImplicitValueInitExpr|type=int|category=prvalue
+// CHECK-NEXT: 0|VarDecl|name=zeros|file=t.c|type=int[3][2]|decl=39
+// CHECK-NEXT: 1|InitListExpr|type=int[3][2]|category=prvalue
+// CHECK-NEXT: 2|InitListExpr|type=int[2]|category=prvalue|first=0|last=2
+// CHECK-NEXT: 3|ImplicitValueInitExpr|type=int|category=prvalue|first=0|last=1
+// CHECK-NEXT: 0|VarDecl|name=nested|file=t.c|type=int[2][3]|decl=40
+// CHECK-NEXT: 1|InitListExpr|type=int[2][3]|category=prvalue
+// CHECK-NEXT: 2|InitListExpr|type=int[3]|category=prvalue|first=0|last=1
+// CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=7|first=0|last=1
+// CHECK-NEXT: 3|ImplicitValueInitExpr|type=int|category=prvalue|first=2|last=2
+// CHECK-NEXT: 0|VarDecl|name=sparse|file=t.c|type=struct P[400]|decl=41
+// CHECK-NEXT: 1|InitListExpr|type=struct P[400]|category=prvalue
+// CHECK-NEXT: 2|ImplicitValueInitExpr|type=struct P|category=prvalue|first=0|last=99
+// CHECK-NEXT: 2|InitListExpr|type=struct P|category=prvalue|first=100|last=299
+// CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=1
+// CHECK-NEXT: 3|ImplicitValueInitExpr|type=int|category=prvalue
+// CHECK-NEXT: 2|ImplicitValueInitExpr|type=struct P|category=prvalue|first=300|last=399
+
+// CHECK-NEXT: end|functions=2|declarations=32|nodes=209
 // CHECK-NOT: {{.}}

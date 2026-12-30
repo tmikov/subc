@@ -38,13 +38,15 @@ void TreeWriter_attrNamed(TreeWriter *w, unsigned depth, const char *name) {
 /// \return the alignment it asks for.
 static Int128 alignmentOf(TreeWriter *w, const Attr *a) {
   Sema *s = w->d->s_;
-  Int128 value = {a->typeAlign, 0};
   if (a->kind == ATTR_ALIGNED && !a->argCount)
-    value.lo = TypeTable_target(s->types)->defaultAttributeAligned;
+    return (Int128){TypeTable_target(s->types)->defaultAttributeAligned, 0};
+  if (!a->arg.expr)
+    return (Int128){a->typeAlign, 0};
   ConstValue v;
-  if (a->arg.expr && Sema_evaluateConstant(s, a->arg.expr, &v))
-    value = ConstValue_int(&v);
-  return value;
+  bool isConstant = Sema_evaluateConstant(s, a->arg.expr, &v);
+  assert(isConstant && "one that is none is an error");
+  (void)isConstant;
+  return ConstValue_int(&v);
 }
 
 /// Write the line of an attribute written on a declaration of an object, a function, a parameter,
@@ -186,8 +188,9 @@ static void keyFile(TreeWriter *w, const Decl *decl) {
   const SourceMgr *sm = w->d->s_->sm;
   SMLoc loc = decl->nameRange.start ? decl->nameRange.start : decl->range.start;
   SourceBufferLineInfo info;
-  if (!SourceMgr_getLineInfo(sm, SourceMgr_getFileLoc(sm, loc), &info))
-    return;
+  bool found = SourceMgr_getLineInfo(sm, SourceMgr_getFileLoc(sm, loc), &info);
+  assert(found && "what sema made itself has no line");
+  (void)found;
   const UniqString *name = info.logicalFileName ? info.logicalFileName : info.physicalFileName;
   TreeDump_key(w->out, "file", name->data);
 }
