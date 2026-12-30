@@ -688,6 +688,10 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
 
 // ---------------------------------------------------------------------------------------------
 // The walk of a complete expression
+//
+// All the children of a node are those of Tree_childAt() (Tree.h). This walk has a list of its own:
+// each child is checked in a context of its own, in the order in which Clang takes them off its
+// stack, and those that Clang does not check are left out.
 
 /// An expression whose implicit conversions are still to be checked, and its context.
 typedef struct ConvItem {

@@ -96,6 +96,23 @@ static bool wasSeen(UintptrVoidTable *seen, const Init *node) {
   return !inserted;
 }
 
+void SemaConst_pushParts(const SemaConstLeaf *node, bool withBase, GrowableBuffer *work) {
+  const Init *n = node->init;
+  TreeRef ref = {.sort = TREE_INIT, .node = n};
+  TypeKind k = QualType_kind(n->type);
+  bool isRecord = n->kind == INIT_LIST && (k == TY_STRUCT || k == TY_UNION);
+  for (size_t i = Tree_childCount(ref); i-- > 0;) {
+    TreeRef part = Tree_childAt(ref, i);
+    bool isBase = n->kind == INIT_UPDATE && i == 0;
+    if (!part.node || (isBase && !withBase))
+      continue;
+    SemaConstLeaf kid = {(Init *)part.node, isBase ? node->member : NULL};
+    if (isRecord)
+      kid.member = RecordType_member(n->type, part.first);
+    GrowableBuffer_append(work, &kid, sizeof(kid));
+  }
+}
+
 void SemaConst_replacedLeaves(const GrowableBuffer *updates, GrowableBuffer *leaves) {
   GrowableBuffer work;
   GrowableBuffer_init(&work, 16 * sizeof(SemaConstLeaf));
@@ -112,24 +129,11 @@ void SemaConst_replacedLeaves(const GrowableBuffer *updates, GrowableBuffer *lea
       const Init *n = Init_valueNode(cur.init);
       if (wasSeen(&seen, n))
         continue;
-      if (n->kind == INIT_UPDATE) {
-        SemaConstLeaf kids[2] = {{n->u.update.updater, NULL}, {n->u.update.base, cur.member}};
-        GrowableBuffer_append(&work, kids, sizeof(kids));
-      } else if (!isLeaf(n)) {
-        bool record = QualType_kind(n->type) != TY_ARRAY;
-        for (uint64_t e = Init_entryCount(n); e-- > 0;) {
-          uint64_t i;
-          SemaConstLeaf kid = {Init_entry(n, e, &i, NULL), NULL};
-          if (!kid.init)
-            continue;
-          if (record)
-            kid.member = RecordType_member(n->type, i);
-          GrowableBuffer_append(&work, &kid, sizeof(kid));
-        }
-      } else if (n->kind != INIT_STRING) {
-        SemaConstLeaf leaf = {(Init *)n, cur.member};
-        GrowableBuffer_append(leaves, &leaf, sizeof(leaf));
-      }
+      SemaConstLeaf node = {(Init *)n, cur.member};
+      if (!isLeaf(n))
+        SemaConst_pushParts(&node, true, &work);
+      else if (n->kind != INIT_STRING)
+        GrowableBuffer_append(leaves, &node, sizeof(node));
     }
   }
   GrowableBuffer_done(&work);

@@ -355,7 +355,10 @@ static void pushOperands(Expr *const *operands, size_t count, GrowableBuffer *st
   }
 }
 
-/// Print the text of a node that has no children, or expand a node into its parts.
+/// Print the text of a node that has no children, or expand a node into its parts. The children are
+/// listed here again, not taken from Tree_childAt() (Tree.h), as there is text between them: they
+/// are in the same order, but for the initializer of a compound literal, printed as written. The
+/// second operand of `a ?: b` and the string `__func__` stands for are not printed.
 ///
 /// \param e The node.
 /// \param tt The types.

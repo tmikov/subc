@@ -5,12 +5,13 @@
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
 /// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
 /// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
-/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaRecovery.c, SemaConst.c): the conversions of operands,
-/// the assignment conversion, the warnings about operators, called as the nodes are made, typo
-/// correction, and the folding they need; the builtin functions are in SemaBuiltinInternal.h. Not
-/// part of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaSideEffects.c, SemaRecovery.c, SemaConst.c): the
+/// conversions of operands, the assignment conversion, the warnings about operators, called as the
+/// nodes are made, typo correction, and the folding they need; the builtin functions are in
+/// SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
+#include "Tree.h"
 
 // ---------------------------------------------------------------------------------------------
 // Conversions (SemaConvert.c)
@@ -1004,12 +1005,36 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// \param loc Where the warning goes.
 void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
 
-/// \param e An expression.
-/// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
-///   possible ones decides (SemaInit.c): an assignment, `++`, `--`, `__builtin_va_arg`, a call to
-///   a function that is not a builtin or to an atomic builtin (see Sema_isAtomicBuiltin()), a read
-///   of a volatile object, an expression with an error (EXPR_RECOVERY).
-bool Sema_exprHasSideEffects(const Expr *e);
+/// \param s The state.
+/// \param loc A location.
+/// \return whether \p loc is in a macro expansion (Clang's SourceLocation::isMacroID();
+///   SemaExprWarn.c).
+bool Sema_isInMacro(Sema *s, SMLoc loc);
+
+/// What counts as a side effect: the two ways to ask Clang's HasSideEffects().
+typedef enum SideEffects {
+  /// Those that are certain, as Clang warns about them in an operand that is not evaluated: an
+  /// assignment, `++`, `--`, `__builtin_va_arg` and the operations of `__c11_atomic_*` and
+  /// `__atomic_*` (see Sema_isAtomicOperation()), no other call. A node from a macro expansion has
+  /// none.
+  SIDE_EFFECTS_CERTAIN,
+  /// The possible ones too: an assignment, `++`, `--`, `__builtin_va_arg`, a call to a function
+  /// that is not a builtin or to an atomic builtin (see Sema_isAtomicBuiltin()), a read of a
+  /// volatile object, an expression with an error (EXPR_RECOVERY). A compound literal is not
+  /// looked into.
+  SIDE_EFFECTS_POSSIBLE,
+} SideEffects;
+
+/// Look for side effects in a tree, without recursion (SemaSideEffects.c): not in the operands of
+/// `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`, the parts of `_Generic` and
+/// `__builtin_choose_expr` that are not chosen and their controls, nor in what elided braces
+/// replaced (Init::u.update.elided). A node several places hold is looked at once.
+///
+/// \param s The state.
+/// \param root An expression, or a node of an initializer.
+/// \param which What counts.
+/// \return whether there is one.
+bool Sema_hasSideEffects(Sema *s, TreeRef root, SideEffects which);
 
 /// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
 /// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails

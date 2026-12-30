@@ -384,6 +384,21 @@ static const Expr *ignoreParenCasts(const Expr *e) {
   }
 }
 
+/// \param e An expression.
+/// \param i The index of a child of it (see Tree_childAt()).
+/// \return whether Clang's CheckForIntOverflow() looks into that child, \p e not being an operator:
+///   into the arguments of a call, but not those of an AtomicExpr, the index of a subscript and the
+///   initializer of a compound literal.
+static bool looksForOverflowIn(const Expr *e, size_t i) {
+  if (e->kind == EXPR_CALL) {
+    const Decl *builtin = Expr_builtinCallee(e);
+    return i > 0 && !(builtin && Sema_isAtomicOperation(builtin));
+  }
+  if (e->kind == EXPR_SUBSCRIPT)
+    return i == (e->u.subscript.swapped ? 0 : 1);
+  return e->kind == EXPR_COMPOUND_LITERAL;
+}
+
 void Sema_checkIntOverflow(Sema *s, const Expr *e) {
   // Iterative over the arguments of calls and the indexes of subscripts.
   GrowableBuffer work;
@@ -403,18 +418,19 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
       SemaConst_evaluate(&ev, cur, &r);
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;
-    } else if (cur->kind == EXPR_CALL) {
-      // Not the operands of an AtomicExpr; the arguments of a call, the last first.
-      const Decl *builtin = Expr_builtinCallee(cur);
-      if (builtin && Sema_isAtomicOperation(builtin))
+      continue;
+    }
+    // The last argument is taken first.
+    TreeRef ref = {.sort = TREE_EXPR, .node = cur};
+    size_t count = Tree_childCount(ref);
+    for (size_t i = 0; i < count; ++i) {
+      if (!looksForOverflowIn(cur, i))
         continue;
-      for (unsigned i = 0; i < cur->u.call.argCount; ++i)
-        GrowableBuffer_append(&work, &cur->u.call.args[i], sizeof(const Expr *));
-    } else if (cur->kind == EXPR_SUBSCRIPT) {
-      const Expr *index = cur->u.subscript.swapped ? cur->u.subscript.lhs : cur->u.subscript.rhs;
-      GrowableBuffer_append(&work, &index, sizeof(index));
-    } else if (cur->kind == EXPR_COMPOUND_LITERAL) {
-      Sema_checkIntOverflowInit(s, cur->u.compound.init);
+      TreeRef child = Tree_childAt(ref, i);
+      if (child.sort == TREE_INIT)
+        Sema_checkIntOverflowInit(s, child.node);
+      else
+        GrowableBuffer_append(&work, &child.node, sizeof(const Expr *));
     }
   }
   GrowableBuffer_done(&work);
@@ -473,32 +489,25 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
     case INIT_STRING:
       break;
     case INIT_UPDATE:
-      // Clang looks into no update.
-      if (cur->u.update.elided) {
-        const Init *updater = cur->u.update.updater;
-        Item kid = {updater, Init_isShared(updater), Init_isShared(updater), 0};
+    case INIT_ATOMIC:
+    case INIT_LIST: {
+      // Clang looks into no update, which has only the list of the changes if braces were elided.
+      bool isUpdate = cur->kind == INIT_UPDATE;
+      if ((isUpdate && !cur->u.update.elided) || (cur->kind == INIT_LIST && cur->u.list.overridden))
+        break;
+      TreeRef ref = {.sort = TREE_INIT, .node = cur};
+      size_t count = Tree_childCount(ref);
+      for (size_t i = isUpdate ? 1 : 0; i < count; ++i) {
+        TreeRef child = Tree_childAt(ref, i);
+        const Init *part = child.node;
+        if (!part)
+          continue;
+        bool shared = Init_isShared(part);
+        Item kid = {part, shared, shared, child.last - child.first};
         GrowableBuffer_append(&work, &kid, sizeof(kid));
       }
-      break;
-    case INIT_ATOMIC: {
-      const Init *value = cur->u.atomic.value;
-      Item kid = {value, Init_isShared(value), Init_isShared(value), 0};
-      GrowableBuffer_append(&work, &kid, sizeof(kid));
       break;
     }
-    case INIT_LIST:
-      if (cur->u.list.overridden)
-        break;
-      for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
-        uint64_t firstIndex, lastIndex;
-        const Init *slot = Init_entry(cur, i, &firstIndex, &lastIndex);
-        if (!slot)
-          continue;
-        bool shared = Init_isShared(slot);
-        Item kid = {slot, shared, shared, lastIndex - firstIndex};
-        GrowableBuffer_append(&work, &kid, sizeof(kid));
-      }
-      break;
     }
   }
   GrowableBuffer_done(&work);

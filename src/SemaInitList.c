@@ -107,7 +107,8 @@ InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fu
   SMLoc start = Init_start(old);
   if (!start)
     return;
-  bool effects = fully && Sema_initHasSideEffects(c->s, old);
+  bool effects = fully &&
+      Sema_hasSideEffects(c->s, (TreeRef){.sort = TREE_INIT, .node = old}, SIDE_EFFECTS_POSSIBLE);
   DiagnosticInfo n = {
       .kind = DIAG_KIND_NOTE,
       .message = effects
@@ -156,7 +157,7 @@ static Init *keepLeaf(InitChecker *c, const Expr *e, Init *leaf) {
 /// \param value The value, or NULL after an error.
 static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
   // The tree replaced is looked at while it is held: its shared nodes once (see
-  // Sema_initHasSideEffects()).
+  // Sema_hasSideEffects()).
   Init *prev = Init_slot(sl, *si);
   if (prev && value)
     InitChecker_diagnoseOverride(c, prev, value->range.start, true);

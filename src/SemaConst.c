@@ -36,6 +36,11 @@ static const ConstOp kBinaryOps[] = {
 
 // ---------------------------------------------------------------------------------------------
 // The shape of the walk
+//
+// All the children of a node, in the order of the source, are those of Tree_childAt() (Tree.h). The
+// evaluation has a list of its own: it leaves out what is not evaluated and does not matter to
+// CheckICE(), takes the arguments of a builtin as the builtin does, and the right operand first
+// where Clang does.
 
 /// \param e A unary operator.
 /// \return whether it modifies its operand, which the evaluation does not visit: `++` and `--`
@@ -700,7 +705,9 @@ static void warnedConstantP(Evaluation *ev, const Expr *e, NodeResult *r) {
   bool isOne = false;
   if (!SemaConst_truth(r, &isOne) || (isOne && !ev->sideEffects))
     return;
-  if (e->u.call.argCount && Sema_exprHasSideEffects(e->u.call.args[0]))
+  if (e->u.call.argCount &&
+      Sema_hasSideEffects(
+          ev->s, (TreeRef){.sort = TREE_EXPR, .node = e->u.call.args[0]}, SIDE_EFFECTS_POSSIBLE))
     ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(0));
   else
     SemaConst_noValue(r);

@@ -319,35 +319,21 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     switch (n->kind) {
     case INIT_STRING:
       break;
-    case INIT_UPDATE: {
-      SemaConstLeaf updater = {n->u.update.updater, NULL}, base = {n->u.update.base, cur.member};
-      GrowableBuffer_append(&work, &updater, sizeof(updater));
+    case INIT_UPDATE:
       if (n->u.update.elided)
         GrowableBuffer_append(&updates, &n, sizeof(n));
-      else
-        GrowableBuffer_append(&work, &base, sizeof(base));
+      SemaConst_pushParts(&cur, !n->u.update.elided, &work);
       break;
-    }
-    case INIT_ATOMIC: {
-      SemaConstLeaf value = {n->u.atomic.value, NULL};
-      GrowableBuffer_append(&work, &value, sizeof(value));
+    case INIT_ATOMIC:
+      SemaConst_pushParts(&cur, true, &work);
       break;
-    }
     case INIT_EXPR:
     case INIT_LIST: {
       if (n->kind == INIT_EXPR || !SemaConst_isAggregate(n->type)) {
         loc = checkLeaf(s, &cur, found, cacheValues);
         break;
       }
-      TypeKind k = QualType_kind(n->type);
-      for (uint64_t e = Init_entryCount(n); e-- > 0;) {
-        uint64_t i;
-        Init *slot = Init_entry(n, e, &i, NULL);
-        if (!slot || (k == TY_UNION && i != n->u.list.unionMember))
-          continue;
-        SemaConstLeaf kid = {slot, k != TY_ARRAY ? RecordType_member(n->type, i) : NULL};
-        GrowableBuffer_append(&work, &kid, sizeof(kid));
-      }
+      SemaConst_pushParts(&cur, true, &work);
       if (n->u.list.overridden) {
         // Clang checks it, as the base of an update.
         SemaConstLeaf base = {n->u.list.overridden, cur.member};
@@ -424,6 +410,21 @@ static bool replacedHaveValues(const GrowableBuffer *updates) {
   return have;
 }
 
+/// Push the nodes under one of an initializer tree on a stack, the first first: all but the base of
+/// an update.
+///
+/// \param init The node, not a leaf.
+/// \param work The stack (const Init *).
+static void pushNodes(const Init *init, GrowableBuffer *work) {
+  TreeRef ref = {.sort = TREE_INIT, .node = init};
+  size_t count = Tree_childCount(ref);
+  for (size_t i = init->kind == INIT_UPDATE ? 1 : 0; i < count; ++i) {
+    TreeRef part = Tree_childAt(ref, i);
+    if (part.node)
+      GrowableBuffer_append(work, &part.node, sizeof(const Init *));
+  }
+}
+
 /// \param init A node of an initializer tree.
 /// \return whether every leaf under it that gives the object a value has the one the evaluation
 ///   kept, and Clang has no update in it (its evaluator does not take a DesignatedInitUpdateExpr:
@@ -456,11 +457,11 @@ static bool allLeavesConstant(const Init *init) {
       break;
     case INIT_UPDATE:
       constant = cur->u.update.elided;
-      GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
       GrowableBuffer_append(&updates, &cur, sizeof(cur));
+      pushNodes(cur, &work);
       break;
     case INIT_ATOMIC:
-      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
+      pushNodes(cur, &work);
       break;
     case INIT_LIST:
       if (cur->u.list.overridden) {
@@ -468,11 +469,7 @@ static bool allLeavesConstant(const Init *init) {
         constant = false;
         break;
       }
-      for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
-        const Init *slot = Init_entry(cur, i, NULL, NULL);
-        if (slot)
-          GrowableBuffer_append(&work, &slot, sizeof(slot));
-      }
+      pushNodes(cur, &work);
       break;
     }
   }
@@ -485,40 +482,35 @@ static bool allLeavesConstant(const Init *init) {
 }
 
 SMLoc Sema_firstUpdate(const Init *init) {
-  // In order, off the machine stack: the children of a list pushed from the last; a node held by
-  // several places looked at once (it has no update, or the walk stopped there).
-  GrowableBuffer work;
-  GrowableBuffer_init(&work, 16 * sizeof(const Init *));
-  GrowableBuffer_append(&work, &init, sizeof(init));
+  // A node held by several places is looked at once (it has no update, or the walk stopped there).
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
+  TreeWalk w;
+  TreeWalk_init(&w, (TreeRef){.sort = TREE_INIT, .node = init});
+  TreeStep step;
   SMLoc loc = NULL;
-  while (work.used && !loc) {
-    const Init *cur;
-    work.used -= sizeof(cur);
-    memcpy(&cur, work.data + work.used, sizeof(cur));
-    if (Init_isShared(cur)) {
+  while (!loc && TreeWalk_next(&w, &step)) {
+    if (!step.entering || !step.ref.node)
+      continue;
+    const Init *cur = step.ref.sort == TREE_INIT ? step.ref.node : NULL;
+    // The walk goes into no update but one that elided braces made, which has only its changes.
+    bool isBase = cur && step.depth && !step.index &&
+        ((const Init *)TreeWalk_ancestor(&w, 1).node)->kind == INIT_UPDATE;
+    bool skip = !cur || isBase;
+    if (!skip && Init_isShared(cur)) {
       bool inserted;
       UintptrVoidTable_insertKey(&seen, (uintptr_t)cur, &inserted);
-      if (!inserted)
-        continue;
+      skip = !inserted;
     }
-    if (cur->kind == INIT_UPDATE && cur->u.update.elided) {
-      GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
-    } else if (cur->kind == INIT_UPDATE || (cur->kind == INIT_LIST && cur->u.list.overridden)) {
+    if (skip) {
+      TreeWalk_skip(&w);
+      continue;
+    }
+    if ((cur->kind == INIT_UPDATE && !cur->u.update.elided) ||
+        (cur->kind == INIT_LIST && cur->u.list.overridden))
       loc = Init_start(cur);
-    } else if (cur->kind == INIT_ATOMIC) {
-      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
-    } else if (cur->kind == INIT_LIST) {
-      for (uint64_t e = Init_entryCount(cur); e-- > 0;) {
-        uint64_t i;
-        const Init *slot = Init_entry(cur, e, &i, NULL);
-        if (slot && (QualType_kind(cur->type) != TY_UNION || i == cur->u.list.unionMember))
-          GrowableBuffer_append(&work, &slot, sizeof(slot));
-      }
-    }
   }
-  GrowableBuffer_done(&work);
+  TreeWalk_done(&w);
   UintptrVoidTable_done(&seen);
   return loc;
 }

@@ -351,6 +351,15 @@ Init *SemaConst_unbracedPart(Init *part);
 ///   address in `{(long)&g, 0}`).
 bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
 
+/// Push the nodes under one of an initializer tree on a stack, the last first, so that they come
+/// off it in the order of Tree_childAt() (SemaConstInit.c).
+///
+/// \param node An INIT_LIST of a structure, union, array or complex type, an INIT_UPDATE or an
+///   INIT_ATOMIC, and the member it initializes: the base of an update initializes it as well.
+/// \param withBase Whether the base of an update is one of them.
+/// \param work The stack (SemaConstLeaf, of a node that is a leaf or not).
+void SemaConst_pushParts(const SemaConstLeaf *node, bool withBase, GrowableBuffer *work);
+
 /// The leaves under the bases of updates that elided braces made (Init::u.update.elided), which
 /// Clang has no more in the initializer (SemaConstInit.c).
 ///

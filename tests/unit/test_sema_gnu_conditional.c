@@ -363,6 +363,13 @@ static void testValues(void) {
 // ---------------------------------------------------------------------------------------------
 // Once
 
+/// \param s The state of sema.
+/// \param e An expression.
+/// \return whether evaluating it may have side effects.
+static bool mayHaveEffects(Sema *s, const Expr *e) {
+  return Sema_hasSideEffects(s, (TreeRef){.sort = TREE_EXPR, .node = e}, SIDE_EFFECTS_POSSIBLE);
+}
+
 /// What the condition does and what is said of it is there once.
 static void testOnce(void) {
   static const struct {
@@ -415,8 +422,8 @@ static void testOnce(void) {
   ParserFixture_init(&f, "x86_64-linux-gnu", "g() ?: 1L");
   Expr *e = ParserFixture_parseExpr(&f);
   TestSourceMgr_clearDiagnostics(&f.pp.tsm);
-  TEST_ASSERT(Sema_exprHasSideEffects(e), "the call");
-  TEST_ASSERT(!Sema_exprHasSideEffects(e->u.conditional.lhs), "is the condition's");
+  TEST_ASSERT(mayHaveEffects(&f.sema, e), "the call");
+  TEST_ASSERT(!mayHaveEffects(&f.sema, e->u.conditional.lhs), "is the condition's");
   ParserFixture_done(&f);
   TEST_PASS();
 }
@@ -447,7 +454,7 @@ static void checkChain(ParserFixture *f, const Expr *e, size_t levels, int64_t v
   TEST_ASSERT(f->sema.evaluatedNodes <= limit, "its source once");
   Sema_checkCompletedExpr(&f->sema, e, NULL);
   Sema_checkIntOverflow(&f->sema, e);
-  TEST_ASSERT(!Sema_exprHasSideEffects(e), "no effect");
+  TEST_ASSERT(!mayHaveEffects(&f->sema, e), "no effect");
   StringBuffer text;
   StringBuffer_init(&text);
   Expr_print(e, &f->types, false, &text);

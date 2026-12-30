@@ -93,6 +93,7 @@ add_library(c99core STATIC
     SemaExprRef.c
     SemaExprTrait.c
     SemaExprWarn.c
+    SemaSideEffects.c
     SemaField.c
     SemaFunction.c
     SemaDecl.c
@@ -118,6 +119,7 @@ add_library(c99core STATIC
     SemaType.c
     Expr.c
     Stmt.c
+    Tree.c
     StmtDump.c
     ExprPrint.c
     Init.c

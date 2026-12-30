@@ -109,12 +109,6 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type);
 /// \return a leaf of the tree for it.
 Init *Sema_exprInit(Sema *s, Expr *e, QualType type);
 
-/// \param s The state.
-/// \param init A node of the tree (must not be NULL).
-/// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
-///   possible ones decides (SemaInit.c; see Sema_exprHasSideEffects()).
-bool Sema_initHasSideEffects(Sema *s, const Init *init);
-
 /// \param t The type of an object or a subobject.
 /// \return the type its initializer is checked against: the type an atomic type holds, else \p t.
 static inline QualType Sema_initializedType(QualType t) {
