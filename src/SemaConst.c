@@ -784,10 +784,10 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
     SemaConst_recordFailure(ev, evaluated, e->loc);
 }
 
-/// `__builtin_constant_p` that is evaluated. For a warning, not where a constant is required, it is
-/// as in Clang 0 only if the operand may have side effects, and has no value otherwise; and it is
-/// never 1 after side effects that were ignored. Elsewhere that is only noted
-/// (Evaluation::usesConstantP).
+/// `__builtin_constant_p` that is evaluated, or in the operand of another one. For a warning, not
+/// where a constant is required, it is as in Clang 0 only if the operand may have side effects, and
+/// has no value otherwise; and it is never 1 after side effects that were ignored. Elsewhere that
+/// is only noted (Evaluation::usesConstantP).
 ///
 /// \param ev The evaluation.
 /// \param e The call.
@@ -946,7 +946,8 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     break;
   case EXPR_CALL:
     callNode(ev, e, evaluated, kids, r);
-    if (evaluated && SemaConst_calledBuiltin(e) == BUILTIN_CONSTANT_P)
+    // The operand of another one is not evaluated, but asks for the same value.
+    if ((evaluated || ev->ignoreSideEffects) && SemaConst_calledBuiltin(e) == BUILTIN_CONSTANT_P)
       evaluatedConstantP(ev, e, r);
     break;
   case EXPR_OFFSETOF:

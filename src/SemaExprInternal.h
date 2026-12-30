@@ -1108,8 +1108,23 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
 ///
 /// \param s The state.
 /// \param e An expression.
-/// \return whether it folds to 0 or to a null pointer; false if it has no value then, or is not
-///   of scalar type.
+/// \param truth Receives whether it is true.
+/// \return whether it folds; false if it has no value then, is the address of an automatic object
+///   or is not of scalar type.
+bool Sema_foldTruth(Sema *s, const Expr *e, bool *truth);
+
+/// \param s The state.
+/// \param e An expression.
+/// \return whether it folds to 0 or to a null pointer, as Sema_foldTruth() folds it.
 bool Sema_foldsToFalse(Sema *s, const Expr *e);
+
+/// Evaluate \p e as Sema_foldTruth() does, for its value (Clang's EvaluateAsRValue(), for what a
+/// `switch` selects by).
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param out Receives the value, an integer.
+/// \return whether it has one; not an address converted to an integer.
+bool Sema_foldIgnoringEffects(Sema *s, const Expr *e, ConstValue *out);
 
 #endif // SEMAEXPRINTERNAL_H

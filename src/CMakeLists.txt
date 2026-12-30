@@ -96,6 +96,7 @@ add_library(c99core STATIC
     SemaExprWarn.c
     SemaSideEffects.c
     SemaField.c
+    SemaFlowCond.c
     SemaFunction.c
     SemaDecl.c
     SemaDeclSpec.c
