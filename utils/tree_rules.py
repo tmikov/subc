@@ -393,16 +393,21 @@ class NodeRules:
         """Count nodes of a side (0 for Clang's) that a rule passes over."""
         self.walked[side] += nodes
 
-    def leave_out(self, frame, side, root, why):
-        """Pass over a node of a side (0 for Clang's) with all that is in it, which is counted as
-        why; what no table has is still a difference."""
-        todo = [root]
+    def pass_over(self, frame, side, nodes):
+        """Pass over nodes of a side (0 for Clang's) with all that is in them; what no table has is
+        reported at the frame."""
+        todo = list(nodes)
         while todo:
             node = todo.pop()
             for what in node.unknown:
-                self.report(frame, f"unknown {what}", *((None, what) if side else (what, None)))
+                self.unread(frame, side, what)
             todo += node.kids + node.attrs
-        self.skip(side, count_nodes(root))
+            self.skip(side)
+
+    def leave_out(self, frame, side, root, why):
+        """Pass over a node of a side (0 for Clang's) with all that is in it, which is counted as
+        why."""
+        self.pass_over(frame, side, [root])
         (self.result.not_in_clang if side else self.result.not_in_subc)[why] += 1
 
     def strip(self, frame, side, name):
@@ -413,7 +418,7 @@ class NodeRules:
         for key in PLACE_KEYS & node.keys.keys():
             operand.keys[key] = node.keys[key]
         for what in node.unknown:
-            self.report(frame, f"unknown {what}", *((None, what) if side else (what, None)))
+            self.unread(frame, side, what)
         if side:
             frame.b = operand
         else:
@@ -585,7 +590,7 @@ class NodeRules:
                 self.is_initialized(a.keys["type"], b.keys["init"]):
             del string.keys["first"], string.keys["last"]
             for what in a.unknown:
-                self.report(frame, f"unknown {what}", what, None)
+                self.unread(frame, 0, what)
             self.rule("string-braces", frame)
             frame.a = string
             self.skip(0)

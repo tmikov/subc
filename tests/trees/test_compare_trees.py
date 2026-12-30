@@ -663,6 +663,36 @@ def test_other_files(c: Case) -> None:
     project(trees.replace("value=2", "value=5").replace("functions=2", "functions=3"),
             "a difference in a header, and a function that was not compared", 1,
             "2 functions of 3 and 3 declarations of 3 were compared or reported")
+    literal = "IntegerLiteral\ttype=int\tcategory=prvalue\tvalue=2"
+    unknown = "project.c: in_header: CompoundStmt/SwitchStmt/CompoundStmt/CaseStmt/ReturnStmt"
+    project(trees.replace(literal, literal.replace("Integer", "Unknown")),
+            "a node in a header that is not known", 1,
+            f"{unknown}/UnknownLiteral: unknown node UnknownLiteral: - | node UnknownLiteral\n",
+            "  DIFFERENT: unknown node UnknownLiteral of UnknownLiteral 1\n",
+            "in other files: in_header: ")
+    project(trees.replace("value=2", "value=2\tsurprise=1"), "a key in a header", 1,
+            f"{unknown}/IntegerLiteral: unknown key surprise: - | key surprise\n")
+    # After another difference, and in what is not compared because of it.
+    project(trees.replace("constant=1", "constant=1\tfirst=7").replace(
+        "value=2", "value=2\tsurprise=1"), "a key after a difference in a header", 1,
+            f"{unknown}/IntegerLiteral: unknown key surprise: - | key surprise\n")
+    switch = trees.replace("2\tSwitchStmt", "2\tWhileStmt", 1)
+    project(switch, "another statement in a header", 0,
+            "in other files: in_header: CompoundStmt/WhileStmt: kind: SwitchStmt | WhileStmt\n")
+    project(switch.replace("value=2", "value=2\tsurprise=1"), "a key in another statement", 1,
+            "project.c: in_header: CompoundStmt/WhileStmt: unknown key surprise: ")
+    for old, other, text_of_it in (
+            ('"IntegerLiteral"', '"UnknownLiteral"', "unknown node UnknownLiteral: "),
+            ('"value": "2"', '"surprise": 1, "value": "2"', "unknown field surprise: ")):
+        at = clang.rindex(old, 0, clang.index('"value": "2"') + 12)
+        c.write("captured/project.clang-18.json", clang[:at] + clang[at:].replace(old, other, 1))
+        project(trees, f"{other!r} in a header", 1, f"{unknown}/IntegerLiteral: {text_of_it}")
+        project(switch, f"{other!r} in another statement", 1, "in_header: CompoundStmt/WhileStmt: "
+                f"{text_of_it}")
+    c.write("captured/project.clang-18.json", clang.replace('"TypedefDecl"', '"UnknownDecl"'))
+    project(trees, "a declaration in a header that is not known", 1,
+            "project.c: unnamed UnknownDecl: UnknownDecl: unknown node UnknownDecl: ")
+    c.write("captured/project.clang-18.json", clang)
     project(trees.replace("value=4", "value=5"), "one in the project", 1,
             "project.c: in_project: CompoundStmt/", "  DIFFERENT: value of IntegerLiteral 1\n")
     lines = trees.splitlines(True)
@@ -1218,6 +1248,30 @@ def test_floats(_: Case) -> None:
             ("3.64519953188247460253E-4951", module.X87, "0" * 19 + "1")):
         got = encode(text, form)
         check(got == bits, f"the encoding of {text}", f"{got}, not {bits}")
+
+
+def test_unknown_forms(_: Case) -> None:
+    """Values and children of forms that the script does not know, and one that subc need not
+    know."""
+    inside = ', "inner": [{"kind": "NullStmt"}]'
+    for name, side, old, new, wanted in (
+            ("initializers", "subc", "bits=40200000", "bits=unknown", "bits: 40200000 | unknown"),
+            ("initializers", "subc", "bits=3ff8000000000000", "bits=unknown", "bits: 3ff800"),
+            ("expressions", "clang", '"isArrow": true', '"isArrow": "no"', "arrow no"),
+            ("expressions", "clang", '"value": 4294967295', f'"value": 4294967295{inside}',
+             "1 children"),
+            ("initializers", "clang", '"value": "2.5"', f'"value": "2.5"{inside}', "1 children"),
+            ("strings", "clang", '"value": "\\"abc\\""', f'"value": "\\"abc\\""{inside}',
+             "1 children"),
+            ("expressions", "clang", '"associationKind": "case"', '"associationKind": "other"',
+             "unknown form (ValueError: associationKind other)")):
+        clang, trees = texts(name)
+        what = f"{name}: {old!r} -> {new!r}"
+        text = trees if side == "subc" else clang
+        check(old in text, f"{what}: is there")
+        text = text.replace(old, new, 1)
+        clang, trees = (clang, text) if side == "subc" else (text, trees)
+        expect_found(what, differences(clang.encode().split(b"\n"), trees), wanted)
 
 
 def test_strings(_: Case) -> None:

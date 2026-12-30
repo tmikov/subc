@@ -400,6 +400,8 @@ FIELDS = {
     "CallExpr": EXPRESSION,
     "AtomicExpr": {**EXPRESSION, "name": (TEXT, "name")},
     "GenericSelectionExpr": EXPRESSION,
+    # Clang's has no kind.
+    "Association": {"associationKind": (OWN, None), "selected": (FLAG, "selected")},
     "ChooseExpr": EXPRESSION,
     "OffsetOfExpr": EXPRESSION,
     "TypeTraitExpr": EXPRESSION,
@@ -483,13 +485,13 @@ def type_of(t):
 
 
 def constant_in(j):
-    """The value of the ConstantExpr that j is, maybe under conversions, or None."""
+    """The value of the ConstantExpr that j is, maybe under conversions, or None if there is none.
+    Raises ValueError if it is no integer."""
     while j.get("kind") == "ImplicitCastExpr" and len(j["inner"]) == 1:
         j = j["inner"][0]
     if j.get("kind") != "ConstantExpr" or "value" not in j:
         return None
-    value = {"false": "0", "true": "1"}.get(j["value"], j["value"])
-    return int(value) if re.fullmatch(r"-?\d+", value) else None
+    return int({"false": "0", "true": "1"}.get(j["value"], j["value"]))
 
 
 def wrapped_in(j):
@@ -552,8 +554,9 @@ def has_bound(j):
 
 
 def same_items(x, y):
-    """Whether two nodes of Clang's are lists of the same nodes: Clang copies the list that a GNU
-    range gives to each element, but not what is in it, and fills each copy with holes."""
+    """Whether two nodes of Clang's are lists of the same nodes, or updates with such lists: Clang
+    copies the list that a GNU range gives to each element, with the lists in it and the conversions
+    of whole structures, but nothing else, and fills each copy with holes."""
     (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
     return around_x == around_y and x["kind"] == "InitListExpr" and \
         same_tree(x, y, HOLES + ("InitListExpr",))
@@ -619,9 +622,7 @@ class Converter:
         self.made += 1
         if not j:
             return Node("null")
-        if "associationKind" in j:
-            return self.association(j)
-        kind = j.get("kind", "without a kind")
+        kind = "Association" if "associationKind" in j else j.get("kind", "without a kind")
         node = Node(kind)
         fields = FIELDS.get(kind)
         if fields is None:
@@ -666,6 +667,8 @@ class Converter:
                                            else f"the operand of a {node.kind}")
         elif value is True:
             node.keys[key] = "1"
+        elif value is not False:
+            raise ValueError(f"{key} {value}")
 
     def unwrapped(self, j):
         """What a wrapper stands for."""
@@ -703,9 +706,17 @@ class Converter:
             return None
         self.made += 1
         node = Node("Attr")
-        name = ATTRIBUTES.get(kind) or kind[:-len("Attr")].lower()
-        node.keys["name"] = name
+        node.keys["name"] = ATTRIBUTES.get(kind) or kind[:-len("Attr")].lower()
+        try:
+            self.arguments(node, j, kind)
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            node.unknown.append(f"form ({type(e).__name__}: {e})")
+        return node
+
+    def arguments(self, node, j, kind):
+        """Give the node of the attribute j the keys for what its kind has besides the name."""
         known = {"id", "kind", "at", "inner"} | ({"implicit"} if kind == "LoopHintAttr" else set())
+        expressions = [i for i in j.get("inner", []) if i]  # {} for `aligned` alone
         if kind in ATTRIBUTE_ARGUMENTS:
             field, key = ATTRIBUTE_ARGUMENTS[kind]
             known.add(field)
@@ -723,30 +734,16 @@ class Converter:
             known.add("visibility")
             self.count_hidden("the argument of a `visibility`")
         elif kind == "AlignedAttr":
-            if any(j.get("inner", [])):  # {} for `aligned` alone
-                node.keys["value"] = constant_in(j["inner"][0])
-                if node.keys["value"] is None:
+            if expressions:
+                node.keys["value"] = constant_in(expressions[0])
+                if node.keys["value"] is None or len(expressions) > 1:
                     node.unknown.append("alignment")
-        elif any(j.get("inner", [])):
-            self.count_hidden(f"the expressions in a `{name}`")
+        elif expressions:
+            self.count_hidden(f"the expressions in a `{node.keys['name']}`")
+        if expressions and (kind in ATTRIBUTE_ARGUMENTS or
+                            kind in ("CleanupAttr", "VisibilityAttr")):
+            node.unknown.append("expression")
         node.unknown += [f"field {f}" for f in j if f not in known]
-        return node
-
-    def association(self, j):
-        """The node of an association of a _Generic."""
-        node = Node("Association")
-        node.unknown += [f"field {f}" for f in j
-                         if f not in ("associationKind", "selected", "inner")]
-        inner = j["inner"]
-        if j["associationKind"] not in ("case", "default"):
-            node.unknown.append(f"associationKind {j['associationKind']}")
-        if j["associationKind"] == "case":
-            node.keys["type"] = type_of(inner[0]["type"])
-            inner = inner[1:]
-        if j.get("selected"):
-            node.keys["selected"] = "1"
-        self.children(node, inner)
-        return node
 
     # The kinds that need more than FIELDS: each method is called with the node, its JSON and what
     # is in `inner`.
@@ -791,13 +788,15 @@ class Converter:
         self.children(node, self.attributes(node, inner))
 
     def CharacterLiteral(self, node, j, inner):
+        self.expect(inner, 0)
         # The 32 bits of the value, without a sign.
         value = j["value"]
         if not 0 <= value < 1 << 32:
             raise ValueError(value)
-        node.keys["value"] = value
+        node.keys["value"] = wrapped(value, node.keys["type"].desugared)
 
     def FloatingLiteral(self, node, j, inner):
+        self.expect(inner, 0)
         form = format_of(re.sub(r"\b(?:const|volatile) ", "", node.keys["type"].desugared),
                          self.target)
         if form is None:
@@ -805,6 +804,7 @@ class Converter:
         node.keys["bits"] = encode_float(j["value"], form)
 
     def StringLiteral(self, node, j, inner):
+        self.expect(inner, 0)
         prefix, units = decode_string(j["value"])
         node.keys["units"] = " ".join(f"{u:02x}" for u in units)
         if prefix:
@@ -863,12 +863,23 @@ class Converter:
         if inner[:len(control)] != control or not control:
             raise ValueError("the controlling expression")
         expressions = [i for i in control if not is_type(i)]
-        if len(expressions) > 1:
+        # The expression, with the type it has as a value, or a type alone.
+        if len(expressions) > 1 or expressions != control[:-1] and len(control) > 1:
             raise ValueError("the controlling expression")
         if not expressions:
             node.keys["controltype"] = self.spelling(control[0]["type"],
                                                      "the type in the place of a control")
         self.children(node, (expressions or [None]) + inner[len(control):])
+
+    def Association(self, node, j, inner):
+        if j["associationKind"] not in ("case", "default"):
+            raise ValueError(f"associationKind {j['associationKind']}")
+        if j["associationKind"] == "case":
+            if not is_type(inner[0]):
+                raise ValueError("an association without a type")
+            node.keys["type"] = type_of(inner[0]["type"])
+            inner = inner[1:]
+        self.children(node, inner)
 
     def ChooseExpr(self, node, j, inner):
         self.expect(inner, 3)

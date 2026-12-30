@@ -28,8 +28,9 @@ With --own only the declarations in files under DIR are judged, the inputs or wh
 declaration is in the file that the line markers of the preprocessed text name: after a `#line` with
 another name it is one of that file.
 What is found in those of other files, such as the headers of the machine, is printed apart, `in
-other files`, each difference once for all inputs, and fails nothing; but a function whose body was
-not compared does, wherever it is.
+other files`, each difference once for all inputs, and fails nothing; but what could not be compared
+does, wherever it is: a function without its body on one side, a node or a field that no table has,
+also in what is passed over because of a difference, and a node that was left out.
 
 A FILE may be a pattern with `*`, `?` and `**`, and --exclude leaves out the files of one, of which
 at least one must be an input. A file of --list has an input per line, the path (or

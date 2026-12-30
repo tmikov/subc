@@ -50,4 +50,9 @@ trees
 4	IntegerLiteral	type=int	category=prvalue	value=1
 4	IntegerLiteral	type=int	category=prvalue	value=1
 4	UnresolvedLookupExpr	name=overloaded
-end	functions=4	declarations=9	nodes=51
+0	VarDecl	name=kept_arguments	file=attributes.c	type=int	decl=18
+1	null
+1	Attr	name=section	argument=text
+1	Attr	name=aligned	value=8
+1	Attr	name=deprecated	argument=text
+end	functions=4	declarations=10	nodes=56

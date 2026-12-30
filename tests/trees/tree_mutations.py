@@ -96,10 +96,10 @@ BY_RULE = [
      r"type\.desugaredQualType: struct Tagged -> None"),
     ((18,), "subc", "label-attribute: Clang 18 has none",
      r"label_attribute: .*/LabelStmt(?:/Attr)?",
-     r"without (?:its Attr|name)|Attr twice|name: unused -> unusedX|a key that nobody knows"),
+     r"without (?:its Attr|name)|Attr twice|name: unused -> unusedX"),
     ((18, 23), "clang", "dropped-attribute: subc's dump need not have it",
      r"dropped_(?:attribute: FieldDecl|parameter: ParmVarDecl)",
-     r"(?:without its )?AnnotateAttr(?: twice)?|a field that nobody knows"),
+     r"(?:without its )?AnnotateAttr(?: twice)?"),
     ((18, 23), "clang", "the function has the attribute in Clang without its declaration",
      r"v?printf: FunctionDecl", r"(?:without its )?FormatAttr(?: twice)?"),
     ((18, 23), "subc", "the argument of an `annotate` is not in Clang's output, and counted",
@@ -135,13 +135,16 @@ def declarations_of(clang_lines):
         clang_lines)
 
 
-def compare(clang_lines, trees, major, reader_of_subc=compare_trees.SubcDump, declarations=None):
+def compare(clang_lines, trees, major, reader_of_subc=compare_trees.SubcDump, declarations=None,
+            others=None):
     """The Result of comparing the lines of Clang's output (bytes), or the declarations read of
-    them, with subc's text, or the TreeError it ends in."""
+    them, with subc's text, or the TreeError it ends in. With others, a Result, no declaration is
+    judged: that gets what is found in them, and what is returned the rest."""
     result = compare_trees.Result()
-    setup = compare_trees.Setup(None, None, "x86_64-linux-gnu", major, None, [], None, None,
+    own = None if others is None else "/none/of/them"
+    setup = compare_trees.Setup(None, None, "x86_64-linux-gnu", major, None, [], own, None,
                                 None, True, True, None)
-    comparison = compare_trees.Comparison(major, result, True)
+    comparison = compare_trees.Comparison(major, result, True, others)
     with tempfile.NamedTemporaryFile(suffix=".trees") as f:
         f.write(trees.encode())
         f.flush()
@@ -415,12 +418,19 @@ def subc_changes(tree, lines):
                     new, free = "99999", True
             elif value.lstrip("-").isdigit():
                 new = str(int(value) + 1)
+                if key == "value":  # the same 32 bits
+                    for other in (int(value) + (1 << 32), int(value) - (1 << 32)):
+                        yield (f"{key}: {value} -> {other}", (path, name), free,
+                               with_parts(parts[:p] + [f"{key}={other}"] + parts[p + 1:]))
             else:
                 new = value + "X"
             yield (f"{key}: {value} -> {new}", (path, name), free,
                    with_parts(parts[:p] + [f"{key}={new}"] + parts[p + 1:]))
             yield f"without {key}", (path, name), unsugared, with_parts(parts[:p] + parts[p + 1:])
         yield "a key that nobody knows", (path, name), False, with_parts(parts + ["surprise=1"])
+        renamed = path.rpartition("/")[0] if kind == "Attr" else path + "X"
+        yield (f"kind: {kind} -> {kind}X", (renamed, title_of({"name": name}) if depth else None),
+               False, with_parts([kind + "X"] + parts[1:]))
 
 
 def subc_moves(tree, lines):
@@ -458,6 +468,21 @@ def subc_moves(tree, lines):
 
 # ---------------------------------------------------------------------------------------------
 # All of them
+
+
+# The changes that a table of the script does not have: what is in them cannot be compared.
+UNREADABLE_RE = re.compile(r"a (?:field|key) that nobody knows|kind: .*")
+
+
+def judged_anywhere(trees, major, what, declarations):
+    """Whether a change in a declaration that is not judged is found as it is meant to be: always
+    if the script cannot read it; else it need not be, but no node may be left out."""
+    others = compare_trees.Result()
+    result = compare(None, trees, major, declarations=declarations, others=others)
+    if not isinstance(result, compare_trees.Result):
+        return True
+    left_out = {**result.kinds, **others.kinds}.get("nodes left out")
+    return not left_out and (bool(result.differences) or not UNREADABLE_RE.fullmatch(what))
 
 
 def found(result, path, name, what):
@@ -537,16 +562,20 @@ def run_changes(task):
             path = where.path()
             clang = clang or ClangDeclarations(where.root)
             back = change()
+            anywhere = True
             try:
-                result = compare(None, text, major,
-                                 declarations=clang.with_changed(where.declaration()))
+                changed = clang.with_changed(where.declaration())
+                result = compare(None, text, major, declarations=changed)
+                anywhere = judged_anywhere(text, major, shown, changed)
             except compare_trees.TreeError as e:
                 result = e
             back()
         else:
             path, declaration = where
             clang = clang or ClangDeclarations(tree)
-            result = compare(None, "\n".join(change) + "\n", major, declarations=clang.read)
+            changed = "\n".join(change) + "\n"
+            result = compare(None, changed, major, declarations=clang.read)
+            anywhere = judged_anywhere(changed, major, shown, clang.read)
         where_is = f"{declaration}: {path}"
         by_rule = any(major in versions and side == s and re.fullmatch(place, where_is) and
                       re.fullmatch(changed, shown)
@@ -560,4 +589,6 @@ def run_changes(task):
             others = "" if not isinstance(result, compare_trees.Result) or \
                 not result.differences else f" (found at {result.differences[0]})"
             survivors.append(Survivor(f"{side}: {shown}{others}", where_is))
+        if not anywhere:
+            survivors.append(Survivor(f"{side}: {shown}, in a file that is not judged", where_is))
     return count, survivors

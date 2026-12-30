@@ -14,7 +14,8 @@ Not a program. It needs Python 3.8 or later.
 import re
 from collections import Counter, namedtuple
 
-from tree_clang import TAG_PLACE_RE, TreeError, Type, array_length
+from tree_clang import (ATTRIBUTE_ARGUMENTS, HOLES, TAG_PLACE_RE, TreeError, Type,
+                        array_length)
 from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUALIFIER_RE, QUALIFIER,
                         RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
                         VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
@@ -25,6 +26,10 @@ VA_LIST = "__builtin_va_list"
 # An array that a string can initialize.
 STRING_TYPE_RE = re.compile(r"[\w ]+\[\d+\]")
 INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
+# The attributes whose argument Clang's output has, unless it is empty.
+SHOWN_ARGUMENTS = {kind[:-len("Attr")].lower() for kind in ATTRIBUTE_ARGUMENTS}
+# The hexadecimal digits of the encodings of `float` and `double`, which every host computes.
+HOST_FORMATS = (8, 16)
 
 # {(kind, key): what Clang's dump does not show}: keys that only subc's has.
 NOT_IN_CLANG = {
@@ -124,7 +129,7 @@ class Comparison(NodeRules):
         self.entities = {}
         self.shared = set()  # those with several
         self.declaration = ""
-        self.differs = False  # the declaration being compared
+        self.reported = set()  # the Results with a difference in the declaration being compared
         self.walked = [0, 0]  # the nodes of Clang and of subc walked over or left out by a rule
 
     # Reporting
@@ -157,9 +162,17 @@ class Comparison(NodeRules):
             frame = frame.parent
         self.add("/".join(reversed(path[:-1])) or kind, what, clang, subc, f"{what} of {kind}")
 
+    def unread(self, frame, side, what, where=""):
+        """Report something at a node of a side (0 for Clang's) of a frame that no table has. It
+        could not be compared: that is judged in any declaration, as no difference tells what is
+        there."""
+        result, self.result = self.result, self.judged
+        self.report(frame, f"unknown {what}{where}", *((None, what) if side else (what, None)))
+        self.result = result
+
     def kept(self):
         """Whether the next difference is reported and not only counted."""
-        return (self.verbose or not self.differs) and \
+        return (self.verbose or self.result not in self.reported) and \
             len(self.result.differences) < DIFFERENCES_KEPT
 
     def add(self, path, what, clang, subc, kind):
@@ -170,7 +183,7 @@ class Comparison(NodeRules):
                 path = f"{path[:300]}/.../{path[-300:]}"
             self.result.differences.append(
                 Difference(self.declaration, path, what, shown(clang), shown(subc)))
-        self.differs = True
+        self.reported.add(self.result)
 
     # Declarations of the file scope
 
@@ -189,9 +202,10 @@ class Comparison(NodeRules):
         whether those of its file are, and one with a body is always, as that was not compared."""
         self.choose(judged or has_body(node))
         self.declaration = title(node)
-        self.differs = False
+        self.reported = set()
         sides = ("there", None) if side == "clang" else (None, "there")
         self.add(node.kind, "declaration", *sides, f"declaration of {node.kind}")
+        self.pass_over(Frame(node, node, None, 0), 0 if side == "clang" else 1, [node])
 
     def compare(self, a, b, size, made, judged):
         """Compare two declarations of the file scope: Clang's, made of made nodes, and subc's, of
@@ -199,7 +213,7 @@ class Comparison(NodeRules):
         compared always is."""
         self.choose(judged or has_body(a) != has_body(b))
         self.declaration = title(b)
-        self.differs = False
+        self.reported = set()
         self.walked = [0, 0]
         self.labels, self.labels_declared = {}, set()
         self.label_names, self.gotos = {}, []
@@ -211,7 +225,7 @@ class Comparison(NodeRules):
         for frame, number, name in self.gotos:
             if name != self.label_names.get(number, name):
                 self.report(frame, "name", self.label_names[number], name)
-        if not self.differs and self.walked != [made, size]:
+        if self.walked != [made, size]:
             self.choose(True)
             self.add(b.kind, "nodes compared", f"{self.walked[0]} of {made}",
                      f"{self.walked[1]} of {size}", "nodes left out")
@@ -220,7 +234,7 @@ class Comparison(NodeRules):
 
     def finish(self):
         """After the last declaration: what was referred to and never declared."""
-        self.declaration, self.differs = "the end of the file", False
+        self.declaration, self.reported = "the end of the file", set()
         for j_id, (kind, name) in self.unseen.items():
             self.choose(self.others is None or j_id in self.judged_uses)
             if kind == "EnumConstantDecl":
@@ -254,12 +268,13 @@ class Comparison(NodeRules):
             self.walked[1] += 1
             for side, node in ((0, a), (1, b)):
                 for what in node.unknown:
-                    self.report(frame, f"unknown {what}", *((what, None) if side == 0
-                                                            else (None, what)))
+                    self.unread(frame, side, what)
             if a.kind != b.kind:
                 self.report(frame, "kind", a.kind, b.kind)
-                continue
-            if any(not what.startswith(("field ", "key ")) for what in a.unknown):
+            if a.kind != b.kind or \
+                    any(not what.startswith(("field ", "key ")) for what in a.unknown):
+                self.pass_over(frame, 0, a.kids + a.attrs)
+                self.pass_over(frame, 1, b.kids + b.attrs)
                 continue
             self.compare_keys(frame)
             self.compare_attributes(frame)
@@ -270,6 +285,8 @@ class Comparison(NodeRules):
             if len(a.kids) != len(b.kids):
                 self.report(frame, "children", " ".join(k.kind for k in a.kids[:20]) or "none",
                             " ".join(k.kind for k in b.kids[:20]) or "none")
+                self.pass_over(frame, 0, a.kids[len(b.kids):])
+                self.pass_over(frame, 1, b.kids[len(a.kids):])
             for i in range(min(len(a.kids), len(b.kids)) - 1, -1, -1):
                 child = Frame(a.kids[i], b.kids[i], frame, i)
                 self.inherit(frame, child)
@@ -364,13 +381,10 @@ class Comparison(NodeRules):
         kind = frame.a.kind
         if x is None and (kind, key) in NOT_IN_CLANG:
             self.result.not_in_clang[NOT_IN_CLANG[kind, key]] += 1
-        elif kind == "CharacterLiteral" and key == "value" and None not in (x, y) \
-                and x == y % (1 << 32):
-            pass  # Clang writes the 32 bits without a sign
         elif kind == "CStyleCastExpr" and (key, x, y) == ("cast", "BitCast", "NoOp") and \
                 self.takes_noreturn(frame.a):
             self.rule("noreturn-conversion", frame)
-        elif key == "bits" and y == "unknown" and x is not None:
+        elif key == "bits" and y == "unknown" and x is not None and len(x) not in HOST_FORMATS:
             self.result.not_in_subc["the value of a floating literal, not computed on this "
                                     "host"] += 1
         else:
@@ -809,6 +823,8 @@ class Comparison(NodeRules):
             name = "aligned" if name == "alignas" else name
             same = [x for x in rest if x.keys["name"] == name]
             if not same:
+                for what in right.unknown:
+                    self.unread(frame, 1, what, f" of `{name}`")
                 if a.kind == "LabelStmt" and "label-attribute" in self.active:
                     self.rule("label-attribute", frame)
                 else:
@@ -821,6 +837,8 @@ class Comparison(NodeRules):
             rest.remove(left)
             self.compare_attribute(frame, left, right)
         for left in rest:
+            for what in left.unknown:
+                self.unread(frame, 0, what, f" of `{left.keys['name']}`")
             if drops_attribute(left.keys["name"], frame.a.kind):
                 self.rule("dropped-attribute", frame)
             else:
@@ -829,15 +847,15 @@ class Comparison(NodeRules):
     def compare_attribute(self, frame, left, right):
         """Compare two attributes with one name."""
         name = right.keys["name"]
-        for what in left.unknown:
-            self.report(frame, f"unknown {what} of `{name}`", what, None)
-        for what in right.unknown:
-            self.report(frame, f"unknown {what} of `{name}`", None, what)
+        for side, node in ((0, left), (1, right)):
+            for what in node.unknown:
+                self.unread(frame, side, what, f" of `{name}`")
         if name in ("aligned", "_Alignas"):
             self.result.not_in_clang["whether an alignment is `aligned` or `_Alignas`"] += 1
         for key in ("value", "argument", "function"):
             x, y = left.keys.get(key), right.keys.get(key)
-            if x is None and y is not None and key != "function":
+            if x is None and y is not None and key != "function" and \
+                    not (y and name.replace("_", "") in SHOWN_ARGUMENTS):
                 self.result.not_in_clang[f"the argument of `{name}`"] += 1
             elif y is None and x is not None and key == "argument" \
                     and frame.a.kind in ("RecordDecl", "EnumDecl"):

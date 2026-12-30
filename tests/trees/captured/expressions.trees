@@ -88,4 +88,11 @@ trees
 4	VAArgExpr	type=int	category=prvalue
 5	ImplicitCastExpr	type=struct __va_list_tag *	category=prvalue	cast=LValueToRValue
 6	DeclRefExpr	type=struct __va_list_tag *	category=lvalue	decl=12	declkind=ParmVarDecl	name=list	decltype=struct __va_list_tag *
-end	functions=1	declarations=4	nodes=89
+0	FunctionDecl	name=characters	file=expressions.c	type=unsigned int (void)	decl=24
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=unsigned int	category=prvalue	op=+
+4	ImplicitCastExpr	type=unsigned int	category=prvalue	cast=IntegralCast
+5	CharacterLiteral	type=int	category=prvalue	value=-1
+4	CharacterLiteral	type=unsigned int	category=prvalue	value=4294967295	prefix=U
+end	functions=2	declarations=5	nodes=96
