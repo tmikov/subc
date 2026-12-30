@@ -120,24 +120,6 @@ static bool isPrintableChar(uint32_t c) {
   return c >= 0x20 && c < 0x7f;
 }
 
-/// \param encoding An encoding.
-/// \return the prefix of a literal of that encoding.
-static const char *prefixOf(LiteralEncoding encoding) {
-  switch (encoding) {
-  case LITERAL_ENCODING_ORDINARY:
-    return "";
-  case LITERAL_ENCODING_UTF8:
-    return "u8";
-  case LITERAL_ENCODING_WIDE:
-    return "L";
-  case LITERAL_ENCODING_UTF16:
-    return "u";
-  case LITERAL_ENCODING_UTF32:
-    return "U";
-  }
-  return "";
-}
-
 /// Print a character literal, as Clang's CharacterLiteral::print() does.
 ///
 /// \param e The literal.
@@ -145,7 +127,7 @@ static const char *prefixOf(LiteralEncoding encoding) {
 static void printCharLiteral(const Expr *e, StringBuffer *out) {
   LiteralEncoding encoding = (LiteralEncoding)e->u.intLiteral.encoding;
   uint32_t v = (uint32_t)e->u.intLiteral.value.lo;
-  StringBuffer_append(out, prefixOf(encoding));
+  StringBuffer_append(out, ParseString_getPrefix(encoding));
   const char *escaped = escapeOf(v, '\'');
   if (escaped) {
     StringBuffer_appendSprintf(out, "'%s'", escaped);
@@ -184,7 +166,7 @@ static void printStringLiteral(const Expr *e, StringBuffer *out) {
   static const char hex[] = "0123456789ABCDEF";
   LiteralEncoding enc = e->u.string.encoding;
   size_t n = e->u.string.length;
-  StringBuffer_append(out, prefixOf(enc));
+  StringBuffer_append(out, ParseString_getPrefix(enc));
   StringBuffer_pushBack(out, '"');
   size_t lastSlashX = n;
   for (size_t i = 0; i < n; ++i) {

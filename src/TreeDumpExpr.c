@@ -6,25 +6,6 @@
 #include <assert.h>
 #include <string.h>
 
-/// \param encoding The encoding of a character constant or a string literal.
-/// \return its prefix, NULL for none.
-static const char *prefixOf(LiteralEncoding encoding) {
-  switch (encoding) {
-  case LITERAL_ENCODING_ORDINARY:
-    return NULL;
-  case LITERAL_ENCODING_UTF8:
-    return "u8";
-  case LITERAL_ENCODING_WIDE:
-    return "L";
-  case LITERAL_ENCODING_UTF16:
-    return "u";
-  case LITERAL_ENCODING_UTF32:
-    return "U";
-  }
-  assert(false && "unknown encoding");
-  return NULL;
-}
-
 /// \param e An expression.
 /// \return Clang's name of its kind.
 static const char *exprKind(const Expr *e) {
@@ -140,8 +121,8 @@ static void stringKeys(TreeWriter *w, const Expr *e) {
       memcpy(&unit, e->u.string.data + i * sizeof(unit), sizeof(unit));
     StringBuffer_appendSprintf(w->out, i ? " %02x" : "%02x", unit);
   }
-  if (prefixOf(encoding))
-    TreeDump_key(w->out, "prefix", prefixOf(encoding));
+  if (encoding != LITERAL_ENCODING_ORDINARY)
+    TreeDump_key(w->out, "prefix", ParseString_getPrefix(encoding));
 }
 
 /// Append a key and what is between the parentheses of a builtin that takes types, as written.
@@ -183,9 +164,9 @@ static void exprKeys(TreeWriter *w, const Expr *e) {
     return;
   case EXPR_CHAR_LITERAL: {
     TreeWriter_keyInteger(w, "value", e->type, e->u.intLiteral.value);
-    const char *prefix = prefixOf((LiteralEncoding)e->u.intLiteral.encoding);
-    if (prefix)
-      TreeDump_key(out, "prefix", prefix);
+    LiteralEncoding encoding = (LiteralEncoding)e->u.intLiteral.encoding;
+    if (encoding != LITERAL_ENCODING_ORDINARY)
+      TreeDump_key(out, "prefix", ParseString_getPrefix(encoding));
     return;
   }
   case EXPR_FLOAT_LITERAL:

@@ -493,6 +493,23 @@ LiteralEncoding ParseString_getEncoding(SMRange range, size_t *prefixLength) {
   return encoding;
 }
 
+const char *ParseString_getPrefix(LiteralEncoding encoding) {
+  switch (encoding) {
+  case LITERAL_ENCODING_ORDINARY:
+    return "";
+  case LITERAL_ENCODING_UTF8:
+    return "u8";
+  case LITERAL_ENCODING_WIDE:
+    return "L";
+  case LITERAL_ENCODING_UTF16:
+    return "u";
+  case LITERAL_ENCODING_UTF32:
+    return "U";
+  }
+  assert(false && "unknown encoding");
+  return "";
+}
+
 unsigned ParseString_getUnitSize(LiteralEncoding encoding, const Target *target) {
   switch (encoding) {
   case LITERAL_ENCODING_ORDINARY:

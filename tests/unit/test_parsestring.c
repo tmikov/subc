@@ -623,7 +623,8 @@ static void expectWideErrorAt(
   checkWide(literal, isChar, unitSize, NULL, 0, message, column);
 }
 
-/// Check ParseString_getEncoding() on \p literal.
+/// Check ParseString_getEncoding() on \p literal, and that ParseString_getPrefix() gives its
+/// prefix back.
 ///
 /// \param literal a whole literal token
 /// \param encoding the encoding its prefix names
@@ -634,6 +635,9 @@ static void expectEncoding(const char *literal, LiteralEncoding encoding, size_t
   TEST_ASSERT(ParseString_getEncoding(range, &length) == encoding, "Wrong encoding");
   TEST_ASSERT(length == prefixLength, "Wrong prefix length");
   TEST_ASSERT(ParseString_getEncoding(range, NULL) == encoding, "Wrong encoding without a length");
+  const char *prefix = ParseString_getPrefix(encoding);
+  TEST_ASSERT(strlen(prefix) == prefixLength, "Wrong length of the prefix");
+  TEST_ASSERT(memcmp(prefix, literal, prefixLength) == 0, "Wrong prefix");
 }
 
 /// Test that the prefix of a literal names its encoding.
