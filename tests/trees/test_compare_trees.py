@@ -660,6 +660,9 @@ def test_other_files(c: Case) -> None:
             "in other files: in_header: CompoundStmt/SwitchStmt/CompoundStmt/CaseStmt/ReturnStmt/"
             "IntegerLiteral: value: 2 | 5",
             "  in other files: DIFFERENT: value of IntegerLiteral 1\n")
+    project(trees.replace("value=2", "value=5").replace("functions=2", "functions=3"),
+            "a difference in a header, and a function that was not compared", 1,
+            "2 functions of 3 and 3 declarations of 3 were compared or reported")
     project(trees.replace("value=4", "value=5"), "one in the project", 1,
             "project.c: in_project: CompoundStmt/", "  DIFFERENT: value of IntegerLiteral 1\n")
     lines = trees.splitlines(True)

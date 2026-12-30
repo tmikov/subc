@@ -89,7 +89,7 @@ from reference_compilers import (REFERENCE_OPTIONS, TARGETS, Runner, StreamError
                                  probe, run_tasks, sanitized)
 from subc_status import abnormal_end, set_sanitizer_status, split_diagnostics
 from tree_clang import Converter, DeclarationReader, TreeError, TreeLimits
-from tree_compare import Comparison, Result
+from tree_compare import Comparison, Result, has_body
 from tree_subc import SubcDump, identity
 
 # The major versions of LLVM's Clang whose differences from subc are measured.
@@ -255,8 +255,10 @@ def compare_declarations(setup, comparison, declarations, dump):
     def missing_in_clang():
         node = dump.next()
         comparison.missing(node, "subc", is_judged(node.keys.get("file")))
+        missing.append(has_body(node))
 
     converter = Converter(setup.target, setup.major, comparison.rule, comparison.hidden)
+    missing = []  # whether it has a body, for each declaration reported as not in Clang's output
     places = {}
     for i, key in enumerate(dump.names):
         places.setdefault(key, []).append(i)
@@ -290,10 +292,11 @@ def compare_declarations(setup, comparison, declarations, dump):
     results = [r for r in (comparison.judged, comparison.others) if r is not None]
     functions, declarations = (sum(getattr(r, n) for r in results)
                                for n in ("functions", "declarations"))
-    if not any(r.differences for r in results) and (functions, declarations) != \
-            (dump.functions, len(dump.names)):
+    functions += sum(missing)
+    declarations += len(missing)
+    if (functions, declarations) != (dump.functions, len(dump.names)):
         raise TreeError(f"{functions} functions of {dump.functions} and {declarations} "
-                        f"declarations of {len(dump.names)} were compared")
+                        f"declarations of {len(dump.names)} were compared or reported")
 
 
 def compare_input(task):
