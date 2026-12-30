@@ -96,7 +96,7 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   }
   TypeKind k = QualType_kind(e->type);
   if (e->category == VALUE_FUNCTION) {
-    const Expr *ref = Expr_ignoreParens(e);
+    const Expr *ref = Expr_ignoreParensAndSelections(e);
     if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
       SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
       return NULL;

@@ -389,7 +389,7 @@ static Expr *checkedCall(
     callee = Sema_referToChosen(s, callee, chosen);
   }
   const Decl *noted = calleeDecl(callee);
-  named = Expr_ignoreParens(callee);
+  named = Expr_ignoreParensAndSelections(callee);
   const Decl *fn = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION
       ? named->u.declRef.decl
       : NULL;

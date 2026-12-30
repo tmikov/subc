@@ -330,7 +330,7 @@ Decl *Expr_builtinCallee(const Expr *e) {
   const Expr *callee = e->u.call.callee;
   if (callee->kind != EXPR_IMPLICIT_CAST || callee->u.cast.castKind != CAST_BUILTIN_FN_TO_FN_PTR)
     return NULL;
-  callee = Expr_ignoreParens(callee->u.cast.operand);
+  callee = Expr_ignoreParensAndSelections(callee->u.cast.operand);
   return callee->kind == EXPR_DECL_REF ? callee->u.declRef.decl : NULL;
 }
 
