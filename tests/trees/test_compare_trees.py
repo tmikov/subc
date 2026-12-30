@@ -484,9 +484,9 @@ def test_expected(c: Case) -> None:
     expect("written", c.run("--list", listed, "--write-expected", expected), 0)
     text = c.read("expected.txt")
     check(text.startswith(others), "the lines of others stay", text)
-    hidden, unseen = "not-in-subc 2 the expression of an enumerator\n", \
+    hidden, unseen = "not-in-subc 5 the expression of an enumerator\n", \
         "not-in-clang 1 the types of `__builtin_types_compatible_p`\n"
-    for line in ("rule wide-enumeration 4\n", hidden, unseen):
+    for line in ("rule wide-enumeration 5\n", hidden, unseen):
         check(f"x86_64-linux-gnu clang-18 {line}" in text, f"a line {line!r}", text)
     expect("as recorded", c.run(*args), 0)
     c.run("--list", listed, "--write-expected", expected)
@@ -500,15 +500,15 @@ def test_expected(c: Case) -> None:
             expect(f"{name} {other}", c.run(*args), 1,
                    f"{name}: {number}, not the recorded {other}")
     for line, new, message in (
-            ("rule wide-enumeration 4", "rule wide-enumeration 3", "4, not the recorded 3"),
-            ("rule wide-enumeration 4", "rule wide-enumeration 5", "4, not the recorded 5"),
-            ("x86_64-linux-gnu clang-18 rule wide-enumeration 4\n", "", "4, not the recorded 0"),
-            ("rule wide-enumeration 4", "rule narrow-enumeration 4", "0, not the recorded 4"),
-            (hidden, hidden.replace("2", "3"),
-             "not-in-subc the expression of an enumerator: 2, not the recorded 3"),
-            (hidden, hidden.replace("2", "1"), "2, not the recorded 1"),
-            (f"x86_64-linux-gnu clang-18 {hidden}", "", "2, not the recorded 0"),
-            (hidden, hidden.replace("not-in-subc", "not-in-clang"), "2, not the recorded 0"),
+            ("rule wide-enumeration 5", "rule wide-enumeration 4", "5, not the recorded 4"),
+            ("rule wide-enumeration 5", "rule wide-enumeration 6", "5, not the recorded 6"),
+            ("x86_64-linux-gnu clang-18 rule wide-enumeration 5\n", "", "5, not the recorded 0"),
+            ("rule wide-enumeration 5", "rule narrow-enumeration 5", "0, not the recorded 5"),
+            (hidden, hidden.replace("5", "6"),
+             "not-in-subc the expression of an enumerator: 5, not the recorded 6"),
+            (hidden, hidden.replace("5", "4"), "5, not the recorded 4"),
+            (f"x86_64-linux-gnu clang-18 {hidden}", "", "5, not the recorded 0"),
+            (hidden, hidden.replace("not-in-subc", "not-in-clang"), "5, not the recorded 0"),
             (unseen, unseen.replace("1", "2"), "1, not the recorded 2"),
             (f"x86_64-linux-gnu clang-18 {unseen}", "", "1, not the recorded 0")):
         c.write("expected.txt", text.replace(line, new))
@@ -812,12 +812,12 @@ def test_identity(_: Case) -> None:
 
 
 def test_shadowed_array(_: Case) -> None:
-    """A string that initializes an array whose type has a name with another declaration too: which
-    one it is subc's dump does not say."""
+    """A string that initializes an array whose type has a name with another declaration too, or is
+    a `typeof`: which type it is subc's dump does not say."""
     clang, trees = texts("strings")
     result = compare(clang.encode().split(b"\n"), trees, 18)
     hidden = result.not_in_subc["the desugared type of an array that a string initializes"]
-    check(not result.differences and hidden == 1, "it is counted", str(vars(result)))
+    check(not result.differences and hidden == 2, "they are counted", str(vars(result)))
 
 
 def test_members(_: Case) -> None:

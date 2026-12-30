@@ -894,6 +894,161 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0x53",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Function",
+      "type": {
+        "qualType": "int (int, char *, ...)"
+      },
+      "inner": [
+        {
+          "id": "0x54",
+          "kind": "FunctionProtoType",
+          "type": {
+            "qualType": "int (int, char *, ...)"
+          },
+          "variadic": true,
+          "cc": "cdecl",
+          "inner": [
+            {
+              "id": "0x27",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "int"
+              }
+            },
+            {
+              "id": "0x27",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "int"
+              }
+            },
+            {
+              "id": "0xa",
+              "kind": "PointerType",
+              "type": {
+                "qualType": "char *"
+              },
+              "inner": [
+                {
+                  "id": "0xb",
+                  "kind": "BuiltinType",
+                  "type": {
+                    "qualType": "char"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x55",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "implicit_parameter",
+      "mangledName": "implicit_parameter",
+      "type": {
+        "desugaredQualType": "int (int, char *, ...)",
+        "qualType": "Function",
+        "typeAliasDeclId": "0x53"
+      },
+      "variadic": true,
+      "inner": [
+        {
+          "id": "0x56",
+          "kind": "ParmVarDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x57",
+          "kind": "ParmVarDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "char *"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x58",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Offset",
+      "type": {
+        "qualType": "long"
+      },
+      "inner": [
+        {
+          "id": "0x59",
+          "kind": "BuiltinType",
+          "type": {
+            "qualType": "long"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x5a",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "implicit_parameter_again",
+      "mangledName": "implicit_parameter_again",
+      "type": {
+        "qualType": "int (Offset)"
+      },
+      "inner": [
+        {
+          "id": "0x5b",
+          "kind": "ParmVarDecl",
+          "type": {
+            "desugaredQualType": "long",
+            "qualType": "Offset",
+            "typeAliasDeclId": "0x58"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x5c",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "previousDecl": "0x5a",
+      "name": "implicit_parameter_again",
+      "mangledName": "implicit_parameter_again",
+      "type": {
+        "qualType": "int (Offset)"
+      },
+      "inner": [
+        {
+          "id": "0x5d",
+          "kind": "ParmVarDecl",
+          "isImplicit": true,
+          "type": {
+            "qualType": "long"
+          }
+        }
+      ]
     }
   ]
 }

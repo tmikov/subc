@@ -34,7 +34,12 @@ NEAREST = {
         ("strings", 18, "subc", "string_initializer", "init=char[6]", "init=char[5]", "type"),
         ("strings", 18, "subc", "string_initializer", "units=61 62 63", "units=61 62 64",
          "StringLiteral: units: 61 62 63 | 61 62 64"),
-        ("strings", 18, "subc", "string_initializer", "\tinit=char[6]", "", "ParenExpr: type")],
+        ("strings", 18, "subc", "string_initializer", "\tinit=char[6]", "", "ParenExpr: type"),
+        ("strings", 18, "subc", "string_selected", "op=__extension__", "op=+",
+         "UnaryOperator: op: __extension__ | +"),
+        ("strings", 18, "subc", "string_typeof", 'init=typeof ("abc")', "init=char *", "type"),
+        ("strings", 18, "clang", "string_typeof", '"desugaredQualType": "char[4]"',
+         '"desugaredQualType": "char"', "StringLiteral: type")],
     "builtin-declaration": [
         ("builtins", 18, "clang", "builtin_declaration",
          "void *(void *, const void *, unsigned long)",
@@ -44,6 +49,7 @@ NEAREST = {
          "ImplicitCastExpr: cast"),
         ("builtins", 18, "subc", "builtin_declaration", "desugared=unsigned long",
          "desugared=unsigned int", "ImplicitCastExpr: type"),
+        ("va_list", 18, "subc", "vprintf", "List)", "Holder)", "vprintf: FunctionDecl: type"),
         ("builtins", 18, "subc", "memcpy", "size_t", "Callback", "memcpy: FunctionDecl: type"),
         ("builtins", 18, "subc", "builtin_result", "compute=size_t", "compute=int",
          "CompoundAssignOperator: compute: unsigned long | int"),
@@ -105,6 +111,19 @@ NEAREST = {
         ("lists", 18, "subc", "elided_update", "value=1", "value=5", "value: 1 | 5"),
         ("lists", 18, "subc", "elided_update", "\tNoInitExpr", "\tNullStmt",
          "kind: ImplicitValueInitExpr | NullStmt")],
+    "union-update": [
+        ("lists", 18, "subc", "union_update", "\toverridden=1", "",
+         "kind: DesignatedInitUpdateExpr | InitListExpr"),
+        ("lists", 18, "subc", "union_update", "value=3", "value=4", "IntegerLiteral: value: 3 | 4"),
+        ("lists", 18, "clang", "union_update", '"name": "other"', '"name": "inner"',
+         "InitListExpr: field: inner | other")],
+    "implicit-parameter": [
+        ("types", 18, "clang", "implicit_parameter", '"qualType": "char *"', '"qualType": "int *"',
+         "the types of implicit parameters: (int, int * | Function"),
+        ("types", 18, "clang", "implicit_parameter", '"isImplicit": true', '"isUsed": true',
+         "implicit_parameter: FunctionDecl: children: ParmVarDecl ParmVarDecl null | null"),
+        ("types", 18, "both", "implicit_parameter", "char *, ...)", "char *, int)",
+         "the types of implicit parameters: (int, char * | Function")],
     "enumerator-tag": [
         ("operands", 18, "clang", "Enumerator_tag", '"name": "Hidden",', '"name": "Shown",',
          "Shown: RecordDecl: declaration: there | -"),
@@ -116,7 +135,13 @@ NEAREST = {
         ("lists", 23, "clang", "struct_value_member", '"valueCategory": "xvalue",\n',
          '"valueCategory": "lvalue",\n', "MemberExpr"),
         ("operands", 23, "clang", "opaque_value", '"kind": "BinaryConditionalOperator"',
-         '"kind": "ExprWithCleanups"', "unknown")],
+         '"kind": "ExprWithCleanups"', "unknown"),
+        ("lists", 23, "clang", "struct_value_unused", '"castKind": "ArrayToPointerDecay"',
+         '"castKind": "BitCast"', "MemberExpr: kind: ImplicitCastExpr | MemberExpr"),
+        ("lists", 23, "clang", "struct_value_unused", '"qualType": "int *"',
+         '"qualType": "int **"', "ParenExpr: kind: ImplicitCastExpr | ParenExpr"),
+        ("lists", 23, "clang", "struct_value_unused", '"valueCategory": "xvalue",\n',
+         '"valueCategory": "lvalue",\n', "ParenExpr: kind: ImplicitCastExpr | ParenExpr")],
     "builtin-fn-type": [
         ("builtins", 18, "clang", "builtin_fn_type", "<builtin fn type>", "<other fn type>",
          "DeclRefExpr: type: <other fn type> | double (double)"),
@@ -153,7 +178,11 @@ NEAREST = {
          "ImplicitCastExpr/CompoundLiteralExpr: category: prvalue | lvalue"),
         ("strings", 18, "subc", "array_literal", "category=lvalue", "category=xvalue",
          "category: prvalue | xvalue"),
-        ("strings", 18, "both", "array_literal", "int[2]", "int", "category: prvalue | lvalue")],
+        ("strings", 18, "both", "array_literal", "int[2]", "int", "category: prvalue | lvalue"),
+        ("strings", 18, "both", "array_selected", "__extension__", "&",
+         "ChooseExpr/UnaryOperator/CompoundLiteralExpr: category: prvalue | lvalue"),
+        ("strings", 18, "clang", "array_selected", '"value": "1"', '"value": "0"',
+         "ChooseExpr: chosen: 2 | 1")],
     "dropped-attribute": [
         ("attributes", 18, "clang", "dropped_attribute", '"AnnotateAttr"', '"AlignedAttr"',
          "FieldDecl: attribute: aligned | -"),
@@ -224,7 +253,13 @@ NEAREST = {
          "LabelStmt: children")],
     "classify-type": [
         ("builtins", 23, "both", "classify_type", "__builtin_classify_type", "__builtin_other",
-         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr")],
+         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr"),
+        ("builtins", 23, "clang", "classify_decayed", '"int *"', '"char *"',
+         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr"),
+        ("builtins", 23, "clang", "classify_decayed", '"int (*)(void)"', '"int (void)"',
+         "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr"),
+        ("builtins", 23, "clang", "classify_decayed", '"castKind": "FunctionToPointerDecay"',
+         '"castKind": "BitCast"', "CallExpr/DeclRefExpr: kind: ImplicitCastExpr | DeclRefExpr")],
 }
 
 
@@ -235,7 +270,8 @@ def change_in(text: str, side: str, name: str, old: str, new: str) -> str:
         key = "kind" if name.endswith("Decl") else "name"
         start = r"(?m)^    \{\n(?:(?!^    \}).*\n)*?^      \"" + key + r'": "' + name + \
             r'",?\n(?:(?!^    \}).*\n)*^    \}'
-        found = [m for m in re.finditer(start, text) if '"isImplicit": true' not in m.group(0)]
+        found = [m for m in re.finditer(start, text)
+                 if '\n      "isImplicit": true' not in m.group(0)]
     else:
         what = f"name={name}" if not name.startswith("unnamed") else r"file=[\w.]+"
         found = list(re.finditer(rf"(?m)^0\t\w+\t{what}\t.*\n(?:[1-9].*\n)*", text))

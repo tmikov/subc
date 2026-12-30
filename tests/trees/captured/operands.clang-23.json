@@ -919,6 +919,167 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0x57",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Fixed",
+      "fixedUnderlyingType": {
+        "qualType": "unsigned char"
+      },
+      "inner": [
+        {
+          "id": "0x58",
+          "kind": "EnumConstantDecl",
+          "name": "FIXED",
+          "type": {
+            "qualType": "unsigned char"
+          },
+          "inner": [
+            {
+              "id": "0x59",
+              "kind": "ImplicitCastExpr",
+              "type": {
+                "qualType": "unsigned char"
+              },
+              "valueCategory": "prvalue",
+              "castKind": "IntegralCast",
+              "inner": [
+                {
+                  "id": "0x5a",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1",
+                  "inner": [
+                    {
+                      "id": "0x5b",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x5c",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Wrapped",
+      "inner": [
+        {
+          "id": "0x5d",
+          "kind": "PackedAttr"
+        },
+        {
+          "id": "0x5e",
+          "kind": "EnumConstantDecl",
+          "name": "WRAPPED_MAX",
+          "type": {
+            "qualType": "unsigned long"
+          },
+          "inner": [
+            {
+              "id": "0x5f",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "unsigned long"
+              },
+              "valueCategory": "prvalue",
+              "value": "18446744073709551615",
+              "inner": [
+                {
+                  "id": "0x60",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "unsigned long"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "18446744073709551615"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x61",
+          "kind": "EnumConstantDecl",
+          "name": "WRAPPED",
+          "type": {
+            "qualType": "unsigned long"
+          }
+        }
+      ]
+    },
+    {
+      "id": "0x62",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "Cut",
+      "inner": [
+        {
+          "id": "0x63",
+          "kind": "ModeAttr"
+        },
+        {
+          "id": "0x64",
+          "kind": "EnumConstantDecl",
+          "name": "CUT",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x65",
+              "kind": "ImplicitCastExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "castKind": "IntegralCast",
+              "inner": [
+                {
+                  "id": "0x66",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "unsigned int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "4294967295",
+                  "inner": [
+                    {
+                      "id": "0x67",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "unsigned int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "4294967295"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

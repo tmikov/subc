@@ -54,4 +54,31 @@ trees
 5	InitListExpr	type=struct Inner	category=prvalue	first=2	last=2
 6	IntegerLiteral	type=int	category=prvalue	value=3
 6	ImplicitValueInitExpr	type=int[2]	category=prvalue
-end	functions=3	declarations=6	nodes=55
+0	FunctionDecl	name=struct_value_unused	file=lists.c	type=void (void)	decl=14
+1	CompoundStmt
+2	MemberExpr	type=int[2]	category=prvalue	name=b	index=1	decl=5
+3	MemberExpr	type=struct Inner	category=prvalue	name=inner	index=0	decl=6
+4	CallExpr	type=struct Outer	category=prvalue
+5	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=4	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+2	ParenExpr	type=int[2]	category=prvalue
+3	MemberExpr	type=int[2]	category=prvalue	name=b	index=1	decl=5
+4	MemberExpr	type=struct Inner	category=prvalue	name=inner	index=0	decl=6
+5	CallExpr	type=struct Outer	category=prvalue
+6	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+7	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=4	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+2	ParenExpr	type=int	category=prvalue
+3	MemberExpr	type=int	category=prvalue	name=z	index=1	decl=3
+4	CallExpr	type=struct Outer	category=prvalue
+5	ImplicitCastExpr	type=struct Outer (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=struct Outer (void)	category=prvalue	decl=4	declkind=FunctionDecl	name=make	decltype=struct Outer (void)
+0	RecordDecl	name=Either	file=lists.c	decl=15	tag=union	complete=1
+1	FieldDecl	name=inner	type=struct Inner	decl=16
+1	FieldDecl	name=other	type=int	decl=17
+0	RecordDecl	name=Holder	file=lists.c	decl=18	tag=struct	complete=1
+1	FieldDecl	name=either	type=union Either	decl=19
+0	VarDecl	name=union_update	file=lists.c	type=struct Holder	decl=20
+1	InitListExpr	type=struct Holder	category=prvalue
+2	InitListExpr	type=union Either	category=prvalue	field=other	decl=17	overridden=1
+3	IntegerLiteral	type=int	category=prvalue	value=3
+end	functions=4	declarations=10	nodes=82

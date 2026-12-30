@@ -7,3 +7,4 @@ int printf(const char *restrict format, ...);
 void builtin_result(int x, const char *text) { x += strlen(text) + 1; }
 double builtin_fn_type(double x) { return __builtin_fabs(x) + (__builtin_fabs)(x); }
 int classify_type(int x) { return __builtin_classify_type(x); }
+int classify_decayed(void) { int x[2]; return __builtin_classify_type(x) + __builtin_classify_type(classify_decayed); }

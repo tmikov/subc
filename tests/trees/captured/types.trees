@@ -63,4 +63,13 @@ trees
 3	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
 4	ParenExpr	type=void (void)	category=prvalue
 5	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
-end	functions=6	declarations=18	nodes=64
+0	TypedefDecl	name=Function	file=types.c	type=int (int, char *, ...)	decl=26
+0	FunctionDecl	name=implicit_parameter	file=types.c	type=Function	desugared=int (int, char *, ...)	decl=27
+1	null
+0	TypedefDecl	name=Offset	file=types.c	type=long	decl=28
+0	FunctionDecl	name=implicit_parameter_again	file=types.c	type=int (Offset)	decl=29
+1	ParmVarDecl	type=Offset	desugared=long	decl=30
+1	null
+0	FunctionDecl	name=implicit_parameter_again	file=types.c	type=int (Offset)	decl=29	previous=1
+1	null
+end	functions=6	declarations=23	nodes=73

@@ -445,6 +445,149 @@
       "loc": {
         "offset": 1
       }
+    },
+    {
+      "id": "0x39",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "overloaded",
+      "mangledName": "_Z10overloadedi",
+      "type": {
+        "qualType": "int (int)"
+      },
+      "inner": [
+        {
+          "id": "0x3a",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0x3b",
+          "kind": "OverloadableAttr"
+        }
+      ]
+    },
+    {
+      "id": "0x3c",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "overloaded",
+      "mangledName": "_Z10overloadedf",
+      "type": {
+        "qualType": "int (float)"
+      },
+      "inner": [
+        {
+          "id": "0x3d",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "float"
+          }
+        },
+        {
+          "id": "0x3e",
+          "kind": "OverloadableAttr"
+        }
+      ]
+    },
+    {
+      "id": "0x3f",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "unresolved",
+      "mangledName": "unresolved",
+      "type": {
+        "qualType": "int (void)"
+      },
+      "inner": [
+        {
+          "id": "0x40",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x41",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x42",
+                  "kind": "ChooseExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0x43",
+                      "kind": "ConstantExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "1",
+                      "inner": [
+                        {
+                          "id": "0x44",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "1"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x45",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "1"
+                    },
+                    {
+                      "id": "0x46",
+                      "kind": "UnresolvedLookupExpr",
+                      "type": {
+                        "qualType": "<overloaded function type>"
+                      },
+                      "valueCategory": "lvalue",
+                      "usesADL": false,
+                      "name": "overloaded",
+                      "lookups": [
+                        {
+                          "id": "0x3c",
+                          "kind": "FunctionDecl",
+                          "name": "overloaded",
+                          "type": {
+                            "qualType": "int (float)"
+                          }
+                        },
+                        {
+                          "id": "0x39",
+                          "kind": "FunctionDecl",
+                          "name": "overloaded",
+                          "type": {
+                            "qualType": "int (int)"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

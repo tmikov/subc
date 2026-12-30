@@ -14,3 +14,8 @@ void (*noreturn_conversion)(void) = stop;
 void (*noreturn_address)(void) = &(stop);
 void (*no_conversion)(void) = go_on;
 void noreturn_cast(void) { (void (*)(void))(stop); }
+typedef int Function(int, char *, ...);
+Function implicit_parameter;
+typedef long Offset;
+int implicit_parameter_again(Offset);
+int implicit_parameter_again();

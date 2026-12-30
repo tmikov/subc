@@ -44,7 +44,7 @@ SUBC_KEYS = {kind: frozenset(keys.split()) for kind, keys in {
     "TypeTraitExpr": f"{EXPRESSION} types",
     "VAArgExpr": EXPRESSION,
     "CompoundLiteralExpr": EXPRESSION,
-    "UnresolvedLookupExpr": f"{EXPRESSION} name",
+    "UnresolvedLookupExpr": "name",
     "InitListExpr": f"{EXPRESSION} field decl overridden",
     "ImplicitValueInitExpr": EXPRESSION,
     "NoInitExpr": EXPRESSION,

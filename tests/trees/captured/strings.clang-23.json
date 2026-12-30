@@ -614,6 +614,288 @@
           "value": "\"abc\""
         }
       ]
+    },
+    {
+      "id": "0x3c",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "string_selected",
+      "mangledName": "string_selected",
+      "type": {
+        "qualType": "char[4]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x3d",
+          "kind": "GenericSelectionExpr",
+          "type": {
+            "qualType": "char[4]"
+          },
+          "valueCategory": "prvalue",
+          "inner": [
+            {
+              "id": "0x3e",
+              "kind": "IntegerLiteral",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "0"
+            },
+            {
+              "id": "0x3f",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "int"
+              }
+            },
+            {
+              "associationKind": "case",
+              "selected": true,
+              "inner": [
+                {
+                  "id": "0x3f",
+                  "kind": "BuiltinType",
+                  "type": {
+                    "qualType": "int"
+                  }
+                },
+                {
+                  "id": "0x40",
+                  "kind": "UnaryOperator",
+                  "type": {
+                    "qualType": "char[4]"
+                  },
+                  "valueCategory": "prvalue",
+                  "isPostfix": false,
+                  "opcode": "__extension__",
+                  "canOverflow": false,
+                  "inner": [
+                    {
+                      "id": "0x41",
+                      "kind": "StringLiteral",
+                      "type": {
+                        "qualType": "char[4]"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "\"abc\""
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x42",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "array_selected",
+      "mangledName": "array_selected",
+      "type": {
+        "qualType": "int[2]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x43",
+          "kind": "ChooseExpr",
+          "type": {
+            "qualType": "int[2]"
+          },
+          "valueCategory": "prvalue",
+          "inner": [
+            {
+              "id": "0x44",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "1",
+              "inner": [
+                {
+                  "id": "0x45",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "1"
+                }
+              ]
+            },
+            {
+              "id": "0x46",
+              "kind": "UnaryOperator",
+              "type": {
+                "qualType": "int[2]"
+              },
+              "valueCategory": "prvalue",
+              "isPostfix": false,
+              "opcode": "__extension__",
+              "canOverflow": false,
+              "inner": [
+                {
+                  "id": "0x47",
+                  "kind": "CompoundLiteralExpr",
+                  "type": {
+                    "qualType": "int[2]"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0x48",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "int[2]"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x49",
+                          "kind": "ConstantExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x4a",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "1"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x4b",
+                          "kind": "ConstantExpr",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "inner": [
+                            {
+                              "id": "0x4c",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "2"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x4d",
+              "kind": "IntegerLiteral",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x4e",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "string_typeof",
+      "mangledName": "string_typeof",
+      "type": {
+        "desugaredQualType": "char[4]",
+        "qualType": "typeof (\"abc\")"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x4f",
+          "kind": "StringLiteral",
+          "type": {
+            "desugaredQualType": "char[4]",
+            "qualType": "typeof (\"abc\")"
+          },
+          "valueCategory": "prvalue",
+          "value": "\"abc\""
+        }
+      ]
+    },
+    {
+      "id": "0x50",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "Character",
+      "type": {
+        "qualType": "const char"
+      },
+      "inner": [
+        {
+          "id": "0x51",
+          "kind": "QualType",
+          "type": {
+            "qualType": "const char"
+          },
+          "qualifiers": "const",
+          "inner": [
+            {
+              "id": "0xb",
+              "kind": "BuiltinType",
+              "type": {
+                "qualType": "char"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x52",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "string_element",
+      "mangledName": "string_element",
+      "type": {
+        "qualType": "Character[4]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x53",
+          "kind": "StringLiteral",
+          "type": {
+            "qualType": "Character[4]"
+          },
+          "valueCategory": "prvalue",
+          "value": "\"abc\""
+        }
+      ]
     }
   ]
 }

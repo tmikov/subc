@@ -1584,6 +1584,288 @@
           "implicit": true
         }
       ]
+    },
+    {
+      "id": "0xa6",
+      "kind": "TypedefDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "List",
+      "type": {
+        "desugaredQualType": "struct __va_list",
+        "qualType": "__builtin_va_list",
+        "typeAliasDeclId": "0x74"
+      },
+      "inner": [
+        {
+          "id": "0xa7",
+          "kind": "ElaboratedType",
+          "type": {
+            "qualType": "__builtin_va_list"
+          },
+          "inner": [
+            {
+              "id": "0xa8",
+              "kind": "TypedefType",
+              "type": {
+                "qualType": "__builtin_va_list"
+              },
+              "decl": {
+                "id": "0x74",
+                "kind": "TypedefDecl",
+                "name": "__builtin_va_list"
+              },
+              "inner": [
+                {
+                  "id": "0x75",
+                  "kind": "RecordType",
+                  "type": {
+                    "qualType": "struct __va_list"
+                  },
+                  "decl": {
+                    "id": "0x76",
+                    "kind": "RecordDecl",
+                    "name": "__va_list"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xa9",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "isUsed": true,
+      "name": "vprintf",
+      "mangledName": "vprintf",
+      "type": {
+        "qualType": "int (const char *, __builtin_va_list)"
+      },
+      "storageClass": "extern",
+      "inner": [
+        {
+          "id": "0xaa",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0xab",
+          "kind": "ParmVarDecl",
+          "type": {
+            "desugaredQualType": "struct __va_list",
+            "qualType": "__builtin_va_list",
+            "typeAliasDeclId": "0x74"
+          }
+        },
+        {
+          "id": "0xac",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        },
+        {
+          "id": "0xad",
+          "kind": "FormatAttr",
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0xae",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isUsed": true,
+      "previousDecl": "0xa9",
+      "name": "vprintf",
+      "mangledName": "vprintf",
+      "type": {
+        "qualType": "int (const char *, __builtin_va_list)"
+      },
+      "inner": [
+        {
+          "id": "0xaf",
+          "kind": "ParmVarDecl",
+          "name": "format",
+          "type": {
+            "qualType": "const char *restrict"
+          }
+        },
+        {
+          "id": "0xb0",
+          "kind": "ParmVarDecl",
+          "name": "arguments",
+          "type": {
+            "desugaredQualType": "struct __va_list",
+            "qualType": "List",
+            "typeAliasDeclId": "0xa6"
+          }
+        },
+        {
+          "id": "0xb1",
+          "kind": "BuiltinAttr",
+          "inherited": true,
+          "implicit": true
+        },
+        {
+          "id": "0xb2",
+          "kind": "FormatAttr",
+          "inherited": true
+        }
+      ]
+    },
+    {
+      "id": "0xb3",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "builtin_list",
+      "mangledName": "builtin_list",
+      "type": {
+        "qualType": "int (const char *, List)"
+      },
+      "inner": [
+        {
+          "id": "0xb4",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "text",
+          "type": {
+            "qualType": "const char *"
+          }
+        },
+        {
+          "id": "0xb5",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "arguments",
+          "type": {
+            "desugaredQualType": "struct __va_list",
+            "qualType": "List",
+            "typeAliasDeclId": "0xa6"
+          }
+        },
+        {
+          "id": "0xb6",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0xb7",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0xb8",
+                  "kind": "CallExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0xb9",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "int (*)(const char *, __builtin_va_list)"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "FunctionToPointerDecay",
+                      "inner": [
+                        {
+                          "id": "0xba",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "qualType": "int (const char *, __builtin_va_list)"
+                          },
+                          "valueCategory": "prvalue",
+                          "referencedDecl": {
+                            "id": "0xae",
+                            "kind": "FunctionDecl",
+                            "name": "vprintf",
+                            "type": {
+                              "qualType": "int (const char *, __builtin_va_list)"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0xbb",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "const char *"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0xbc",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "qualType": "const char *"
+                          },
+                          "valueCategory": "lvalue",
+                          "referencedDecl": {
+                            "id": "0xb4",
+                            "kind": "ParmVarDecl",
+                            "name": "text",
+                            "type": {
+                              "qualType": "const char *"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0xbd",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "desugaredQualType": "struct __va_list",
+                        "qualType": "List",
+                        "typeAliasDeclId": "0xa6"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "LValueToRValue",
+                      "inner": [
+                        {
+                          "id": "0xbe",
+                          "kind": "DeclRefExpr",
+                          "type": {
+                            "desugaredQualType": "struct __va_list",
+                            "qualType": "List",
+                            "typeAliasDeclId": "0xa6"
+                          },
+                          "valueCategory": "lvalue",
+                          "referencedDecl": {
+                            "id": "0xb5",
+                            "kind": "ParmVarDecl",
+                            "name": "arguments",
+                            "type": {
+                              "desugaredQualType": "struct __va_list",
+                              "qualType": "List",
+                              "typeAliasDeclId": "0xa6"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -35,4 +35,19 @@ trees
 3	UnaryOperator	type=int	category=prvalue	op=--	postfix=1
 4	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=n	decltype=int
 3	NullStmt
-end	functions=3	declarations=6	nodes=36
+0	FunctionDecl	name=overloaded	file=attributes.c	type=int (int)	decl=13
+1	ParmVarDecl	type=int	decl=14
+1	null
+1	Attr	name=overloadable
+0	FunctionDecl	name=overloaded	file=attributes.c	type=int (float)	decl=15
+1	ParmVarDecl	type=float	decl=16
+1	null
+1	Attr	name=overloadable
+0	FunctionDecl	name=unresolved	file=attributes.c	type=int (void)	decl=17
+1	CompoundStmt
+2	ReturnStmt
+3	ChooseExpr	type=int	category=prvalue	chosen=1
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	UnresolvedLookupExpr	name=overloaded
+end	functions=4	declarations=9	nodes=51

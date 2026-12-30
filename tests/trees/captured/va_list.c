@@ -8,3 +8,6 @@ int va_list_reference(int n, ...) {
   (__builtin_va_end)((h.held));
   return n;
 }
+typedef __builtin_va_list List;
+int vprintf(const char *restrict format, List arguments);
+int builtin_list(const char *text, List arguments) { return vprintf(text, arguments); }

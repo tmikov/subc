@@ -18,8 +18,11 @@ from tree_clang import TAG_PLACE_RE, TreeError, Type, array_length
 from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUALIFIER_RE, QUALIFIER,
                         RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
                         VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
-                        function_named, plain_unnamed, without_parens)
+                        function_named, is_selection, plain_unnamed, selected, without_parens)
 
+VA_LIST = "__builtin_va_list"
+# An array that a string can initialize.
+STRING_TYPE_RE = re.compile(r"[\w ]+\[\d+\]")
 INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
 
 # {(kind, key): what Clang's dump does not show}: keys that only subc's has.
@@ -264,14 +267,9 @@ class Comparison(NodeRules):
     @staticmethod
     def inherit(frame, child):
         """What a child has to know of the node it is in."""
-        kind = frame.a.kind
-        if frame.init is not None and (
-                kind == "ParenExpr"
-                or kind == "ChooseExpr" and str(child.index) == frame.b.keys.get("chosen")
-                or kind == "GenericSelectionExpr" and "selected" in child.b.keys
-                or kind == "Association"):
+        if frame.init is not None and is_selection(frame.b, child.b):
             child.init = frame.init
-        if frame.elided and kind == "InitListExpr":
+        if frame.elided and frame.a.kind == "InitListExpr":
             child.elided = True
 
     def leave(self, frame):
@@ -371,7 +369,7 @@ class Comparison(NodeRules):
         """Compare the value categories of two expressions."""
         if frame.init is not None and (x, y) == ("prvalue", "lvalue"):
             self.rule("string-initializer", frame)
-        elif (x, y) == ("xvalue", "prvalue") and frame.a.kind == "MemberExpr" \
+        elif (x, y) == ("xvalue", "prvalue") and without_parens(frame.a).kind == "MemberExpr" \
                 and "struct-value-member" in self.active:
             self.rule("struct-value-member", frame)
         elif (x, y) == ("prvalue", "lvalue") and self.initializes_array(frame):
@@ -381,14 +379,14 @@ class Comparison(NodeRules):
 
     @staticmethod
     def initializes_array(frame):
-        """Whether the nodes are a compound literal, maybe in parentheses, that initializes an
-        array: nothing converts it to a pointer."""
+        """Whether the nodes are a compound literal, maybe in parentheses or selected, that
+        initializes an array: nothing converts it to a pointer."""
         a, b, parent = frame.a, frame.b, frame.parent
-        if not without_parens(a).kind == without_parens(b).kind == "CompoundLiteralExpr" or \
+        if not selected(a).kind == selected(b).kind == "CompoundLiteralExpr" or \
                 array_length(a.keys["type"].desugared) is None:
             return False
-        while parent is not None and parent.a.kind == "ParenExpr":
-            parent = parent.parent
+        while parent is not None and is_selection(parent.b, b):
+            b, parent = parent.b, parent.parent
         return parent is not None and \
             parent.a.kind in ("VarDecl", "CompoundLiteralExpr")
 
@@ -541,7 +539,12 @@ class Comparison(NodeRules):
         alone."""
         if x.text != init:
             return self.same(x, Type(init, init, None))
-        if self.changed(x.desugared) == self.canonical(init):
+        if TYPEOF_RE.match(init):
+            self.hidden("the desugared type of an array that a string initializes")
+            return STRING_TYPE_RE.fullmatch(x.desugared) is not None
+        # Clang writes an array of a typedef name as that, and the same again without its sugar.
+        if self.changed(x.desugared) == self.canonical(init) or \
+                x.desugared == x.text and x.text.endswith("]"):
             return True
         # A name in it may have another declaration, which of them only Clang's output tells.
         shadowed = any(self.changed(x.desugared) == init.replace(name, meaning)
@@ -665,6 +668,14 @@ class Comparison(NodeRules):
             self.report(frame, "decl", self.called(self.numbers.get(root), a.keys.get("name", "")),
                         self.called(number, name))
         self.names.setdefault(number, name or f"unnamed {a.kind}")
+        implicit = a.keys.pop("implicit", None)
+        if implicit is not None:
+            text = self.canonical(implicit)
+            if self.canonical(b.keys["type"].desugared).endswith((f"{text})", f"{text}, ...)")):
+                self.rule("implicit-parameter")
+            else:
+                self.report(frame, "the types of implicit parameters", implicit,
+                            b.keys["type"].text)
         if "noreturn" in b.keys:
             self.no_return.add(number)
         called = name
@@ -684,6 +695,9 @@ class Comparison(NodeRules):
         if a.kind == "TypedefDecl":
             desugared = b.keys["type"].desugared
             self.typedefs[name] = self.canonical(desugared)
+            if b.keys["type"].text == VA_LIST:
+                # The declaration of a builtin has it by this name where it is no array.
+                self.typedefs[VA_LIST] = self.typedefs[name]
             self.meanings.setdefault(name, set()).add(self.typedefs[name])
             if re.sub(rf"\b{QUALIFIER} ", "", desugared) == name:
                 self.named_tags.add(name)

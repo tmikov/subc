@@ -33,6 +33,8 @@ WORD_RE = re.compile(r"[A-Za-z_$][\w$]*")
 # A bound that is no number, with what is in brackets in it, and a `typeof`.
 BOUND_RE = re.compile(r"\[(?!\d*\]|\*\])(?:[^\[\]]|\[[^\[\]]*\])*\]")
 TYPEOF_RE = re.compile(r"\b(?:__)?typeof(?:__)? ?\(")
+# Where the name would be in the type of an array, with the outermost bound, or of a function.
+DECLARATOR_END_RE = re.compile(r"\[[^\[\]]*\]|(?<!_Atomic)(?=\((?!\*|unnamed|anonymous))")
 PARAMETER_QUALIFIER_RE = re.compile(rf"\*(?:{QUALIFIER}| )+(?=,|\)(?![(\[]))")
 
 
@@ -78,7 +80,7 @@ RULES = [
     # The type of some nodes
     Rule("string-initializer", "a string that initializes an array has the type of the array in "
          "Clang and is no lvalue; in subc those are the initializer's (key `init`)", ALL,
-         ("StringLiteral", "ParenExpr", "GenericSelectionExpr", "ChooseExpr"), ALL,
+         ("StringLiteral", "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
          "type, category"),
     Rule("builtin-declaration", "Clang merges the declaration of a library function with that of "
          "its builtin, which has no typedef names and no `restrict`: the types of the function, of "
@@ -108,8 +110,10 @@ RULES = [
          "of the function, and the conversion that reads the argument", ALL,
          ("ImplicitCastExpr", "DeclRefExpr"), ALL, "type, decltype, node"),
     Rule("array-literal", "a compound literal that initializes an array is no lvalue in Clang, as "
-         "a string there", ALL, ("CompoundLiteralExpr", "ParenExpr"),
-         ("VarDecl", "CompoundLiteralExpr", "ParenExpr"), "category"),
+         "a string there", ALL, ("CompoundLiteralExpr", "ParenExpr", "UnaryOperator",
+                                 "GenericSelectionExpr", "ChooseExpr"),
+         ("VarDecl", "CompoundLiteralExpr", "ParenExpr", "UnaryOperator", "Association",
+          "ChooseExpr"), "category"),
     # Attributes
     Rule("dropped-attribute", "subc drops the attribute, as src/attrs.def says: DROP or IGNORE, "
          "without the flag that it is kept on a function or an object if it is on one; never one "
@@ -141,12 +145,20 @@ RULES = [
     Rule("elided-update", "a list without braces that starts over an initialized whole: Clang "
          "forgets the whole (C11 6.7.9p19 does not say that it may)", ALL,
          ("InitListExpr", "ImplicitValueInitExpr"), ALL, "node"),
+    Rule("union-update", "a designator of another member of a union that was initialized whole: "
+         "Clang keeps the whole, as if the designator changed a part of it, though nothing of it "
+         "is left (C11 6.7.9p19)", ALL, ("DesignatedInitUpdateExpr",), ALL, "node"),
+    Rule("implicit-parameter", "Clang makes parameters without names for a function that is "
+         "declared with a typedef or a `typeof`, or with `()` after a prototype; their types are "
+         "those in the type of the function, which is compared", ALL, ("FunctionDecl",), ALL,
+         "node"),
     Rule("enumerator-tag", "a tag declared in the value of an enumerator is in the enumeration in "
          "Clang; in subc it is a declaration after it, or in a body nowhere", ALL, ("EnumDecl",),
          ALL, "node"),
     Rule("struct-value-member", "of the member of a structure that is a value, Clang 23 makes an "
-         "object with a lifetime, reads the member from it, and calls it an xvalue", NEW,
-         ("ExprWithCleanups", "MaterializeTemporaryExpr", "ImplicitCastExpr", "MemberExpr"), ALL,
+         "object with a lifetime, reads the member from it, or converts it if it is an array, and "
+         "calls it an xvalue", NEW, ("ExprWithCleanups", "MaterializeTemporaryExpr",
+                                     "ImplicitCastExpr", "MemberExpr", "ParenExpr"), ALL,
          "node, category"),
     Rule("complex-operand", "Clang 23 leaves the real operand beside a complex one real", NEW, ALL,
          ("BinaryOperator", "CompoundAssignOperator"), "node"),
@@ -241,6 +253,26 @@ def is_read(node):
         to.text in (unqualified(of.text), to.desugared)
 
 
+def is_decay(node):
+    """Whether a node is the conversion of an array or a function to a pointer, with its type."""
+    return (is_cast(node, "ArrayToPointerDecay") or is_cast(node, "FunctionToPointerDecay")) and \
+        "type" in node.kids[0].keys and \
+        node.keys["type"].desugared == decayed(node.kids[0].keys["type"].desugared)
+
+
+def decayed(text):
+    """The text of the pointer that a value of an array or a function type, with that text, becomes,
+    or None if it is that of another type."""
+    m = DECLARATOR_END_RE.search(text)
+    if m is None:
+        return None
+    before, after = text[:m.start()], text[m.end():]
+    space = "" if before.endswith(("*", "(", " ")) else " "
+    if after.startswith(("[", "(")):
+        return f"{before}{space}(*){after}"
+    return f"{before}{space}*{after}"
+
+
 def unqualified(text):
     """The text of a type without its own qualifiers."""
     if text.endswith(("*", ")", "]")):
@@ -254,6 +286,27 @@ def without_parens(node):
     while node.kind == "ParenExpr" and node.kids:
         node = node.kids[0]
     return node
+
+
+def is_selection(parent, child):
+    """Whether a node with the type and the value of one in it is that of its child: parentheses,
+    `__extension__`, and what `_Generic` and `__builtin_choose_expr` select."""
+    kind = parent.kind
+    return kind in ("ParenExpr", "Association") or \
+        kind == "UnaryOperator" and parent.keys.get("op") == "__extension__" or \
+        kind == "ChooseExpr" and any(
+            kid is child and str(i) == parent.keys.get("chosen")
+            for i, kid in enumerate(parent.kids)) or \
+        kind == "GenericSelectionExpr" and "selected" in child.keys
+
+
+def selected(node):
+    """What a node is under those of is_selection()."""
+    while True:
+        inside = next((kid for kid in node.kids if is_selection(node, kid)), None)
+        if inside is None:
+            return node
+        node = inside
 
 
 def function_named(node):
@@ -292,18 +345,17 @@ class NodeRules:
         """Count nodes of a side (0 for Clang's) that a rule passes over."""
         self.walked[side] += nodes
 
-    def leave_out(self, frame, root, why=None):
-        """Pass over a node of subc's with all that is in it, which is counted as why; what no table
-        has is still a difference."""
+    def leave_out(self, frame, side, root, why):
+        """Pass over a node of a side (0 for Clang's) with all that is in it, which is counted as
+        why; what no table has is still a difference."""
         todo = [root]
         while todo:
             node = todo.pop()
             for what in node.unknown:
-                self.report(frame, f"unknown {what}", None, what)
+                self.report(frame, f"unknown {what}", *((None, what) if side else (what, None)))
             todo += node.kids + node.attrs
-        self.skip(1, count_nodes(root))
-        if why:
-            self.result.not_in_clang[why] += 1
+        self.skip(side, count_nodes(root))
+        (self.result.not_in_clang if side else self.result.not_in_subc)[why] += 1
 
     def strip(self, frame, side, name):
         """Take off the implicit conversion that a side (0 for Clang's) has at a frame, by the rule
@@ -325,8 +377,8 @@ class NodeRules:
         """Take off the nodes at a frame that only one side has there by a rule."""
         for rule in (self.enumeration_cast, self.struct_member_read, self.classified_argument,
                      self.atomic_float, self.complex_operand, self.atomic_builtin,
-                     self.elided_update, self.noreturn_conversion, self.string_braces,
-                     self.loop_hint, self.va_list_read):
+                     self.elided_update, self.union_update, self.noreturn_conversion,
+                     self.string_braces, self.loop_hint, self.va_list_read):
             rule(frame)
 
     def enumeration_cast(self, frame):
@@ -344,18 +396,20 @@ class NodeRules:
             self.strip(frame, 1, "wide-enumeration")
 
     def struct_member_read(self, frame):
-        """struct-value-member: the read of a member of a value."""
+        """struct-value-member: the read of a member of a value, or its conversion, for an array
+        that nothing uses."""
         a, b = frame.a, frame.b
-        if "struct-value-member" in self.active and is_read(a) and \
-                a.kids[0].kind == b.kind == "MemberExpr" and \
+        if "struct-value-member" in self.active and (is_read(a) or is_decay(a)) and \
+                a.kids[0].kind == b.kind and \
+                without_parens(a.kids[0]).kind == without_parens(b).kind == "MemberExpr" and \
                 a.kids[0].keys["category"] == "xvalue" and b.keys["category"] == "prvalue":
             self.strip(frame, 0, "struct-value-member")
 
     def classified_argument(self, frame):
-        """classify-type: the read of the argument."""
+        """classify-type: the read or the conversion of the argument."""
         a, b, parent = frame.a, frame.b, frame.parent
-        if "classify-type" in self.active and is_read(a) and \
-                not is_cast(b, "LValueToRValue") and parent is not None and \
+        if "classify-type" in self.active and (is_read(a) or is_decay(a)) and \
+                not is_cast(b, a.keys["cast"]) and parent is not None and \
                 frame.index == 1 and callee_of(parent.b) == "__builtin_classify_type":
             self.strip(frame, 0, "classify-type")
 
@@ -410,7 +464,7 @@ class NodeRules:
                     self.skip(side)
         self.rule(name, frame)
         frame.a, frame.b = left, right
-        self.leave_out(frame, callee, "the function of an atomic builtin but for its name")
+        self.leave_out(frame, 1, callee, "the function of an atomic builtin but for its name")
 
     def elided_update(self, frame):
         """elided-update: the base of the update, and what is not in the list."""
@@ -424,7 +478,7 @@ class NodeRules:
             changes.unknown += b.unknown
             frame.b, frame.elided = changes, True
             self.skip(1)
-            self.leave_out(frame, base, "the whole that a list without braces changes")
+            self.leave_out(frame, 1, base, "the whole that a list without braces changes")
             self.rule("elided-update", frame)
         elif frame.elided and parent is not None and \
                 (a.kind, b.kind) == ("ImplicitValueInitExpr", "NoInitExpr"):
@@ -432,6 +486,22 @@ class NodeRules:
             hole.keys, hole.kids, hole.unknown = b.keys, b.kids, b.unknown
             frame.b = hole
             self.rule("elided-update", frame)
+
+    def union_update(self, frame):
+        """union-update: the update, and what it changes."""
+        a, b = frame.a, frame.b
+        if a.kind == "DesignatedInitUpdateExpr" and b.kind == "InitListExpr" and \
+                b.keys.get("overridden") == "1" and len(a.kids) == 2 and \
+                all(a.keys.get(k) == a.kids[1].keys.get(k) for k in ("type", "category")):
+            base, changes = a.kids
+            for key in PLACE_KEYS & a.keys.keys():
+                changes.keys[key] = a.keys[key]
+            changes.unknown += a.unknown
+            frame.a = changes
+            del b.keys["overridden"]
+            self.skip(0)
+            self.leave_out(frame, 0, base, "the union that another member of it replaces")
+            self.rule("union-update", frame, a)
 
     def noreturn_conversion(self, frame):
         """noreturn-conversion: the implicit conversion of the pointer to the function."""

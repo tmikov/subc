@@ -1,7 +1,7 @@
 trees
-0	RecordDecl	name=Holder	file=va_list.c	decl=8	tag=struct	complete=1
+0	RecordDecl	name=Holder	file=va_list.c	decl=11	tag=struct	complete=1
 1	FieldDecl	name=held	type=__builtin_va_list	desugared=struct __va_list	decl=6
-0	FunctionDecl	name=va_list_reference	file=va_list.c	type=int (int, ...)	decl=9
+0	FunctionDecl	name=va_list_reference	file=va_list.c	type=int (int, ...)	decl=12
 1	ParmVarDecl	name=n	type=int	decl=4
 1	CompoundStmt
 2	DeclStmt
@@ -40,4 +40,21 @@ trees
 2	ReturnStmt
 3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
 4	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=n	decltype=int
-end	functions=1	declarations=2	nodes=41
+0	TypedefDecl	name=List	file=va_list.c	type=__builtin_va_list	desugared=struct __va_list	decl=13
+0	FunctionDecl	name=vprintf	file=va_list.c	type=int (const char *restrict, List)	decl=8
+1	ParmVarDecl	name=format	type=const char *restrict	decl=14
+1	ParmVarDecl	name=arguments	type=List	desugared=struct __va_list	decl=15
+1	null
+0	FunctionDecl	name=builtin_list	file=va_list.c	type=int (const char *, List)	decl=16
+1	ParmVarDecl	name=text	type=const char *	decl=9
+1	ParmVarDecl	name=arguments	type=List	desugared=struct __va_list	decl=10
+1	CompoundStmt
+2	ReturnStmt
+3	CallExpr	type=int	category=prvalue
+4	ImplicitCastExpr	type=int (*)(const char *restrict, List)	category=prvalue	cast=FunctionToPointerDecay
+5	DeclRefExpr	type=int (const char *restrict, List)	category=prvalue	decl=8	declkind=FunctionDecl	name=vprintf	decltype=int (const char *restrict, List)
+4	ImplicitCastExpr	type=const char *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=const char *	category=lvalue	decl=9	declkind=ParmVarDecl	name=text	decltype=const char *
+4	ImplicitCastExpr	type=List	desugared=struct __va_list	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=List	desugared=struct __va_list	category=lvalue	decl=10	declkind=ParmVarDecl	name=arguments	decltype=List
+end	functions=2	declarations=5	nodes=58

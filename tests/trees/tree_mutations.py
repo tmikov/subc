@@ -49,6 +49,7 @@ MARKS = {
     "typeAliasDeclId": "subc's dump has no number for the name of a type",
     "storageDuration": "of a wrapper", "loc": "a place", "range": "a place",
     "nrvo": "what the code generator may do with the object",
+    "usesADL": "a mark of C++",
 }
 # (kind, field): what is not compared of Clang's nodes of that kind.
 FIELDS = {
@@ -98,20 +99,28 @@ BY_RULE = [
     ((18, 23), "clang", "dropped-attribute: subc's dump need not have it",
      r"dropped_(?:attribute: FieldDecl|parameter: ParmVarDecl)",
      r"(?:without its )?AnnotateAttr(?: twice)?|a field that nobody knows"),
-    ((18, 23), "clang", "Clang gives `printf` the attribute itself: a redeclaration inherits it",
-     r"printf: FunctionDecl", r"(?:without its )?FormatAttr(?: twice)?"),
+    ((18, 23), "clang", "the function has the attribute in Clang without its declaration",
+     r"v?printf: FunctionDecl", r"(?:without its )?FormatAttr(?: twice)?"),
     ((18, 23), "subc", "the argument of an `annotate` is not in Clang's output, and counted",
      r"(?:kept_object: |dropped_parameter: .*/VarDecl/)Attr",
      r"argument: text -> textX|without argument"),
     ((18, 23), "clang", "enumerator-tag: it is moved out", 
      r"(?:Enumerator_tag: |Ordered: (?:EnumDecl/RecordDecl/)?)EnumDecl",
      r"RecordDecl after the next"),
+    ((18, 23), "clang", "implicit-parameter: subc has none, and their types are in the function's",
+     r"implicit_parameter(_again)?: ParmVarDecl", r"id: .*|type\.desugaredQualType: .*"),
+    ((18, 23), "clang", "implicit-parameter: a function with all or none of them is as well",
+     r"implicit_parameter_again: FunctionDecl", r"without its ParmVarDecl"),
     ((18, 23), "subc", "atomic-call, atomic-flag: Clang has the name of the function alone",
      r"atomic_(?:call|flag): .*CallExpr/ImplicitCastExpr(?:/DeclRefExpr)?",
      r"(?:without )?(?:type|decltype|category|decl)\b.*"),
     ((18, 23), "subc", "elided-update: Clang does not have the whole",
      r"elided_update: .*/DesignatedInitUpdateExpr/ImplicitCastExpr(?:/DeclRefExpr)?",
      r"(?!a key).*"),
+    ((18, 23), "clang", "union-update: subc's dump does not have the whole",
+     r"union_update: .*/DesignatedInitUpdateExpr/ImplicitCastExpr(?:/.*)?", r"(?!a field).*"),
+    ((18, 23), "clang", "the type after an enumeration's name is not in subc's dump, and counted",
+     r"Fixed: EnumDecl", r"fixedUnderlyingType\..*"),
 ]
 
 

@@ -1284,6 +1284,187 @@
           "implicit": true
         }
       ]
+    },
+    {
+      "id": "0x7e",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isReferenced": true,
+      "name": "classify_decayed",
+      "mangledName": "classify_decayed",
+      "type": {
+        "qualType": "int (void)"
+      },
+      "inner": [
+        {
+          "id": "0x7f",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x80",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x81",
+                  "kind": "VarDecl",
+                  "isUsed": true,
+                  "name": "x",
+                  "type": {
+                    "qualType": "int[2]"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "0x82",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x83",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x84",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x85",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int (*)()"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BuiltinFnToFnPtr",
+                          "inner": [
+                            {
+                              "id": "0x86",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "<builtin fn type>"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x78",
+                                "kind": "FunctionDecl",
+                                "name": "__builtin_classify_type",
+                                "type": {
+                                  "qualType": "int ()"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x87",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int *"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "ArrayToPointerDecay",
+                          "inner": [
+                            {
+                              "id": "0x88",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "int[2]"
+                              },
+                              "valueCategory": "lvalue",
+                              "referencedDecl": {
+                                "id": "0x81",
+                                "kind": "VarDecl",
+                                "name": "x",
+                                "type": {
+                                  "qualType": "int[2]"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x89",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x8a",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int (*)()"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BuiltinFnToFnPtr",
+                          "inner": [
+                            {
+                              "id": "0x8b",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "<builtin fn type>"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x78",
+                                "kind": "FunctionDecl",
+                                "name": "__builtin_classify_type",
+                                "type": {
+                                  "qualType": "int ()"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0x8c",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int (*)(void)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "FunctionToPointerDecay",
+                          "inner": [
+                            {
+                              "id": "0x8d",
+                              "kind": "DeclRefExpr",
+                              "type": {
+                                "qualType": "int (void)"
+                              },
+                              "valueCategory": "prvalue",
+                              "referencedDecl": {
+                                "id": "0x7e",
+                                "kind": "FunctionDecl",
+                                "name": "classify_decayed",
+                                "type": {
+                                  "qualType": "int (void)"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

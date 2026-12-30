@@ -422,11 +422,17 @@ FIELDS = {
     "ParmVarDecl": STORED,
     "TypedefDecl": VALUE,
     "RecordDecl": {**NAMED, "tagUsed": (TEXT, "tag"), "completeDefinition": (FLAG, "complete")},
-    "EnumDecl": NAMED,
+    "EnumDecl": {**NAMED, "fixedUnderlyingType": (OWN, None)},
     "FieldDecl": {**VALUE, "isBitfield": (OWN, None)},
     "EnumConstantDecl": VALUE,
     "StaticAssertDecl": DECLARATION,
 }
+
+# What Clang has as the type of the name of overloaded functions.
+OVERLOADED = "<overloaded function type>"
+# The integer types of an enumerator whose value may not fit; their widths are the same on every
+# target.
+INTEGER_WIDTHS = {"int": 32, "long": 64, "long long": 64, "__int128": 128}
 
 # The attributes whose class in Clang is not named as the attribute.
 ATTRIBUTES = {"RestrictAttr": "malloc", "AsmLabelAttr": "asm",
@@ -483,6 +489,16 @@ def constant_in(j):
     if j.get("kind") != "ConstantExpr" or "value" not in j:
         return None
     return int(j["value"]) if re.fullmatch(r"-?\d+", j["value"]) else None
+
+
+def wrapped(value, name):
+    """A value as one of the integer type with that name, or as it is for another type."""
+    width = INTEGER_WIDTHS.get(name.replace("unsigned ", ""))
+    if width is None:
+        return value
+    value &= (1 << width) - 1
+    return value - (1 << width) if value >> width - 1 and not name.startswith("unsigned ") \
+        else value
 
 
 def has_bound(j):
@@ -809,6 +825,8 @@ class Converter:
 
     def UnresolvedLookupExpr(self, node, j, inner):
         self.expect(inner, 0)
+        if node.keys.pop("type")[:2] != (OVERLOADED,) * 2 or node.keys.pop("category") != "lvalue":
+            raise ValueError("the type of an overloaded name")
         self.count_hidden("the functions of an overloaded name of which none was chosen")
 
     def AtomicExpr(self, node, j, inner):
@@ -913,10 +931,24 @@ class Converter:
             node.keys["noreturn"] = "1"
         rest = self.attributes(node, [i for i in inner if i.get("kind") != "C11NoReturnAttr"])
         body = [i for i in rest if i.get("kind") == "CompoundStmt"]
+        if rest and not body and all(i.get("isImplicit") for i in rest):
+            self.implicit_parameters(node, rest)
+            rest = []
         if [i.get("kind") for i in rest] != \
                 ["ParmVarDecl"] * (len(rest) - len(body)) + ["CompoundStmt"] * len(body):
             raise ValueError("children")
         self.children(node, rest if body else rest + [None])
+
+    def implicit_parameters(self, node, parameters):
+        """Those of a function declared with a typedef or a `typeof`, or with `()` after a
+        prototype: the comparison looks for their types in that of the function."""
+        types = []
+        for j in parameters:
+            if j["kind"] != "ParmVarDecl" or \
+                    set(j) - {"id", "kind", "at", "isImplicit", "type"}:
+                raise ValueError("an implicit parameter")
+            types.append(j["type"]["qualType"])
+        node.keys["implicit"] = f"({', '.join(types)}"
 
     def ParmVarDecl(self, node, j, inner):
         self.declared(node, j)
@@ -965,6 +997,8 @@ class Converter:
                 self.after.append(other)
         if constants:
             node.keys["complete"] = "1"
+        if "fixedUnderlyingType" in j:
+            self.count_hidden("the type written after the name of an enumeration")
         # The value of one that has no expression is that of the one before it and one.
         value, values = -1, []
         for constant in constants:
@@ -976,6 +1010,7 @@ class Converter:
                     raise ValueError("an enumerator without a value")
             else:
                 value += 1
+            value = wrapped(value, constant["type"]["qualType"])
             values.append({"value": value})
         self.children(node, constants, values)
 

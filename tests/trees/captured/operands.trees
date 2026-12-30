@@ -66,4 +66,13 @@ trees
 1	CompoundStmt
 2	ReturnStmt
 3	TypeTraitExpr	type=int	category=prvalue	types=int, long
-end	functions=6	declarations=9	nodes=67
+0	EnumDecl	name=Fixed	file=operands.c	decl=22	complete=1
+1	EnumConstantDecl	name=FIXED	type=unsigned char	decl=23	value=1
+0	EnumDecl	name=Wrapped	file=operands.c	decl=24	complete=1
+1	Attr	name=packed
+1	EnumConstantDecl	name=WRAPPED_MAX	type=unsigned long	decl=25	value=18446744073709551615
+1	EnumConstantDecl	name=WRAPPED	type=unsigned long	decl=26	value=0
+0	EnumDecl	name=Cut	file=operands.c	decl=27	complete=1
+1	Attr	name=mode
+1	EnumConstantDecl	name=CUT	type=int	decl=28	value=-1
+end	functions=6	declarations=12	nodes=76

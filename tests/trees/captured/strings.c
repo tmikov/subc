@@ -7,3 +7,8 @@ int array_literal[2] = ((int[2]){1, 2});
 int *pointer_literal = (int[2]){5, 6};
 void shadowing(void) { typedef char Six[3]; Six text = "ab"; }
 Six after_shadowing = "abc";
+char string_selected[] = _Generic(0, int: __extension__ "abc");
+int array_selected[2] = __builtin_choose_expr(1, __extension__(int[2]){1, 2}, 0);
+__typeof__("abc") string_typeof = "abc";
+typedef const char Character;
+Character string_element[] = "abc";
