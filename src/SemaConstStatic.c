@@ -48,9 +48,12 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
 
 /// \param s The state.
 /// \param init An initializer converted to its object's type.
+/// \param literal Receives an automatic compound literal whose value is that of \p init: its own
+///   initializer is still to be checked; NULL if there is none.
 /// \return where the first expression in it is that a static initializer may not have (see
 ///   Sema_checkStaticInitializer()); NULL if there is none.
-static SMLoc notConstantAt(Sema *s, const Expr *init) {
+static SMLoc notConstantAt(Sema *s, const Expr *init, const Expr **literal) {
+  *literal = NULL;
   // Clang's isConstantInitializer(): through the nodes that do not change the value, to the first
   // that must evaluate; the last lvalue-to-rvalue conversion passed reads the lvalue there.
   const Expr *e = init, *read = NULL;
@@ -91,7 +94,9 @@ static SMLoc notConstantAt(Sema *s, const Expr *init) {
     case EXPR_STRING_LITERAL:
       return NULL;
     case EXPR_COMPOUND_LITERAL:
-      // Its initializer, a constant: checked when it was made (Clang walks it again).
+      // That of a static one was checked when it was made (see Sema_actOnCompoundLiteral()).
+      if (!e->u.compound.object->isStatic)
+        *literal = e;
       return NULL;
     default:
       break;
@@ -103,6 +108,8 @@ static SMLoc notConstantAt(Sema *s, const Expr *init) {
   return SemaConst_exprLoc(e);
 }
 
+static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues);
+
 /// Report an expression that is not a constant in a static initializer.
 ///
 /// \param s The state.
@@ -112,7 +119,10 @@ static void reportNotConstant(Sema *s, SMLoc loc) {
 }
 
 bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
-  SMLoc loc = notConstantAt(s, init);
+  const Expr *literal;
+  SMLoc loc = notConstantAt(s, init, &literal);
+  if (literal)
+    loc = checkInit(s, literal->u.compound.init, NULL, false);
   if (loc)
     reportNotConstant(s, loc);
   return !loc;
@@ -191,8 +201,15 @@ static void keepValue(Sema *s, Init *leaf, const ConstValue *v) {
 /// \param found If the object is automatic, receives what the evaluation of the leaf reports: any
 ///   expression with a value is then constant. NULL if it is not.
 /// \param cacheValues Whether to keep its value, or those of its parts.
+/// \param literal Receives what notConstantAt() gives.
 /// \return where the first expression in it is that is not a constant; NULL if there is none.
-static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bool cacheValues) {
+static SMLoc checkLeaf(
+    Sema *s,
+    const SemaConstLeaf *leaf,
+    Evaluation *found,
+    bool cacheValues,
+    const Expr **literal) {
+  *literal = NULL;
   Init *n = leaf->init;
   ConstValue v;
   if (n->kind == INIT_EXPR) {
@@ -214,7 +231,7 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bo
       if (!evaluateRvalue(s, n->u.expr, found, &v))
         return SemaConst_exprLoc(n->u.expr);
     } else {
-      SMLoc loc = notConstantAt(s, n->u.expr);
+      SMLoc loc = notConstantAt(s, n->u.expr, literal);
       if (loc)
         return loc;
     }
@@ -269,7 +286,11 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
     memcpy(&leaf, leaves.data + i, sizeof(leaf));
     Evaluation dropped;
     SemaConst_start(&dropped, s);
-    SMLoc loc = checkLeaf(s, &leaf, automatic ? &dropped : NULL, cacheValues);
+    const Expr *literal;
+    SMLoc loc = checkLeaf(s, &leaf, automatic ? &dropped : NULL, cacheValues, &literal);
+    // Not walked, as it may have such updates too: it is a constant if it has a value.
+    if (literal && !evaluateRvalue(s, leaf.init->u.expr, NULL, NULL))
+      loc = SemaConst_exprLoc(leaf.init->u.expr);
     if (loc) {
       UintptrVoidTable_set(&notConstant, (uintptr_t)leaf.init, (void *)loc);
       any = true;
@@ -305,9 +326,14 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
   SMLoc loc = NULL;
+  // From where on the stack has nodes of an automatic compound literal, whose values are kept with
+  // the literal if at all.
+  size_t literalAt = SIZE_MAX;
   while (work.used && !loc) {
     work.used -= sizeof(cur);
     memcpy(&cur, work.data + work.used, sizeof(cur));
+    if (work.used < literalAt)
+      literalAt = SIZE_MAX;
     Init *n = cur.init;
     if (Init_isShared(n)) {
       bool inserted;
@@ -330,7 +356,15 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     case INIT_EXPR:
     case INIT_LIST: {
       if (n->kind == INIT_EXPR || !SemaConst_isAggregate(n->type)) {
-        loc = checkLeaf(s, &cur, found, cacheValues);
+        const Expr *literal;
+        loc = checkLeaf(s, &cur, found, cacheValues && literalAt == SIZE_MAX, &literal);
+        if (literal) {
+          // Clang's walk goes on in its initializer.
+          if (literalAt == SIZE_MAX)
+            literalAt = work.used;
+          SemaConstLeaf inside = {literal->u.compound.init, NULL};
+          GrowableBuffer_append(&work, &inside, sizeof(inside));
+        }
         break;
       }
       SemaConst_pushParts(&cur, true, &work);
