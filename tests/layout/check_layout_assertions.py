@@ -66,8 +66,9 @@ from it on a layout as the expectation file records it (its comment `# TARGET: G
 disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFERS: TARGET
 MESSAGE`): such a failed assertion is reported as a disagreement, and so is a bit-field that is
 elsewhere, whose MESSAGE is `bit-field TYPE PATH`. An assertion for Clang alone has no reference
-to differ from: its failure is never excused. On the Linux targets subc lays out one thing as Clang
-does, the arrays of atomic elements: there GCC, though the reference, may fail what the
+to differ from: its failure is never excused. On the Linux targets subc lays out two things as Clang
+does, the arrays of atomic elements and what is declared with `noreturn` by an aligned typedef name
+of a pointer to a function that has it already: there GCC, though the reference, may fail what the
 expectation file records as its difference (the comment `# TARGET: GCC and Clang disagree; GCC gives
 ...` of a fixture with an `arrays clang` line) or a file of --inputs does (its lines
 `LAYOUT-FOLLOWS-CLANG: TARGET MESSAGE`), and nothing else. Any other failure, an error

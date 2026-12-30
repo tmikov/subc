@@ -25,11 +25,12 @@ typedef struct NoReturnFixture {
 } NoReturnFixture;
 
 /// \param f The fixture to initialize.
+/// \param targetName The name of the target.
 /// \param degenerate Whether every structure hashes to one key.
-static void NoReturnFixture_init(NoReturnFixture *f, bool degenerate) {
+static void NoReturnFixture_init(NoReturnFixture *f, const char *targetName, bool degenerate) {
   BumpAlloc_init(&f->alloc, 4096, 65536, 1024);
   StringTable_init(&f->strings, &f->alloc);
-  const Target *target = Target_find(StringRef_fromCString("x86_64-linux-gnu"));
+  const Target *target = Target_find(StringRef_fromCString(targetName));
   TypeTable_init(&f->tt, target, &f->alloc, &f->strings);
   if (degenerate)
     TypeTable_setDegenerateHash(&f->tt);
@@ -102,7 +103,7 @@ static void expectIsC(QualType t, bool expected) {
 static void testIdentity(void) {
   for (int degenerate = 0; degenerate < 2; ++degenerate) {
     NoReturnFixture f;
-    NoReturnFixture_init(&f, degenerate);
+    NoReturnFixture_init(&f, "x86_64-linux-gnu", degenerate);
     TypeTable *tt = &f.tt;
     QualType plain = taking(&f, TypeTable_builtin(tt, TY_LONG));
     QualType never = TypeTable_withNoReturn(tt, plain, true);
@@ -146,7 +147,7 @@ static void testIdentity(void) {
 /// With and without it are compatible, at every depth; the composite type has it if either has.
 static void testComposite(void) {
   NoReturnFixture f;
-  NoReturnFixture_init(&f, false);
+  NoReturnFixture_init(&f, "x86_64-linux-gnu", false);
   TypeTable *tt = &f.tt;
   QualType pPlain = TypeTable_pointer(tt, f.plain), pNever = TypeTable_pointer(tt, f.never);
   TEST_ASSERT(QualType_compatible(f.plain, f.never), "functions");
@@ -190,38 +191,36 @@ static void testComposite(void) {
   NoReturnFixture_done(&f);
 }
 
-/// The attribute for the function type under pointers and arrays, each kept with its qualifiers
-/// and the alignment a typedef gave it.
+/// The attribute for the function type under pointers and arrays, each kept with its qualifiers.
 static void testUnder(void) {
   NoReturnFixture f;
-  NoReturnFixture_init(&f, false);
+  NoReturnFixture_init(&f, "x86_64-linux-gnu", false);
   TypeTable *tt = &f.tt;
   QualType pPlain = TypeTable_pointer(tt, f.plain), pNever = TypeTable_pointer(tt, f.never);
-  TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, f.plain), f.never), "a function");
-  TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, pPlain), pNever), "a pointer");
-  TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, pNever), pNever), "it has it");
-  TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, f.intT), f.intT), "no function");
+  TEST_ASSERT(
+      QualType_equals(TypeTable_withNoReturnUnder(tt, f.plain, true), f.never), "a function");
+  TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, pPlain, true), pNever), "a pointer");
+  TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, pNever, true), pNever), "it has it");
+  TEST_ASSERT(
+      QualType_equals(TypeTable_withNoReturnUnder(tt, f.intT, true), f.intT), "no function");
   TEST_ASSERT(QualType_hasFunctionUnder(pPlain) && !QualType_hasFunctionUnder(f.intT), "whether");
   QualType block = TypeTable_blockPointer(tt, f.plain);
   TEST_ASSERT(
-      QualType_equals(TypeTable_withNoReturnUnder(tt, block), TypeTable_blockPointer(tt, f.never)),
+      QualType_equals(
+          TypeTable_withNoReturnUnder(tt, block, true), TypeTable_blockPointer(tt, f.never)),
       "a block pointer");
   QualType constPointer = typedefOf(&f, "ConstPointer", QualType_withQuals(pPlain, QUAL_CONST), 0);
   QualType volatileOne = QualType_withQuals(constPointer, QUAL_VOLATILE);
   TEST_ASSERT(
       QualType_equals(
-          TypeTable_withNoReturnUnder(tt, volatileOne),
+          TypeTable_withNoReturnUnder(tt, volatileOne, true),
           QualType_withQuals(pNever, QUAL_CONST | QUAL_VOLATILE)),
       "the qualifiers in a typedef name and beside it");
   QualType array = TypeTable_array(tt, constPointer, ARRAY_BOUND_CONSTANT, 3, NULL);
   expectPrint(
-      TypeTable_withNoReturnUnder(tt, TypeTable_pointer(tt, typedefOf(&f, "Array", array, 0))),
+      TypeTable_withNoReturnUnder(
+          tt, TypeTable_pointer(tt, typedefOf(&f, "Array", array, 0)), true),
       "void (*const (*)[3])(int) __attribute__((noreturn))");
-  QualType aligned = TypeTable_withNoReturnUnder(tt, typedefOf(&f, "Aligned", pPlain, 32));
-  TEST_ASSERT(
-      QualType_alignedAttr(aligned) == 32 && QualType_isSame(aligned, pNever),
-      "the alignment of a typedef name");
-
   // What an error left of the type is known of the new one.
   QualType marked = TypeTable_withError(tt, f.plain, TYPE_ERROR_WRITTEN);
   TEST_ASSERT(
@@ -229,21 +228,71 @@ static void testUnder(void) {
       "the error in a function type");
   marked = TypeTable_withError(tt, pPlain, TYPE_ERROR_WRITTEN);
   TEST_ASSERT(
-      QualType_error(TypeTable_withNoReturnUnder(tt, marked)) == TYPE_ERROR_WRITTEN,
+      QualType_error(TypeTable_withNoReturnUnder(tt, marked, true)) == TYPE_ERROR_WRITTEN,
       "the error in a pointer");
 
   // No result under a function: the attribute is for the first one.
   QualType returning = TypeTable_function(tt, pPlain, &f.intT, 1, false, true);
   expectPrint(
-      TypeTable_withNoReturnUnder(tt, TypeTable_pointer(tt, returning)),
+      TypeTable_withNoReturnUnder(tt, TypeTable_pointer(tt, returning), true),
       "void (*(*)(int) __attribute__((noreturn)))(int)");
   NoReturnFixture_done(&f);
+}
+
+/// The alignments that typedefs give the types above the function type: where layout follows Clang
+/// all are lost; where it follows GCC, that of a pointer to a function that is all of the type of a
+/// declaration, and no other.
+static void testAlignments(void) {
+  static const struct {
+    const char *target;
+    bool isGcc;
+  } kTargets[] = {
+      {"x86_64-linux-gnu", true},
+      {"aarch64-linux-gnu", true},
+      {"arm64-apple-macos", false},
+      {"x86_64-apple-macos", false},
+  };
+  for (size_t i = 0; i < sizeof(kTargets) / sizeof(kTargets[0]); ++i) {
+    NoReturnFixture f;
+    NoReturnFixture_init(&f, kTargets[i].target, false);
+    TypeTable *tt = &f.tt;
+    bool isGcc = kTargets[i].isGcc;
+    QualType pNever = TypeTable_pointer(tt, f.never);
+    QualType aligned = typedefOf(&f, "Aligned", TypeTable_pointer(tt, f.plain), 32);
+    TEST_ASSERT(QualType_alignedAttr(aligned) == 32, "the typedef name");
+    TEST_ASSERT(
+        QualType_equals(TypeTable_withNoReturnUnder(tt, aligned, true), pNever),
+        "of a declaration");
+    QualType t = TypeTable_withNoReturnUnder(tt, aligned, false);
+    TEST_ASSERT(QualType_isSame(t, pNever), "the type");
+    TEST_ASSERT(QualType_alignedAttr(t) == (isGcc ? 32 : 0), "within a declarator, a type name");
+    TEST_ASSERT(
+        QualType_equals(
+            TypeTable_withNoReturnUnder(tt, typedefOf(&f, "Again", aligned, 0), true), pNever),
+        "a typedef of a typedef");
+
+    QualType never = typedefOf(&f, "AlignedNever", pNever, 32);
+    TEST_ASSERT(QualType_equals(TypeTable_withNoReturnUnder(tt, never, true), never), "it has it");
+
+    // On a layer that is not the outermost, and above more than one.
+    t = TypeTable_withNoReturnUnder(tt, TypeTable_pointer(tt, aligned), true);
+    TEST_ASSERT(QualType_isSame(t, TypeTable_pointer(tt, pNever)), "a pointer to it");
+    TEST_ASSERT(QualType_alignedAttr(PointerType_pointee(t)) == (isGcc ? 32 : 0), "under it");
+    t = typedefOf(&f, "AlignedPointer", TypeTable_pointer(tt, aligned), 64);
+    t = TypeTable_withNoReturnUnder(tt, t, true);
+    TEST_ASSERT(QualType_alignedAttr(t) == (isGcc ? 64 : 0), "that of a pointer to a pointer");
+    QualType low = typedefOf(&f, "Low", TypeTable_pointer(tt, f.plain), 1);
+    QualType array = TypeTable_array(tt, low, ARRAY_BOUND_CONSTANT, 2, NULL);
+    t = TypeTable_withNoReturnUnder(tt, array, true);
+    TEST_ASSERT(QualType_alignOf(t) == (isGcc ? 1 : 8), "that of an element");
+    NoReturnFixture_done(&f);
+  }
 }
 
 /// Clang's spellings, and which types are no type name in C.
 static void testPrint(void) {
   NoReturnFixture f;
-  NoReturnFixture_init(&f, false);
+  NoReturnFixture_init(&f, "x86_64-linux-gnu", false);
   TypeTable *tt = &f.tt;
   QualType pNever = TypeTable_pointer(tt, f.never);
   expectPrint(f.never, "void (int) __attribute__((noreturn))");
@@ -270,6 +319,7 @@ int test_type_noreturn_main(void) {
   testIdentity();
   testComposite();
   testUnder();
+  testAlignments();
   testPrint();
   return 0;
 }

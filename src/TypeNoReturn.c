@@ -23,7 +23,7 @@ bool QualType_hasFunctionUnder(QualType t) {
   }
 }
 
-QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t) {
+QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t, bool isDeclared) {
   // The pointers and arrays, outermost first, then the function type under them.
   GrowableBuffer layers;
   GrowableBuffer_init(&layers, 8 * sizeof(QualType));
@@ -42,10 +42,14 @@ QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t) {
       break;
     GrowableBuffer_append(&layers, &layer, sizeof(layer));
   }
+  size_t count = layers.used / sizeof(QualType);
+  // GCC makes a new type only of a pointer to a function that a declaration has.
+  bool isRemadeByGcc = isDeclared && count == 1;
+  bool keepsAlignment = followsGcc(tt->target_) && !isRemadeByGcc;
   if (QualType_kind(inner) == TY_FUNCTION && !Type_isNoReturn(inner.type)) {
     t = TypeTable_withNoReturn(tt, inner, true);
     const QualType *l = (const QualType *)layers.data;
-    for (size_t i = layers.used / sizeof(QualType); i-- > 0;) {
+    for (size_t i = count; i-- > 0;) {
       const Type *bare = QualType_desugarTop(l[i]).type;
       if (bare->kind == TY_ALIGNED)
         bare = bare->u.aligned.underlying;
@@ -56,7 +60,7 @@ QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t) {
             bare->kind == TY_POINTER ? TypeTable_pointer(tt, t) : TypeTable_blockPointer(tt, t);
         t = QualType_withQuals(p, QualType_quals(l[i]));
       }
-      unsigned align = QualType_alignedAttr(l[i]);
+      unsigned align = keepsAlignment ? QualType_alignedAttr(l[i]) : 0;
       if (align) {
         QualType canon = QualType_canonical(t);
         t = (QualType){TypeTable_alignedType(tt, canon.type, align), canon.quals};

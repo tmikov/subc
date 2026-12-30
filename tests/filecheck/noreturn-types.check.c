@@ -217,6 +217,15 @@ void deeper(NoPtr *np, Ptr *p, const Ptr *cp, NoPtr **npp, Ptr **pp) {
   void (*d)(NoPtr) = takes_any;
 }
 
+// The typedef name is lost with the alignment it has.
+typedef void (*Aligned)(void) __attribute__((aligned(16)));
+Aligned al1 __attribute__((noreturn)); struct S al2 = al1;
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:49: error: initializing 'struct S' with an expression of incompatible type 'void (*)(void) __attribute__((noreturn))'
+_Static_assert(__alignof__(al1) == 8 && _Alignof(__typeof__(al1)) == 8, "");
+typedef Aligned AlignedNever __attribute__((noreturn)); AlignedNever al3[2];
+Aligned al4[2];
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:12: error: size of array element of type 'Aligned' (aka 'void (*)(void)') (8 bytes) isn't a multiple of its alignment (16 bytes)
+
 // Declared again: with it if either has it. An object must have the same type.
 void die(void); struct S g1 = die;
 // CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:26: error: initializing 'struct S' with an expression of incompatible type 'void (void) __attribute__((noreturn))'

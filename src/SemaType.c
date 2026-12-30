@@ -420,7 +420,8 @@ QualType Sema_typeForDeclarator(Sema *s, const DeclSpec *ds, QualType base, Decl
     noReturn = firstFunctionChunk(d);
   QualType t = base;
   if (d->noReturn || (isWhole && noReturn == d->chunkCount))
-    t = TypeTable_withNoReturnUnder(s->types, base);
+    t = TypeTable_withNoReturnUnder(
+        s->types, base, d->chunkCount == 0 && d->context != DECLARATOR_TYPE_NAME);
   // Whether the next function derivation has an attribute written before it.
   bool isNext = d->noReturn && !QualType_hasFunctionUnder(base);
   for (size_t i = d->chunkCount; i-- > 0;) {
