@@ -1,12 +1,12 @@
 trees
-0	TypedefDecl	name=size_t	file=builtins.c	type=unsigned long	decl=16
-0	TypedefDecl	name=Callback	file=builtins.c	type=int (int)	decl=17
+0	TypedefDecl	name=size_t	file=builtins.c	type=unsigned long	decl=18
+0	TypedefDecl	name=Callback	file=builtins.c	type=int (int)	decl=19
 0	FunctionDecl	name=memcpy	file=builtins.c	type=void *(void *restrict, const void *restrict, size_t)	decl=2
-1	ParmVarDecl	name=to	type=void *restrict	decl=18
-1	ParmVarDecl	name=from	type=const void *restrict	decl=19
-1	ParmVarDecl	name=size	type=size_t	desugared=unsigned long	decl=20
+1	ParmVarDecl	name=to	type=void *restrict	decl=20
+1	ParmVarDecl	name=from	type=const void *restrict	decl=21
+1	ParmVarDecl	name=size	type=size_t	desugared=unsigned long	decl=22
 1	null
-0	FunctionDecl	name=builtin_declaration	file=builtins.c	type=void *(void *, int *)	decl=21
+0	FunctionDecl	name=builtin_declaration	file=builtins.c	type=void *(void *, int *)	decl=23
 1	ParmVarDecl	name=to	type=void *	decl=3
 1	ParmVarDecl	name=from	type=int *	decl=1
 1	CompoundStmt
@@ -36,12 +36,12 @@ trees
 5	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
 6	IntegerLiteral	type=int	category=prvalue	value=1
 0	FunctionDecl	name=strlen	file=builtins.c	type=size_t (const char *)	decl=5
-1	ParmVarDecl	type=const char *	decl=22
+1	ParmVarDecl	type=const char *	decl=24
 1	null
-0	FunctionDecl	name=printf	file=builtins.c	type=int (const char *restrict, ...)	decl=23
-1	ParmVarDecl	name=format	type=const char *restrict	decl=24
+0	FunctionDecl	name=printf	file=builtins.c	type=int (const char *restrict, ...)	decl=25
+1	ParmVarDecl	name=format	type=const char *restrict	decl=26
 1	null
-0	FunctionDecl	name=builtin_result	file=builtins.c	type=void (int, const char *)	decl=25
+0	FunctionDecl	name=builtin_result	file=builtins.c	type=void (int, const char *)	decl=27
 1	ParmVarDecl	name=x	type=int	decl=4
 1	ParmVarDecl	name=text	type=const char *	decl=6
 1	CompoundStmt
@@ -55,7 +55,7 @@ trees
 6	DeclRefExpr	type=const char *	category=lvalue	decl=6	declkind=ParmVarDecl	name=text	decltype=const char *
 4	ImplicitCastExpr	type=size_t	desugared=unsigned long	category=prvalue	cast=IntegralCast
 5	IntegerLiteral	type=int	category=prvalue	value=1
-0	FunctionDecl	name=builtin_fn_type	file=builtins.c	type=double (double)	decl=26
+0	FunctionDecl	name=builtin_fn_type	file=builtins.c	type=double (double)	decl=28
 1	ParmVarDecl	name=x	type=double	decl=8
 1	CompoundStmt
 2	ReturnStmt
@@ -71,7 +71,7 @@ trees
 7	DeclRefExpr	type=double (double)	category=prvalue	decl=7	declkind=FunctionDecl	name=__builtin_fabs	decltype=double (double)
 5	ImplicitCastExpr	type=double	category=prvalue	cast=LValueToRValue
 6	DeclRefExpr	type=double	category=lvalue	decl=8	declkind=ParmVarDecl	name=x	decltype=double
-0	FunctionDecl	name=builtin_selected	file=builtins.c	type=double (double)	decl=27
+0	FunctionDecl	name=builtin_selected	file=builtins.c	type=double (double)	decl=29
 1	ParmVarDecl	name=x	type=double	decl=9
 1	CompoundStmt
 2	ReturnStmt
@@ -128,7 +128,7 @@ trees
 5	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
 6	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
 5	DeclRefExpr	type=int (void)	category=prvalue	decl=13	declkind=FunctionDecl	name=classify_decayed	decltype=int (void)
-0	FunctionDecl	name=classify_selected	file=builtins.c	type=int (int)	decl=28
+0	FunctionDecl	name=classify_selected	file=builtins.c	type=int (int)	decl=30
 1	ParmVarDecl	name=x	type=int	decl=14
 1	CompoundStmt
 2	ReturnStmt
@@ -158,4 +158,28 @@ trees
 8	DeclRefExpr	type=int ()	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
 8	DeclRefExpr	type=int (int)	category=prvalue	decl=15	declkind=FunctionDecl	name=classify_type	decltype=int (int)
 5	DeclRefExpr	type=int	category=lvalue	decl=14	declkind=ParmVarDecl	name=x	decltype=int
-end	functions=7	declarations=12	nodes=159
+0	FunctionDecl	name=builtin_not_chosen	file=builtins.c	type=int (void)	decl=31
+1	CompoundStmt
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	CallExpr	type=int	category=prvalue
+5	ImplicitCastExpr	type=int (*)(int)	category=prvalue	cast=BuiltinFnToFnPtr
+6	GenericSelectionExpr	type=int (int)	category=prvalue
+7	IntegerLiteral	type=int	category=prvalue	value=1
+7	Association	type=int	selected=1
+8	DeclRefExpr	type=int (int)	category=prvalue	decl=16	declkind=FunctionDecl	name=__builtin_abs	decltype=int (int)
+7	Association
+8	ParenExpr	type=long (long)	category=prvalue
+9	DeclRefExpr	type=long (long)	category=prvalue	decl=17	declkind=FunctionDecl	name=__builtin_labs	decltype=long (long)
+5	UnaryOperator	type=int	category=prvalue	op=-
+6	IntegerLiteral	type=int	category=prvalue	value=1
+4	CallExpr	type=int	category=prvalue
+5	ImplicitCastExpr	type=int (*)(int)	category=prvalue	cast=BuiltinFnToFnPtr
+6	ChooseExpr	type=int (int)	category=prvalue	chosen=1
+7	IntegerLiteral	type=int	category=prvalue	value=1
+7	DeclRefExpr	type=int (int)	category=prvalue	decl=16	declkind=FunctionDecl	name=__builtin_abs	decltype=int (int)
+7	UnaryOperator	type=long (long)	category=prvalue	op=__extension__
+8	DeclRefExpr	type=long (long)	category=prvalue	decl=17	declkind=FunctionDecl	name=__builtin_labs	decltype=long (long)
+5	UnaryOperator	type=int	category=prvalue	op=-
+6	IntegerLiteral	type=int	category=prvalue	value=1
+end	functions=8	declarations=13	nodes=183

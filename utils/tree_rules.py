@@ -107,8 +107,9 @@ RULES = [
     Rule("compute-qualifiers", "Clang does the `+=` and `-=` of a qualified pointer in the type of "
          "that object, qualifiers too; in subc in the type of its value", ALL,
          ("CompoundAssignOperator",), ALL, "compute"),
-    Rule("builtin-fn-type", "a reference to a builtin that is only there to be called has no type "
-         "of a function in Clang; `decltype` has it, and is compared", ALL,
+    Rule("builtin-fn-type", "a reference to a builtin that is only there to be called, or in an "
+         "arm that is not chosen, has no type of a function in Clang; `decltype` has it, and is "
+         "compared", ALL,
          ("DeclRefExpr", "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
          "type"),
     Rule("builtin-nonnull", "Clang 23 writes twice `_Nonnull` at a parameter of a library function "
@@ -334,6 +335,15 @@ def is_selection(parent, child):
             kid is child and str(i) == parent.keys.get("chosen")
             for i, kid in enumerate(parent.kids)) or \
         kind == "GenericSelectionExpr" and "selected" in child.keys
+
+
+def is_other_arm(parent, child):
+    """Whether a node is the arm of a `_Generic` or a `__builtin_choose_expr` that is not chosen."""
+    return parent.kind == "GenericSelectionExpr" and child.kind == "Association" and \
+        "selected" not in child.keys or \
+        parent.kind == "ChooseExpr" and any(
+            kid is child and str(3 - i) == parent.keys.get("chosen")
+            for i, kid in enumerate(parent.kids[1:], 1))
 
 
 def selected(node):

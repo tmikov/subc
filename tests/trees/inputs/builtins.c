@@ -50,5 +50,11 @@ void builtins(char *a, const char *b) {
   (__builtin_choose_expr(1, __builtin_assume_aligned, 0))(a, 8);
   (__extension__ __builtin_classify_type)(d);
   (_Generic(0, int: __builtin_classify_type))(arr);
+  // In an arm that is not chosen nothing converts the function.
+  _Generic(1, int: __builtin_abs, default: __builtin_labs)(-1);
+  __builtin_choose_expr(1, __builtin_abs, __builtin_labs)(-1);
+  __builtin_choose_expr(0, (__extension__ __builtin_labs), __builtin_abs)(-1);
+  _Generic(1, int: __builtin_abs, long: (_Generic(1L, int: __builtin_abs, default: __builtin_labs)),
+      default: __builtin_choose_expr(0, __builtin_fabs, (__builtin_labs)))(-1);
   __builtin_unreachable();
 }

@@ -1170,15 +1170,18 @@ def test_rules(_: Case) -> None:
 
 def test_nodes_near_rules(_: Case) -> None:
     """Nodes that subc's trees lack where a rule takes off those that only Clang has."""
-    for what, name, outer, inner, count, wanted in (
-            ("the conversion of an array that is used", "struct_value_used",
+    for what, capture, name, outer, inner, count, wanted in (
+            ("the conversion of an array that is used", "lists", "struct_value_used",
              "cast=ArrayToPointerDecay", "\tMemberExpr\ttype=int[2]", 4,
              "MemberExpr: kind: ImplicitCastExpr | MemberExpr"),
-            ("the whole of a structure that is changed", "struct_update",
+            ("the whole of a structure that is changed", "lists", "struct_update",
              "\tDesignatedInitUpdateExpr\t", "3\tInitListExpr\ttype=struct Inner", 1,
-             "kind: DesignatedInitUpdateExpr | InitListExpr")):
+             "kind: DesignatedInitUpdateExpr | InitListExpr"),
+            ("the conversion of a builtin function that is chosen", "builtins",
+             "builtin_not_chosen", "cast=BuiltinFnToFnPtr", "Expr\ttype=int (int)", 2,
+             "Expr: kind: ImplicitCastExpr | ")):
         for major in (18, 23):
-            clang, trees = texts("lists", major)
+            clang, trees = texts(capture, major)
             changed = lifted(trees, name, outer, inner)
             check(len(changed) == count, f"{what}: is there", str(len(changed)))
             for text in changed:

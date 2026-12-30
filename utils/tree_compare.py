@@ -19,8 +19,9 @@ from tree_clang import (ATTRIBUTE_ARGUMENTS, HOLES, TAG_PLACE_RE, TreeError, Typ
 from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUALIFIER_RE, QUALIFIER,
                         RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
                         VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
-                        function_named, is_cast, is_decay, is_selection, own_parameters,
-                        plain_unnamed, selected, unqualified_pointer, without_parens)
+                        function_named, is_cast, is_decay, is_other_arm, is_selection,
+                        own_parameters, plain_unnamed, selected, unqualified_pointer,
+                        without_parens)
 
 VA_LIST = "__builtin_va_list"
 # An array that a string can initialize.
@@ -607,13 +608,15 @@ class Comparison(NodeRules):
     @staticmethod
     def is_builtin_type(frame, x, y):
         """Whether Clang's Type x is what it has for the name of a builtin function that is called,
-        maybe in parentheses or selected, and subc's, y, the type of that function."""
+        maybe in parentheses or selected, or that is in an arm that is not chosen, where nothing
+        converts it, and subc's, y, the type of that function."""
         inside, cast, reference = frame, frame.parent, selected(frame.b)
         while cast is not None and cast.a.kind == cast.b.kind and \
                 is_selection(cast.b, inside.b):
             inside, cast = cast, cast.parent
         return x.text == x.desugared == BUILTIN_TYPE and cast is not None and \
-            cast.a.keys.get("cast") == cast.b.keys.get("cast") == "BuiltinFnToFnPtr" and \
+            (cast.a.keys.get("cast") == cast.b.keys.get("cast") == "BuiltinFnToFnPtr" or
+             is_other_arm(cast.a, inside.a) and is_other_arm(cast.b, inside.b)) and \
             reference.kind == "DeclRefExpr" and \
             y.text == y.desugared == reference.keys.get("decltype")
 
