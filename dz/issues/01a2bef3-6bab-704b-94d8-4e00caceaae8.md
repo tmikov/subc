@@ -23,3 +23,5 @@ Found 2026-12-28 at db457a8. Five places of the constant evaluator refuse a valu
 ## Log
 
 - 2026-12-28T23:19:13.579Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-30T04:09:53.813Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    One more input of 2: `int *p = __builtin_constant_p(1.0L) ? (int)0.0L : 0;` has the errors `incompatible integer to pointer conversion` and `initializer element is not a compile-time constant`; Clang gives only the warning about the null pointer constant.
