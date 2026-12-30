@@ -949,6 +949,76 @@ static void testBounds(void) {
   TEST_PASS();
 }
 
+/// A bound, and the conversions over it.
+typedef struct BoundValueRow {
+  /// The bound, in the function of kValueFunction.
+  const char *bound;
+  /// The conversions, from the outermost, each with its type, then the expression under them.
+  const char *value;
+} BoundValueRow;
+
+/// The function in which the bounds are written, up to its parameter `x`.
+static const char kValueFunction[] =
+    "enum E { E1 }; typedef int N; struct S { int m, bits : 3; const short h; };\n"
+    "void fn(int n, short h, enum E e, const int c, volatile N v, _Atomic(int) at, int *p,\n"
+    "        struct S s, struct S *q, int a[2], int x[";
+
+/// The conversions Clang shows for the bound in the dump of `sizeof(int[bound])`: every lvalue is
+/// read, and nothing else is.
+static const BoundValueRow kBoundValues[] = {
+    {"n", "LValueToRValue int, n"},
+    {"static n", "LValueToRValue int, n"},
+    {"const n", "LValueToRValue int, n"},
+    {"(n)", "LValueToRValue int, (n)"},
+    {"h", "LValueToRValue short, h"},
+    {"e", "LValueToRValue enum E, e"},
+    {"c", "LValueToRValue int, c"},
+    {"v", "LValueToRValue N, v"},
+    {"at", "AtomicToNonAtomic int, LValueToRValue _Atomic(int), at"},
+    {"*p", "LValueToRValue int, *p"},
+    {"s.m", "LValueToRValue int, s.m"},
+    {"s.bits", "LValueToRValue int, s.bits"},
+    {"q->h", "LValueToRValue short, q->h"},
+    {"a[1]", "LValueToRValue int, a[1]"},
+    {"(int){2}", "LValueToRValue int, (int){2}"},
+    {"n + 1", "n + 1"},
+    {"n = 2", "n = 2"},
+    {"++n", "++n"},
+    {"(short)n", "(short)n"},
+};
+
+/// A bound is a value: that of a parameter `x[bound]`, in its type as written.
+static void testBoundValues(void) {
+  StringBuffer text;
+  StringBuffer_init(&text);
+  for (size_t i = 0; i < sizeof(kBoundValues) / sizeof(kBoundValues[0]); ++i) {
+    const BoundValueRow *row = &kBoundValues[i];
+    StringBuffer_sprintf(&text, "%s%s]);", kValueFunction, row->bound);
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", text.data);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, "");
+    const Decl *fn = ParserFixture_lookup(&f, "fn");
+    QualType type = fn->u.function.params[fn->u.function.paramCount - 1]->u.param.writtenType;
+    const Expr *e = Tree_nextBound(&type);
+    TEST_ASSERT(e, "a bound");
+    StringBuffer_clear(&text);
+    for (; e->kind == EXPR_IMPLICIT_CAST; e = e->u.cast.operand) {
+      StringBuffer_appendSprintf(&text, "%s ", CastKind_name(e->u.cast.castKind));
+      QualType_print(e->type, &text);
+      StringBuffer_append(&text, ", ");
+    }
+    Expr_print(e, &f.types, false, &text);
+    if (strcmp(text.data, row->value) != 0)
+      printf("  %s\n    got:      %s\n    expected: %s\n", row->bound, text.data, row->value);
+    TEST_ASSERT(strcmp(text.data, row->value) == 0, "the value of the bound");
+    TEST_ASSERT(!Tree_nextBound(&type), "no other bound");
+    ParserFixture_done(&f);
+  }
+  StringBuffer_done(&text);
+  TEST_PASS();
+}
+
 int test_tree_main(void) {
   testKinds();
   testFileScope();
@@ -958,5 +1028,6 @@ int test_tree_main(void) {
   testDeep();
   testWide();
   testBounds();
+  testBoundValues();
   return 0;
 }

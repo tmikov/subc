@@ -443,19 +443,24 @@ void traits(int n, int m) {
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof
 // CHECK-NEXT: 3|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=int[n][2][m]
-// CHECK-NEXT: 3|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
+// CHECK-NEXT: 3|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=2
-// CHECK-NEXT: 3|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
+// CHECK-NEXT: 3|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=int[2][n]
 // CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=2
-// CHECK-NEXT: 3|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
+// CHECK-NEXT: 3|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=int[sizeof(int[n]) + 1][m]
 // CHECK-NEXT: 3|BinaryOperator|type=unsigned long|category=prvalue|op=+
 // CHECK-NEXT: 4|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=int[n]
-// CHECK-NEXT: 5|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
+// CHECK-NEXT: 5|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 6|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 4|ImplicitCastExpr|type=unsigned long|category=prvalue|cast=IntegralCast
 // CHECK-NEXT: 5|IntegerLiteral|type=int|category=prvalue|value=1
-// CHECK-NEXT: 3|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
+// CHECK-NEXT: 3|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=int (*)[n]
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=int (*[2])[n]
 // CHECK-NEXT: 2|DeclStmt
@@ -464,17 +469,21 @@ void traits(int n, int m) {
 // CHECK-NEXT: 5|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
 // CHECK-NEXT: 6|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 5|IntegerLiteral|type=int|category=prvalue|value=1
-// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
+// CHECK-NEXT: 4|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 5|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=Rows
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=sizeof|argtype=typeof(int[n])
 // CHECK-NEXT: 2|DeclStmt
 // CHECK-NEXT: 3|TypedefDecl|name=Pointers|type=Rows *[m]|decl=23
-// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
+// CHECK-NEXT: 4|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 5|DeclRefExpr|type=int|category=lvalue|decl=21|declkind=ParmVarDecl|name=m|decltype=int
 // CHECK-NEXT: 2|DeclStmt
 // CHECK-NEXT: 3|TypedefDecl|name=Inside|type=int (*(*)(void))[n]|decl=24
-// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
+// CHECK-NEXT: 4|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 5|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=alignof|argtype=int[n]
-// CHECK-NEXT: 3|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
+// CHECK-NEXT: 3|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
+// CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
 // CHECK-NEXT: 2|UnaryExprOrTypeTraitExpr|type=unsigned long|category=prvalue|name=__alignof
 // CHECK-NEXT: 3|ParenExpr|type=int|category=lvalue
 // CHECK-NEXT: 4|DeclRefExpr|type=int|category=lvalue|decl=20|declkind=ParmVarDecl|name=n|decltype=int
@@ -597,5 +606,5 @@ int listed();
 // CHECK-NEXT: 0|FunctionDecl|name=listed|file=t.c|type=int (double, int)|decl=70|previous=1
 // CHECK-NEXT: 1|null
 
-// CHECK-NEXT: end|functions=10|declarations=35|nodes=426
+// CHECK-NEXT: end|functions=10|declarations=35|nodes=435
 // CHECK-NOT: {{.}}

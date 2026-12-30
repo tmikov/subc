@@ -473,8 +473,8 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
 /// \return \p e, or its conversion.
 Expr *Sema_convertToBool(Sema *s, Expr *e);
 
-/// The value of an operand that is an atomic object, where a declaration needs an integer: Clang
-/// converts the size of an array and the value of an enumerator before it looks at their type.
+/// The value of an enumerator that is an atomic object: Clang converts it before it looks at its
+/// type.
 ///
 /// \param s The state.
 /// \param e An expression (must not be NULL).
@@ -619,7 +619,8 @@ typedef enum ConstContext {
   /// array, without a diagnostic: a declaration at file scope then folds it, or reports it, at
   /// its name (see Sema_foldVariablyModified()). A bound of another type than an integer type
   /// is Clang's error `size of array has non-integer type 'T'`, also if its value is not known
-  /// because of an error in it but its type is (`int a[(double)f(1, 2)]`).
+  /// because of an error in it but its type is (`int a[(double)f(1, 2)]`). The bound is the value
+  /// read from an lvalue: Clang converts it before.
   CONST_ARRAY_SIZE_FILE,
   /// The bound of an array in a member of a structure or union: as CONST_ARRAY_SIZE_FILE (the
   /// member reports what it cannot fold with its own text).
