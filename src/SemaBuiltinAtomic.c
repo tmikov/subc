@@ -833,16 +833,16 @@ static bool checkAlign(Sema *s, bool isAligned, TypecheckedCall *call) {
 /// checks it: the pointer must convert to `const void *`, but has only its default conversion; the
 /// alignment, which has none, must be an integer constant expression (`argument to
 /// '__builtin_assume_aligned' must be a constant integer`), a power of 2 (`requested alignment is
-/// not a power of 2`), and one above 2^32 is Clang's warning `requested alignment must be
-/// 4294967296 bytes or smaller; maximum alignment assumed`, all at the callee; the offset is
-/// converted to `size_t`.
+/// not a power of 2`), as the bits of its type (the least value of a signed one is), and one above
+/// 2^32 is Clang's warning `requested alignment must be 4294967296 bytes or smaller; maximum
+/// alignment assumed`, all where the call starts; the offset is converted to `size_t`.
 ///
 /// \param s The state.
 /// \param call The call.
 /// \return false after an error.
 static bool checkAssumeAligned(Sema *s, TypecheckedCall *call) {
   Expr **args = call->args;
-  SMLoc loc = call->calleeRange.start;
+  SMLoc loc = call->start;
   if (call->count < 2)
     return checkArgCount(s, call, 2, false);
   if (call->count > 3) {
@@ -857,8 +857,7 @@ static bool checkAssumeAligned(Sema *s, TypecheckedCall *call) {
   Expr *pointer = Sema_defaultConversion(s, args[0]);
   if (!pointer)
     return false;
-  // The conversion is made for its diagnostics alone.
-  args[0] = pointer;
+  // The conversion of the argument as it is written is made for its diagnostics alone.
   if (!convertArg(s, &args[0], Sema_pointerTo(s, QualType_withQuals(voidType, QUAL_CONST))))
     return false;
   args[0] = pointer;
@@ -872,13 +871,15 @@ static bool checkAssumeAligned(Sema *s, TypecheckedCall *call) {
     Sema_error(s, loc, "argument to '__builtin_assume_aligned' must be a constant integer");
     return false;
   }
-  Int128 align = ConstValue_int(&v);
-  if (Int128_isZero(align) ||
-      !Int128_isZero(Int128_and(align, Int128_sub(align, Int128_fromU64(1))))) {
+  Int128 align = ConstValue_int(&v), max = Int128_fromU64((uint64_t)1 << 32);
+  Int128 bits = Int128_truncate(align, (unsigned)QualType_sizeOf(v.type) * 8, false);
+  if (Int128_isZero(bits) ||
+      !Int128_isZero(Int128_and(bits, Int128_sub(bits, Int128_fromU64(1))))) {
     Sema_error(s, loc, "requested alignment is not a power of 2");
     return false;
   }
-  if (Int128_ucmp(align, Int128_fromU64((uint64_t)1 << 32)) > 0) {
+  if (TypeTable_isSignedInteger(s->types, v.type) ? Int128_scmp(align, max) > 0
+                                                  : Int128_ucmp(align, max) > 0) {
     Sema_warning(
         s,
         loc,

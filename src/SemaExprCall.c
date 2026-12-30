@@ -418,7 +418,8 @@ static Expr *checkedCall(
     if (!Sema_checkCustomBuiltinCall(s, builtin, callee, args, count, rparen.start))
       return NULL;
   } else if (fn && Sema_isTypecheckedBuiltin(fn)) {
-    TypecheckedCall call = {named->range, args, count, rparen.start, {0}, NULL};
+    TypecheckedCall call = {
+        named->range, callee->range.start, args, count, rparen.start, {0}, NULL};
     if (!Sema_checkTypecheckedBuiltinCall(s, fn, &call))
       return NULL;
     ret = call.result;

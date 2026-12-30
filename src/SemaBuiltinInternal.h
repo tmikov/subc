@@ -179,6 +179,8 @@ bool Sema_builtinHasNoType(const Decl *d);
 typedef struct TypecheckedCall {
   /// Where the callee is written.
   SMRange calleeRange;
+  /// Where the call starts: the callee, or the parentheses around it.
+  SMLoc start;
   /// The arguments, not converted; converted in place.
   Expr **args;
   /// Their number.

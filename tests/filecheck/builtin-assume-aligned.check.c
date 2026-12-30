@@ -79,4 +79,67 @@ void h(int n, struct I *in, _Atomic(int *) atomic) {
   _Bool b = __builtin_assume_aligned(n, 4) != 0;
 // CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:38: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const void *'
 }
+struct T { int a; };
+// The type in the text is that of the argument as it is written: with its qualifiers, atomic, an
+// array that has not decayed.
+void as_written(volatile char *const vp, volatile char *restrict rp, volatile char *volatile vvp,
+                _Atomic(volatile char *) avp, _Atomic int ai, const int ci, const float cf,
+                const struct T cs, _Atomic struct T as) {
+  volatile int arr[3], two[2][3];
+  struct { volatile int m[2]; } *in;
+  __builtin_assume_aligned(vp, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing 'volatile char *const' to parameter of type 'const void *' discards qualifiers
+  __builtin_assume_aligned(rp, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing 'volatile char *restrict' to parameter of type 'const void *' discards qualifiers
+  __builtin_assume_aligned(vvp, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing 'volatile char *volatile' to parameter of type 'const void *' discards qualifiers
+  __builtin_assume_aligned(avp, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing '_Atomic(volatile char *)' to parameter of type 'const void *' discards qualifiers
+  __builtin_assume_aligned(ai, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: error: incompatible integer to pointer conversion passing '_Atomic(int)' to parameter of type 'const void *'
+  __builtin_assume_aligned(ci, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: error: incompatible integer to pointer conversion passing 'const int' to parameter of type 'const void *'
+  __builtin_assume_aligned(cf, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: error: passing 'const float' to parameter of incompatible type 'const void *'
+  __builtin_assume_aligned(cs, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: error: passing 'const struct T' to parameter of incompatible type 'const void *'
+  __builtin_assume_aligned(as, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: error: passing '_Atomic(struct T)' to parameter of incompatible type 'const void *'
+  __builtin_assume_aligned(arr, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing 'volatile int[3]' to parameter of type 'const void *' discards qualifiers
+  __builtin_assume_aligned(two, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing 'volatile int[2][3]' to parameter of type 'const void *' discards qualifiers
+  __builtin_assume_aligned(in->m, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:28: warning: passing 'volatile int[2]' to parameter of type 'const void *' discards qualifiers
+}
+// A power of 2 is one bit of the type, its sign too; the maximum is compared as the type is.
+void powers(char *p) {
+  __builtin_assume_aligned(p, 1 << 31);
+  __builtin_assume_aligned(p, -2147483647 - 1);
+  __builtin_assume_aligned(p, -9223372036854775807LL - 1);
+  __builtin_assume_aligned(p, (char)-128);
+  __builtin_assume_aligned(p, (char)-64);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: error: requested alignment is not a power of 2
+  __builtin_assume_aligned(p, (__int128)1 << 127);
+  __builtin_assume_aligned(p, (unsigned __int128)1 << 127);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: warning: requested alignment must be 4294967296 bytes or smaller; maximum alignment assumed
+  __builtin_assume_aligned(p, (__int128)1 << 126);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: warning: requested alignment must be 4294967296 bytes or smaller; maximum alignment assumed
+  __builtin_assume_aligned(p, 1u << 31);
+  __builtin_assume_aligned(p, 1ull << 63);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: warning: requested alignment must be 4294967296 bytes or smaller; maximum alignment assumed
+}
+// The call starts at the parentheses around the callee.
+void parentheses(char *p, volatile char *vp, int n) {
+  (__builtin_assume_aligned)(p, 3);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: error: requested alignment is not a power of 2
+  ((__builtin_assume_aligned))(p, n);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: error: argument to '__builtin_assume_aligned' must be a constant integer
+  (__builtin_assume_aligned)(p, 1ull << 33);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: warning: requested alignment must be 4294967296 bytes or smaller; maximum alignment assumed
+  (__builtin_assume_aligned)(vp, 16);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:30: warning: passing 'volatile char *' to parameter of type 'const void *' discards qualifiers
+  (__builtin_assume_aligned)(p);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:31: error: too few arguments to function call, expected 2, have 1
+}
 // CHECK-NOT: {{error|warning}}
