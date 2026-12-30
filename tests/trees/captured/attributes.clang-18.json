@@ -584,6 +584,56 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0x46",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "kept_arguments",
+      "mangledName": "kept_arguments",
+      "type": {
+        "qualType": "int"
+      },
+      "inner": [
+        {
+          "id": "0x47",
+          "kind": "SectionAttr",
+          "section_name": "text"
+        },
+        {
+          "id": "0x48",
+          "kind": "AlignedAttr",
+          "inner": [
+            {
+              "id": "0x49",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "8",
+              "inner": [
+                {
+                  "id": "0x4a",
+                  "kind": "IntegerLiteral",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "8"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0x4b",
+          "kind": "DeprecatedAttr",
+          "message": "text"
+        }
+      ]
     }
   ]
 }

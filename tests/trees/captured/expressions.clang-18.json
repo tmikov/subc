@@ -1299,6 +1299,72 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0x6e",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "characters",
+      "mangledName": "characters",
+      "type": {
+        "qualType": "unsigned int (void)"
+      },
+      "inner": [
+        {
+          "id": "0x6f",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x70",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0x71",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "unsigned int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0x72",
+                      "kind": "ImplicitCastExpr",
+                      "type": {
+                        "qualType": "unsigned int"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "IntegralCast",
+                      "inner": [
+                        {
+                          "id": "0x73",
+                          "kind": "CharacterLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": 4294967295
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0x74",
+                      "kind": "CharacterLiteral",
+                      "type": {
+                        "qualType": "unsigned int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": 4294967295
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

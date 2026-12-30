@@ -400,6 +400,8 @@ FIELDS = {
     "CallExpr": EXPRESSION,
     "AtomicExpr": {**EXPRESSION, "name": (TEXT, "name")},
     "GenericSelectionExpr": EXPRESSION,
+    # Clang's has no kind.
+    "Association": {"associationKind": (OWN, None), "selected": (FLAG, "selected")},
     "ChooseExpr": EXPRESSION,
     "OffsetOfExpr": EXPRESSION,
     "TypeTraitExpr": EXPRESSION,
@@ -426,7 +428,14 @@ FIELDS = {
     "FieldDecl": {**VALUE, "isBitfield": (OWN, None)},
     "EnumConstantDecl": VALUE,
     "StaticAssertDecl": DECLARATION,
+    # The name that Clang gives to a member of an anonymous one; none is compared.
+    "IndirectFieldDecl": {**DECLARATION, "name": (MARK, None)},
 }
+
+# The fields of the nodes of types, whatever their kind: subc's dump has their texts alone.
+TYPE_FIELDS = {"id", "kind", "at", "type", "inner", "decl", "cc", "size", "numElements",
+               "qualifiers", "isTagOwned", "ownedTagDecl", "isVariablyModified", "variadic",
+               "noreturn", "regParm", "sizeModifier", "indexTypeQualifiers"}
 
 # What Clang has as the type of the name of overloaded functions.
 OVERLOADED = "<overloaded function type>"
@@ -476,20 +485,31 @@ def address(text):
 def type_of(t):
     """The Type of an object of Clang's; a newline in its text, of a statement in a `typeof`, is a
     space."""
+    if len(t) > 1 and not t.keys() <= {"qualType", "desugaredQualType", "typeAliasDeclId"}:
+        raise ValueError("an unknown field in a type")
     text = t["qualType"].replace("\n", " ")
     alias = t.get("typeAliasDeclId")
     return Type(text, t.get("desugaredQualType", text).replace("\n", " "),
                 address(alias) if alias else None)
 
 
+def check_reference(j):
+    """Fail unless what a node of Clang's has of a declaration that it is about, or of a type, has
+    only what the script knows."""
+    if j.keys() - {"id", "kind", "name", "type"}:
+        raise ValueError("an unknown field in a reference")
+    if "type" in j:
+        type_of(j["type"])
+
+
 def constant_in(j):
-    """The value of the ConstantExpr that j is, maybe under conversions, or None."""
+    """The value of the ConstantExpr that j is, maybe under conversions, or None if there is none.
+    Raises ValueError if it is no integer."""
     while j.get("kind") == "ImplicitCastExpr" and len(j["inner"]) == 1:
         j = j["inner"][0]
     if j.get("kind") != "ConstantExpr" or "value" not in j:
         return None
-    value = {"false": "0", "true": "1"}.get(j["value"], j["value"])
-    return int(value) if re.fullmatch(r"-?\d+", value) else None
+    return int({"false": "0", "true": "1"}.get(j["value"], j["value"]))
 
 
 def wrapped_in(j):
@@ -503,15 +523,15 @@ def wrapped_in(j):
 
 
 def same_tree(x, y, copied=()):
-    """Whether two nodes with all that is in them are the same nodes, written twice; those of the
-    kinds in copied may be copies, with an id of their own."""
+    """Whether two nodes with all that is in them, known or not, are the same nodes, written twice;
+    those of the kinds in copied may be copies, with an id of their own."""
     todo = [(x, y)]
     while todo:
         x, y = todo.pop()
         if x == y:
             continue
         free = {"at", "inner", "array_filler"} | ({"id"} if x.get("kind") in copied else set())
-        if any(x.get(f) != y.get(f) for f in (x.keys() | y.keys()) - free):
+        if x.keys() != y.keys() or any(x[f] != y[f] for f in x.keys() - free):
             return False
         for field in ("inner", "array_filler"):
             left, right = x.get(field, []), y.get(field, [])
@@ -522,12 +542,12 @@ def same_tree(x, y, copied=()):
 
 
 def same_element(x, y):
-    """Whether two elements of a list after each other are one entry: they have one node, or both
-    are not written."""
+    """Whether two elements of a list after each other are one entry: they have one node, maybe
+    each under a conversion of its own, or both are not written. Only the first one is made a node,
+    so nothing in the other one may differ but its id and its place."""
     (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
-    if around_x != around_y or x["kind"] != y["kind"]:
-        return False
-    return x["type"] == y["type"] if x["kind"] in HOLES else same_tree(x, y)
+    return around_x == around_y and \
+        same_tree(x, y, ("ImplicitCastExpr",) + (HOLES if x["kind"] in HOLES else ()))
 
 
 def wrapped(value, name):
@@ -552,11 +572,13 @@ def has_bound(j):
 
 
 def same_items(x, y):
-    """Whether two nodes of Clang's are lists of the same nodes: Clang copies the list that a GNU
-    range gives to each element, but not what is in it, and fills each copy with holes."""
+    """Whether two nodes of Clang's are lists of the same nodes, or updates with such lists: Clang
+    copies the list that a GNU range gives to each element, with the lists in it and the conversions
+    of whole structures, but nothing else, and fills each copy with holes."""
     (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
-    return around_x == around_y and x["kind"] == "InitListExpr" and \
-        same_tree(x, y, HOLES + ("InitListExpr",))
+    lists = ("InitListExpr", "DesignatedInitUpdateExpr")
+    return around_x == around_y and x["kind"] in lists and \
+        same_tree(x, y, lists + HOLES + ("ImplicitCastExpr",))
 
 
 class Converter:
@@ -619,9 +641,7 @@ class Converter:
         self.made += 1
         if not j:
             return Node("null")
-        if "associationKind" in j:
-            return self.association(j)
-        kind = j.get("kind", "without a kind")
+        kind = "Association" if "associationKind" in j else j.get("kind", "without a kind")
         node = Node(kind)
         fields = FIELDS.get(kind)
         if fields is None:
@@ -642,9 +662,40 @@ class Converter:
                 own(node, j, inner)
             else:
                 self.children(node, inner)
-        except (KeyError, IndexError, TypeError, ValueError) as e:
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as e:
             node.unknown.append(f"form ({type(e).__name__}: {e})")
         return node
+
+    def type_node(self, node, j):
+        """Look at a node of a type alone, which is in node, as left_out() does."""
+        node.unknown += [f"field {f}" for f in j if f not in TYPE_FIELDS]
+        type_of(j["type"])
+        for field in ("decl", "ownedTagDecl"):
+            if field in j:
+                check_reference(j[field])
+
+    def left_out(self, node, js):
+        """Look at the nodes js, which are in node and are not made as they are not compared: what
+        nobody knows in them is unknown in node."""
+        reader = Converter(self.target, self.major, lambda name: None, lambda text: None)
+        todo = list(js)
+        while todo:
+            j = todo.pop()
+            if not j:
+                continue
+            if is_type(j):
+                self.type_node(node, j)
+                todo += j.get("inner", [])
+                continue
+            if is_attribute(j):
+                j = {f: v for f, v in j.items() if f not in ("implicit", "inherited")}
+                trees = [reader.attribute(j)]
+            else:
+                trees = [reader.tree(j)]
+            while trees:
+                made = trees.pop()
+                node.unknown += made.unknown
+                trees += made.attrs + made.kids
 
     def spelling(self, value, what):
         """The text alone of a type, of what."""
@@ -666,6 +717,8 @@ class Converter:
                                            else f"the operand of a {node.kind}")
         elif value is True:
             node.keys[key] = "1"
+        elif value is not False:
+            raise ValueError(f"{key} {value}")
 
     def unwrapped(self, j):
         """What a wrapper stands for."""
@@ -673,7 +726,7 @@ class Converter:
         inner = j.get("inner", [])
         known = set(FIELDS[kind]) | {"id", "kind", "inner", "at"}
         if len(inner) != 1 or set(j) - known or \
-                kind != "ConstantExpr" and self.major < 23:
+                kind != "ConstantExpr" and self.major < 23 or not self.is_around(j, inner[0]):
             return {"kind": f"{kind} of an unknown form"}
         if kind == "ConstantExpr":
             self.count_rule("constant-expr")
@@ -683,29 +736,46 @@ class Converter:
             self.count_rule("struct-value-member")
         return inner[0]
 
+    @staticmethod
+    def is_around(j, inner):
+        """Whether the wrapper j has the type and the category of what is in it; a temporary object
+        is one where that is a value."""
+        category = inner.get("valueCategory")
+        if j["kind"] == "MaterializeTemporaryExpr" and category == "prvalue":
+            category = "xvalue"
+        return j.get("type") == inner.get("type") and j.get("valueCategory") == category
+
     def attributes(self, node, inner):
-        """Give node the attributes in inner, a list; return the rest of it."""
+        """Give node the attributes in inner, a list, but for those that are implicit or inherited;
+        return the rest of it."""
         rest = []
         for j in inner:
             if j and is_attribute(j):
-                attr = self.attribute(j)
-                if attr:
-                    node.attrs.append(attr)
+                # That of a pragma is implicit too.
+                if j.get("implicit") and j["kind"] != "LoopHintAttr" or j.get("inherited"):
+                    self.left_out(node, [j])
+                else:
+                    node.attrs.append(self.attribute(j))
             else:
                 rest.append(j)
         return rest
 
     def attribute(self, j):
-        """The node of an attribute, or None for one that is implicit or inherited; that of a pragma
-        is implicit too."""
+        """The node of an attribute."""
         kind = j["kind"]
-        if j.get("implicit") and kind != "LoopHintAttr" or j.get("inherited"):
-            return None
         self.made += 1
         node = Node("Attr")
-        name = ATTRIBUTES.get(kind) or kind[:-len("Attr")].lower()
-        node.keys["name"] = name
+        node.keys["name"] = ATTRIBUTES.get(kind) or kind[:-len("Attr")].lower()
+        try:
+            self.arguments(node, j, kind)
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as e:
+            node.unknown.append(f"form ({type(e).__name__}: {e})")
+        return node
+
+    def arguments(self, node, j, kind):
+        """Give the node of the attribute j the keys for what its kind has besides the name."""
         known = {"id", "kind", "at", "inner"} | ({"implicit"} if kind == "LoopHintAttr" else set())
+        expressions = [i for i in j.get("inner", []) if i]  # {} for `aligned` alone
         if kind in ATTRIBUTE_ARGUMENTS:
             field, key = ATTRIBUTE_ARGUMENTS[kind]
             known.add(field)
@@ -717,36 +787,24 @@ class Converter:
             if set(function) != {"id", "kind", "name", "type"} or \
                     function["kind"] != "FunctionDecl":
                 node.unknown.append("cleanup_function")
+            check_reference(function)
             node.keys["function"] = function["name"]
             node.keys["decl"] = address(function["id"])
         elif kind == "VisibilityAttr":
             known.add("visibility")
             self.count_hidden("the argument of a `visibility`")
         elif kind == "AlignedAttr":
-            if any(j.get("inner", [])):  # {} for `aligned` alone
-                node.keys["value"] = constant_in(j["inner"][0])
-                if node.keys["value"] is None:
+            if expressions:
+                node.keys["value"] = constant_in(expressions[0])
+                if node.keys["value"] is None or len(expressions) > 1:
                     node.unknown.append("alignment")
-        elif any(j.get("inner", [])):
-            self.count_hidden(f"the expressions in a `{name}`")
+        elif expressions:
+            self.count_hidden(f"the expressions in a `{node.keys['name']}`")
+        if expressions and (kind in ATTRIBUTE_ARGUMENTS or
+                            kind in ("CleanupAttr", "VisibilityAttr")):
+            node.unknown.append("expression")
         node.unknown += [f"field {f}" for f in j if f not in known]
-        return node
-
-    def association(self, j):
-        """The node of an association of a _Generic."""
-        node = Node("Association")
-        node.unknown += [f"field {f}" for f in j
-                         if f not in ("associationKind", "selected", "inner")]
-        inner = j["inner"]
-        if j["associationKind"] not in ("case", "default"):
-            node.unknown.append(f"associationKind {j['associationKind']}")
-        if j["associationKind"] == "case":
-            node.keys["type"] = type_of(inner[0]["type"])
-            inner = inner[1:]
-        if j.get("selected"):
-            node.keys["selected"] = "1"
-        self.children(node, inner)
-        return node
+        self.left_out(node, expressions)
 
     # The kinds that need more than FIELDS: each method is called with the node, its JSON and what
     # is in `inner`.
@@ -791,13 +849,15 @@ class Converter:
         self.children(node, self.attributes(node, inner))
 
     def CharacterLiteral(self, node, j, inner):
+        self.expect(inner, 0)
         # The 32 bits of the value, without a sign.
         value = j["value"]
         if not 0 <= value < 1 << 32:
             raise ValueError(value)
-        node.keys["value"] = value
+        node.keys["value"] = wrapped(value, node.keys["type"].desugared)
 
     def FloatingLiteral(self, node, j, inner):
+        self.expect(inner, 0)
         form = format_of(re.sub(r"\b(?:const|volatile) ", "", node.keys["type"].desugared),
                          self.target)
         if form is None:
@@ -805,6 +865,7 @@ class Converter:
         node.keys["bits"] = encode_float(j["value"], form)
 
     def StringLiteral(self, node, j, inner):
+        self.expect(inner, 0)
         prefix, units = decode_string(j["value"])
         node.keys["units"] = " ".join(f"{u:02x}" for u in units)
         if prefix:
@@ -813,8 +874,7 @@ class Converter:
     def DeclRefExpr(self, node, j, inner):
         self.expect(inner, 0)
         decl = j["referencedDecl"]
-        if set(decl) - {"id", "kind", "name", "type"}:
-            raise ValueError("an unknown field in referencedDecl")
+        check_reference(decl)
         node.keys["decl"] = address(decl["id"])
         node.keys["declkind"] = decl["kind"]
         node.keys["name"] = decl.get("name", "")
@@ -842,6 +902,7 @@ class Converter:
             values.append(value)
         if values[0] != values[1]:
             raise ValueError("the value of another operand")
+        self.left_out(node, inner[1:2])
         self.count_rule("opaque-value")
         self.children(node, [inner[0], inner[2], inner[3]])
 
@@ -853,6 +914,8 @@ class Converter:
         self.expect(inner, 0)
         if node.keys.pop("type")[:2] != (OVERLOADED,) * 2 or node.keys.pop("category") != "lvalue":
             raise ValueError("the type of an overloaded name")
+        for function in j.get("lookups", []):
+            check_reference(function)
         self.count_hidden("the functions of an overloaded name of which none was chosen")
 
     def AtomicExpr(self, node, j, inner):
@@ -863,12 +926,25 @@ class Converter:
         if inner[:len(control)] != control or not control:
             raise ValueError("the controlling expression")
         expressions = [i for i in control if not is_type(i)]
-        if len(expressions) > 1:
+        # The expression, with the type it has as a value, or a type alone.
+        if len(expressions) > 1 or expressions != control[:-1] and len(control) > 1:
             raise ValueError("the controlling expression")
+        self.left_out(node, control[len(expressions):])
         if not expressions:
             node.keys["controltype"] = self.spelling(control[0]["type"],
                                                      "the type in the place of a control")
         self.children(node, (expressions or [None]) + inner[len(control):])
+
+    def Association(self, node, j, inner):
+        if j["associationKind"] not in ("case", "default"):
+            raise ValueError(f"associationKind {j['associationKind']}")
+        if j["associationKind"] == "case":
+            if not is_type(inner[0]):
+                raise ValueError("an association without a type")
+            self.left_out(node, inner[:1])
+            node.keys["type"] = type_of(inner[0]["type"])
+            inner = inner[1:]
+        self.children(node, inner)
 
     def ChooseExpr(self, node, j, inner):
         self.expect(inner, 3)
@@ -883,12 +959,14 @@ class Converter:
             if self.major < 23 or not all(map(is_type, inner)):
                 raise ValueError("children")
             self.count_rule("type-trait-types")
+            self.left_out(node, inner)
 
     def InitListExpr(self, node, j, inner):
         if "field" in j:
             field = j["field"]
             if set(field) - {"name"} != {"id", "kind", "type"} or field["kind"] != "FieldDecl":
                 raise ValueError("field")
+            check_reference(field)
             node.keys["field"] = field["name"]
             node.keys["decl"] = address(field["id"])
         text = node.keys["type"].desugared
@@ -899,27 +977,24 @@ class Converter:
                 raise ValueError("array_filler of what is no array")
             self.children(node, inner)
             return
-        items = inner
-        filler = None
+        elements = [(i, i, item) for i, item in enumerate(inner)]
         if "array_filler" in j:
             if inner:
                 raise ValueError("array_filler beside inner")
-            filler, items = j["array_filler"][0], j["array_filler"][1:]
+            filler, *items = j["array_filler"]
+            elements = [(i, i, item) for i, item in enumerate(items)]
+            if len(items) < length:
+                elements.append((len(items), length - 1, filler))
+            elif not any(same_element(filler, wrapped_in(i)[0]) for i in items):
+                raise ValueError("a filler that is not one of the elements")
         # Elements after each other are one entry if they have one node or are not written.
         kids, keys = [], []
-        for i, item in enumerate(items):
+        for first, last, item in elements:
             if kids and same_element(kids[-1], item):
-                keys[-1]["last"] = i
+                keys[-1]["last"] = last
             else:
                 kids.append(item)
-                keys.append({"first": i, "last": i})
-        if filler is not None and len(items) < length:
-            last = wrapped_in(kids[-1])[0]["kind"] if kids else None
-            if last == filler["kind"] and last in HOLES:
-                keys[-1]["last"] = length - 1
-            else:
-                kids.append(filler)
-                keys.append({"first": len(items), "last": length - 1})
+                keys.append({"first": first, "last": last})
         for i, keys_of_one in enumerate(keys[1:], 1):
             keys_of_one["repeats"] = same_items(kids[i - 1], kids[i])
         self.children(node, kids, keys)
@@ -972,7 +1047,7 @@ class Converter:
             if j["kind"] != "ParmVarDecl" or \
                     set(j) - {"id", "kind", "at", "isImplicit", "type"}:
                 raise ValueError("an implicit parameter")
-            types.append(j["type"]["qualType"])
+            types.append(type_of(j["type"]).text)
         node.keys["implicit"] = f"({', '.join(types)}"
 
     def ParmVarDecl(self, node, j, inner):
@@ -987,15 +1062,20 @@ class Converter:
         t, bounds = rest[0], []
         while t is not None:
             kind, inner = t["kind"], t.get("inner", [])
+            self.type_node(node, t)
+            rest = inner
             if kind == "VariableArrayType":
                 bounds += [i for i in inner if i and not is_type(i)]
+                rest = [i for i in inner if i and is_type(i)]
             if kind in ("TypeOfExprType", "TypeOfType"):
                 self.count_hidden("the operand of a `typeof` in a typedef")
             if kind in ("TypedefType", "TypeOfExprType", "TypeOfType", "RecordType", "EnumType"):
+                self.left_out(node, rest)
                 break
             if kind == "FunctionProtoType" and any(map(has_bound, inner[1:])):
                 self.count_hidden("the bounds in the parameters of a function type in a typedef")
             t = next((i for i in inner if i and is_type(i)), None)
+            self.left_out(node, [i for i in rest if i is not t])
         self.children(node, bounds)
 
     def tag(self, node, j, inner):
@@ -1006,6 +1086,7 @@ class Converter:
     def RecordDecl(self, node, j, inner):
         rest = self.tag(node, j, inner)
         # Clang's own names of the members of anonymous ones.
+        self.left_out(node, [i for i in rest if i.get("kind") == "IndirectFieldDecl"])
         self.children(node, [i for i in rest if i.get("kind") != "IndirectFieldDecl"])
 
     def EnumDecl(self, node, j, inner):
@@ -1027,6 +1108,8 @@ class Converter:
         for constant in constants:
             expression = [i for i in constant.get("inner", []) if not is_attribute(i)]
             if expression:
+                self.expect(expression, 1)
+                self.left_out(node, expression)
                 value = constant_in(expression[0])
                 self.count_hidden("the expression of an enumerator")
                 if value is None:
@@ -1048,6 +1131,7 @@ class Converter:
         rest = self.attributes(node, inner)
         self.expect(rest, 1 if j.get("isBitfield") else 0)
         if rest:
+            self.left_out(node, rest)
             node.keys["width"] = constant_in(rest[0])
             self.count_hidden("the expression of the width of a bit-field")
 
@@ -1056,5 +1140,6 @@ class Converter:
         if len(inner) == 2 and inner[1]:
             if inner[1].get("kind") != "StringLiteral":
                 raise ValueError("the message")
+            self.left_out(node, inner[1:])
             self.count_hidden("the message of a _Static_assert")
         self.children(node, inner[:1])

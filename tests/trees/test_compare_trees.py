@@ -663,6 +663,36 @@ def test_other_files(c: Case) -> None:
     project(trees.replace("value=2", "value=5").replace("functions=2", "functions=3"),
             "a difference in a header, and a function that was not compared", 1,
             "2 functions of 3 and 3 declarations of 3 were compared or reported")
+    literal = "IntegerLiteral\ttype=int\tcategory=prvalue\tvalue=2"
+    unknown = "project.c: in_header: CompoundStmt/SwitchStmt/CompoundStmt/CaseStmt/ReturnStmt"
+    project(trees.replace(literal, literal.replace("Integer", "Unknown")),
+            "a node in a header that is not known", 1,
+            f"{unknown}/UnknownLiteral: unknown node UnknownLiteral: - | node UnknownLiteral\n",
+            "  DIFFERENT: unknown node UnknownLiteral of UnknownLiteral 1\n",
+            "in other files: in_header: ")
+    project(trees.replace("value=2", "value=2\tsurprise=1"), "a key in a header", 1,
+            f"{unknown}/IntegerLiteral: unknown key surprise: - | key surprise\n")
+    # After another difference, and in what is not compared because of it.
+    project(trees.replace("constant=1", "constant=1\tfirst=7").replace(
+        "value=2", "value=2\tsurprise=1"), "a key after a difference in a header", 1,
+            f"{unknown}/IntegerLiteral: unknown key surprise: - | key surprise\n")
+    switch = trees.replace("2\tSwitchStmt", "2\tWhileStmt", 1)
+    project(switch, "another statement in a header", 0,
+            "in other files: in_header: CompoundStmt/WhileStmt: kind: SwitchStmt | WhileStmt\n")
+    project(switch.replace("value=2", "value=2\tsurprise=1"), "a key in another statement", 1,
+            "project.c: in_header: CompoundStmt/WhileStmt: unknown key surprise: ")
+    for old, other, text_of_it in (
+            ('"IntegerLiteral"', '"UnknownLiteral"', "unknown node UnknownLiteral: "),
+            ('"value": "2"', '"surprise": 1, "value": "2"', "unknown field surprise: ")):
+        at = clang.rindex(old, 0, clang.index('"value": "2"') + 12)
+        c.write("captured/project.clang-18.json", clang[:at] + clang[at:].replace(old, other, 1))
+        project(trees, f"{other!r} in a header", 1, f"{unknown}/IntegerLiteral: {text_of_it}")
+        project(switch, f"{other!r} in another statement", 1, "in_header: CompoundStmt/WhileStmt: "
+                f"{text_of_it}")
+    c.write("captured/project.clang-18.json", clang.replace('"TypedefDecl"', '"UnknownDecl"'))
+    project(trees, "a declaration in a header that is not known", 1,
+            "project.c: unnamed UnknownDecl: UnknownDecl: unknown node UnknownDecl: ")
+    c.write("captured/project.clang-18.json", clang)
     project(trees.replace("value=4", "value=5"), "one in the project", 1,
             "project.c: in_project: CompoundStmt/", "  DIFFERENT: value of IntegerLiteral 1\n")
     lines = trees.splitlines(True)
@@ -1140,15 +1170,18 @@ def test_rules(_: Case) -> None:
 
 def test_nodes_near_rules(_: Case) -> None:
     """Nodes that subc's trees lack where a rule takes off those that only Clang has."""
-    for what, name, outer, inner, count, wanted in (
-            ("the conversion of an array that is used", "struct_value_used",
+    for what, capture, name, outer, inner, count, wanted in (
+            ("the conversion of an array that is used", "lists", "struct_value_used",
              "cast=ArrayToPointerDecay", "\tMemberExpr\ttype=int[2]", 4,
              "MemberExpr: kind: ImplicitCastExpr | MemberExpr"),
-            ("the whole of a structure that is changed", "struct_update",
+            ("the whole of a structure that is changed", "lists", "struct_update",
              "\tDesignatedInitUpdateExpr\t", "3\tInitListExpr\ttype=struct Inner", 1,
-             "kind: DesignatedInitUpdateExpr | InitListExpr")):
+             "kind: DesignatedInitUpdateExpr | InitListExpr"),
+            ("the conversion of a builtin function that is chosen", "builtins",
+             "builtin_not_chosen", "cast=BuiltinFnToFnPtr", "Expr\ttype=int (int)", 2,
+             "Expr: kind: ImplicitCastExpr | ")):
         for major in (18, 23):
-            clang, trees = texts("lists", major)
+            clang, trees = texts(capture, major)
             changed = lifted(trees, name, outer, inner)
             check(len(changed) == count, f"{what}: is there", str(len(changed)))
             for text in changed:
@@ -1182,13 +1215,54 @@ def test_ranges(_: Case) -> None:
     lines = clang.encode().split(b"\n")
     result = compare(lines, trees, 18)
     copies = result.not_in_subc["the list of another element of a GNU range"]
-    check(copies == 3, "the copies are counted", str(copies))
+    check(copies == 8, "the copies are counted", str(copies))
     at = clang.index('"name": "ranges"')
     first = clang.index('"value": "1"', at)
     second = clang.index('"value": "1"', first + 1)
     changed = clang[:second] + '"value": "9"' + clang[second + 12:]
     expect_found("the second element", differences(changed.encode().split(b"\n"), trees),
                  "InitListExpr: children: ")
+
+
+def split(trees: str, first: int, last: int, at: int) -> List[str]:
+    """What becomes of subc's trees if each entry that is a list for the elements first to last in
+    turn is two entries, equal ones, the second one from the element at on."""
+    lines, res = trees.splitlines(), []
+    for i, line in enumerate(lines):
+        if "\tInitListExpr\t" not in line or not line.endswith(f"\tfirst={first}\tlast={last}"):
+            continue
+        depth = int(line.split("\t")[0])
+        end = next(e for e in range(i + 1, len(lines))
+                   if lines[e].startswith("end") or int(lines[e].split("\t")[0]) <= depth)
+        start = line[:line.index("\tfirst=")]
+        changed = lines[:i] + [f"{start}\tfirst={first}\tlast={at - 1}"] + lines[i + 1:end] + \
+            [f"{start}\tfirst={at}\tlast={last}"] + lines[i + 1:]
+        changed[-1] = re.sub(r"nodes=\d+", f"nodes={len(changed) - 2}", changed[-1])
+        res.append("\n".join(changed) + "\n")
+    return res
+
+
+def test_range_in_two(_: Case) -> None:
+    """Two lists of subc's for the elements of a GNU range: what is in it would be evaluated
+    twice. After the first element there may be another list with the same items, which is
+    counted."""
+    for major in (18, 23):
+        clang, trees = texts("lists", major)
+        lines = clang.encode().split(b"\n")
+        what = "whether the first two lists of a GNU range have the same items"
+        known = compare(lines, trees, major).not_in_subc[what]
+        for first, last, at, count in ((0, 2, 2, 1), (0, 2, 1, 1), (0, 1, 1, 2)):
+            changed = split(trees, first, last, at)
+            check(len(changed) == count, f"entries for {first} to {last}", str(len(changed)))
+            for text in changed:
+                result = compare(lines, text, major)
+                shown_as = f"{first} to {last}, another one from {at}, Clang {major}"
+                if at > first + 1:
+                    check(list(result.kinds) == ["range of InitListExpr"], f"{shown_as}: is found",
+                          str(result.kinds))
+                else:
+                    check(not result.kinds and result.not_in_subc[what] > known,
+                          f"{shown_as}: is counted", str(result.kinds))
 
 
 def test_choice(_: Case) -> None:
@@ -1218,6 +1292,140 @@ def test_floats(_: Case) -> None:
             ("3.64519953188247460253E-4951", module.X87, "0" * 19 + "1")):
         got = encode(text, form)
         check(got == bits, f"the encoding of {text}", f"{got}, not {bits}")
+
+
+def test_unknown_forms(_: Case) -> None:
+    """Values and children of forms that the script does not know, and one that subc need not
+    know."""
+    inside = ', "inner": [{"kind": "NullStmt"}]'
+    for name, side, old, new, wanted in (
+            ("initializers", "subc", "bits=40200000", "bits=unknown", "bits: 40200000 | unknown"),
+            ("initializers", "subc", "bits=3ff8000000000000", "bits=unknown", "bits: 3ff800"),
+            ("expressions", "clang", '"isArrow": true', '"isArrow": "no"', "arrow no"),
+            ("expressions", "clang", '"value": 4294967295', f'"value": 4294967295{inside}',
+             "1 children"),
+            ("initializers", "clang", '"value": "2.5"', f'"value": "2.5"{inside}', "1 children"),
+            ("strings", "clang", '"value": "\\"abc\\""', f'"value": "\\"abc\\""{inside}',
+             "1 children"),
+            ("expressions", "clang", '"associationKind": "case"', '"associationKind": "other"',
+             "unknown form (ValueError: associationKind other)")):
+        clang, trees = texts(name)
+        what = f"{name}: {old!r} -> {new!r}"
+        text = trees if side == "subc" else clang
+        check(old in text, f"{what}: is there")
+        text = text.replace(old, new, 1)
+        clang, trees = (clang, text) if side == "subc" else (text, trees)
+        expect_found(what, differences(clang.encode().split(b"\n"), trees), wanted)
+
+
+def test_joined_elements(_: Case) -> None:
+    """The elements that are not written: they are one entry only as long as they are the same, and
+    what is not known in any of them is reported, in a file that is not judged too."""
+    category, unknown = '"valueCategory": "', '"surprise": 1, "valueCategory": "'
+    kind, other_type = '"kind": "ImplicitValueInitExpr"', '"qualType": "long"'
+    unread = "unknown field surprise: "
+    entries = "InitListExpr: children: "
+    for major in (18, 23):
+        clang, trees = texts("lists", major)
+        others = compare_trees.Result()
+        result = compare(clang.encode().split(b"\n"), trees, major, others=others)
+        check(not result.differences and not others.differences, "nothing is changed")
+        # Clang writes the filler first: that of two_holes stands for the last elements.
+        for name, which, element in (
+                ("two_holes", 2, "the second element"), ("two_holes", 0, "the filler"),
+                ("no_holes_after", 2, "the second list"),
+                ("no_holes_after", 0, "a filler that is not needed")):
+            for what, old, new, wanted in (
+                    ("the category", category + "prvalue", category + "lvalue", None),
+                    ("the type", '"qualType": "', None, None),
+                    ("the kind", kind, kind.replace("ImplicitValue", "No"), None),
+                    ("a kind that is not known", kind, kind.replace("Value", "X"), None),
+                    ("a field", category, unknown, unread),
+                    ("a field without a value", category, '"surprise": null, ' + category,
+                     unread)):
+                at = clang.index(f'"name": "{name}"')
+                for _ in range(which + 1):
+                    at = clang.index(kind, at) + 1
+                at = clang.index(old, at - 1)
+                end = clang.index('"', at + len(old)) + 1 if new is None else at + len(old)
+                changed = clang[:at] + (new or other_type) + clang[end:]
+                lines = changed.encode().split(b"\n")
+                shown_as = f"{what} of {element}, Clang {major}"
+                if "not needed" in element:
+                    wanted = "unknown form (ValueError: a filler that is not one of"
+                elif which:
+                    wanted = wanted or entries
+                expect_found(shown_as, differences(lines, trees, major), wanted or f"{name}: ")
+                if "field" in what or "not needed" in element or "not known" in what:
+                    others = compare_trees.Result()
+                    result = compare(lines, trees, major, others=others)
+                    check(any("unknown " in d.what for d in result.differences),
+                          f"{shown_as}: in a file that is not judged", str(result.kinds))
+
+
+def test_time_of_a_long_array(_: Case) -> None:
+    """The elements that are not written of a long array are one node, whatever their number."""
+    module = sys.modules["tree_clang"]
+    hole = {"id": "0x1", "kind": "ImplicitValueInitExpr", "at": 0, "type": {"qualType": "int"},
+            "valueCategory": "prvalue"}
+    one = {**hole, "id": "0x2", "kind": "IntegerLiteral", "value": "1"}
+    for n, items, wanted in ((10 ** 9, [], 2), (10 ** 9, [one], 3), (200001, [hole] * 200000, 2),
+                             (200002, [dict(hole) for _ in range(200000)] + [one], 4),
+                             (200000, [one] + [dict(hole) for _ in range(199999)], 3)):
+        converter = module.Converter("x86_64-linux-gnu", 18, str, str)
+        node = converter.tree({"id": "0x3", "kind": "InitListExpr", "valueCategory": "prvalue",
+                               "type": {"qualType": f"int[{n}]"}, "array_filler": [hole] + items})
+        check((converter.made, len(node.kids), node.unknown) == (wanted, wanted - 1, []),
+              f"int[{n}] with {len(items)} elements", f"{converter.made} {node.unknown}")
+    # A filler that is not what the elements before it are.
+    for field, value in (("valueCategory", "lvalue"), ("type", {"qualType": "long"}),
+                         ("kind", "NoInitExpr"), ("surprise", 1)):
+        node = module.Converter("x86_64-linux-gnu", 18, str, str).tree({
+            "id": "0x3", "kind": "InitListExpr", "valueCategory": "prvalue",
+            "type": {"qualType": "int[4]"}, "array_filler": [{**hole, field: value}, hole]})
+        check([(k.keys["first"], k.keys["last"]) for k in node.kids] == [(0, 0), (1, 3)] and
+              bool(node.kids[1].unknown) == (field == "surprise"), f"another {field} of a filler")
+
+
+def test_unknown_fields(_: Case) -> None:
+    """A field that nobody knows is unknown wherever it is: in each node and each type of the
+    captures, also in those that are not compared."""
+    module = sys.modules["tree_clang"]
+
+    def is_unknown(converter, declaration):
+        todo = [node for node, _ in converter.convert(declaration)]
+        while todo:
+            node = todo.pop()
+            if node.unknown:
+                return True
+            todo += node.kids + node.attrs
+        return False
+
+    count, kinds = 0, set()
+    for name in CAPTURES:
+        for major in (18, 23):
+            converter = module.Converter("x86_64-linux-gnu", major, str, str)
+            for _, declaration in mutations.declarations_of(to_lines(read_captured(name,
+                                                                                   major)[0])):
+                if declaration.get("isImplicit"):
+                    continue
+                check(not is_unknown(converter, declaration), f"{name}: nothing is unknown")
+                todo = [declaration]
+                while todo:
+                    j = todo.pop()
+                    if isinstance(j, list):
+                        todo += j
+                    if not isinstance(j, dict) or not j:
+                        continue
+                    todo += j.values()
+                    j["surprise"] = 1
+                    check(is_unknown(converter, declaration),
+                          f"{name}, Clang {major}, {declaration.get('name')}: a field in {j}")
+                    del j["surprise"]
+                    count += 1
+                    kinds.add(j.get("kind"))
+    check(count > 5000 and {"RecordType", "IndirectFieldDecl", "ConstantExpr"} <= kinds,
+          "the nodes are there", f"{count} {sorted(map(str, kinds))}")
 
 
 def test_strings(_: Case) -> None:

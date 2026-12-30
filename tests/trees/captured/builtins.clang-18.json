@@ -2176,6 +2176,366 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0xc7",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "builtin_not_chosen",
+      "mangledName": "builtin_not_chosen",
+      "type": {
+        "qualType": "int (void)"
+      },
+      "inner": [
+        {
+          "id": "0xc8",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0xc9",
+              "kind": "ReturnStmt",
+              "inner": [
+                {
+                  "id": "0xca",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "+",
+                  "inner": [
+                    {
+                      "id": "0xcb",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0xcc",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int (*)(int)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BuiltinFnToFnPtr",
+                          "inner": [
+                            {
+                              "id": "0xcd",
+                              "kind": "GenericSelectionExpr",
+                              "type": {
+                                "qualType": "<builtin fn type>"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0xce",
+                                  "kind": "IntegerLiteral",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1"
+                                },
+                                {
+                                  "id": "0x14",
+                                  "kind": "BuiltinType",
+                                  "type": {
+                                    "qualType": "int"
+                                  }
+                                },
+                                {
+                                  "associationKind": "case",
+                                  "selected": true,
+                                  "inner": [
+                                    {
+                                      "id": "0x14",
+                                      "kind": "BuiltinType",
+                                      "type": {
+                                        "qualType": "int"
+                                      }
+                                    },
+                                    {
+                                      "id": "0xcf",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "<builtin fn type>"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "referencedDecl": {
+                                        "id": "0xd0",
+                                        "kind": "FunctionDecl",
+                                        "name": "__builtin_abs",
+                                        "type": {
+                                          "qualType": "int (int)"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "associationKind": "default",
+                                  "inner": [
+                                    {
+                                      "id": "0xd1",
+                                      "kind": "ParenExpr",
+                                      "type": {
+                                        "qualType": "<builtin fn type>"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "inner": [
+                                        {
+                                          "id": "0xd2",
+                                          "kind": "DeclRefExpr",
+                                          "type": {
+                                            "qualType": "<builtin fn type>"
+                                          },
+                                          "valueCategory": "prvalue",
+                                          "referencedDecl": {
+                                            "id": "0xd3",
+                                            "kind": "FunctionDecl",
+                                            "name": "__builtin_labs",
+                                            "type": {
+                                              "qualType": "long (long)"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0xd4",
+                          "kind": "UnaryOperator",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "isPostfix": false,
+                          "opcode": "-",
+                          "inner": [
+                            {
+                              "id": "0xd5",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "1"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "0xd6",
+                      "kind": "CallExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0xd7",
+                          "kind": "ImplicitCastExpr",
+                          "type": {
+                            "qualType": "int (*)(int)"
+                          },
+                          "valueCategory": "prvalue",
+                          "castKind": "BuiltinFnToFnPtr",
+                          "inner": [
+                            {
+                              "id": "0xd8",
+                              "kind": "ChooseExpr",
+                              "type": {
+                                "qualType": "<builtin fn type>"
+                              },
+                              "valueCategory": "prvalue",
+                              "inner": [
+                                {
+                                  "id": "0xd9",
+                                  "kind": "ConstantExpr",
+                                  "type": {
+                                    "qualType": "int"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "value": "1",
+                                  "inner": [
+                                    {
+                                      "id": "0xda",
+                                      "kind": "IntegerLiteral",
+                                      "type": {
+                                        "qualType": "int"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "value": "1"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "0xdb",
+                                  "kind": "DeclRefExpr",
+                                  "type": {
+                                    "qualType": "<builtin fn type>"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "referencedDecl": {
+                                    "id": "0xd0",
+                                    "kind": "FunctionDecl",
+                                    "name": "__builtin_abs",
+                                    "type": {
+                                      "qualType": "int (int)"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "0xdc",
+                                  "kind": "UnaryOperator",
+                                  "type": {
+                                    "qualType": "<builtin fn type>"
+                                  },
+                                  "valueCategory": "prvalue",
+                                  "isPostfix": false,
+                                  "opcode": "__extension__",
+                                  "canOverflow": false,
+                                  "inner": [
+                                    {
+                                      "id": "0xdd",
+                                      "kind": "DeclRefExpr",
+                                      "type": {
+                                        "qualType": "<builtin fn type>"
+                                      },
+                                      "valueCategory": "prvalue",
+                                      "referencedDecl": {
+                                        "id": "0xd3",
+                                        "kind": "FunctionDecl",
+                                        "name": "__builtin_labs",
+                                        "type": {
+                                          "qualType": "long (long)"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "0xde",
+                          "kind": "UnaryOperator",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "isPostfix": false,
+                          "opcode": "-",
+                          "inner": [
+                            {
+                              "id": "0xdf",
+                              "kind": "IntegerLiteral",
+                              "type": {
+                                "qualType": "int"
+                              },
+                              "valueCategory": "prvalue",
+                              "value": "1"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xd0",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "isUsed": true,
+      "name": "__builtin_abs",
+      "mangledName": "__builtin_abs",
+      "type": {
+        "qualType": "int (int)"
+      },
+      "storageClass": "extern",
+      "inner": [
+        {
+          "id": "0xe0",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "int"
+          }
+        },
+        {
+          "id": "0xe1",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        },
+        {
+          "id": "0xe2",
+          "kind": "NoThrowAttr",
+          "implicit": true
+        },
+        {
+          "id": "0xe3",
+          "kind": "ConstAttr",
+          "implicit": true
+        }
+      ]
+    },
+    {
+      "id": "0xd3",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "isImplicit": true,
+      "isUsed": true,
+      "name": "__builtin_labs",
+      "mangledName": "__builtin_labs",
+      "type": {
+        "qualType": "long (long)"
+      },
+      "storageClass": "extern",
+      "inner": [
+        {
+          "id": "0xe4",
+          "kind": "ParmVarDecl",
+          "type": {
+            "qualType": "long"
+          }
+        },
+        {
+          "id": "0xe5",
+          "kind": "BuiltinAttr",
+          "implicit": true
+        },
+        {
+          "id": "0xe6",
+          "kind": "NoThrowAttr",
+          "implicit": true
+        },
+        {
+          "id": "0xe7",
+          "kind": "ConstAttr",
+          "implicit": true
+        }
+      ]
     }
   ]
 }

@@ -9,3 +9,4 @@ int expressions(int shadowed, struct Point *s, __builtin_va_list list) {
   shadowed = __builtin_offsetof(struct Point, u.i) + _Alignof(Number) + sizeof bound;
   return __builtin_types_compatible_p(int, Number) + __builtin_va_arg(list, int);
 }
+unsigned characters(void) { return '\377' + U'\xffffffff'; }

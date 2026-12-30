@@ -107,8 +107,9 @@ RULES = [
     Rule("compute-qualifiers", "Clang does the `+=` and `-=` of a qualified pointer in the type of "
          "that object, qualifiers too; in subc in the type of its value", ALL,
          ("CompoundAssignOperator",), ALL, "compute"),
-    Rule("builtin-fn-type", "a reference to a builtin that is only there to be called has no type "
-         "of a function in Clang; `decltype` has it, and is compared", ALL,
+    Rule("builtin-fn-type", "a reference to a builtin that is only there to be called, or in an "
+         "arm that is not chosen, has no type of a function in Clang; `decltype` has it, and is "
+         "compared", ALL,
          ("DeclRefExpr", "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
          "type"),
     Rule("builtin-nonnull", "Clang 23 writes twice `_Nonnull` at a parameter of a library function "
@@ -336,6 +337,15 @@ def is_selection(parent, child):
         kind == "GenericSelectionExpr" and "selected" in child.keys
 
 
+def is_other_arm(parent, child):
+    """Whether a node is the arm of a `_Generic` or a `__builtin_choose_expr` that is not chosen."""
+    return parent.kind == "GenericSelectionExpr" and child.kind == "Association" and \
+        "selected" not in child.keys or \
+        parent.kind == "ChooseExpr" and any(
+            kid is child and str(3 - i) == parent.keys.get("chosen")
+            for i, kid in enumerate(parent.kids[1:], 1))
+
+
 def selected(node):
     """What a node is under those of is_selection()."""
     while True:
@@ -393,16 +403,21 @@ class NodeRules:
         """Count nodes of a side (0 for Clang's) that a rule passes over."""
         self.walked[side] += nodes
 
-    def leave_out(self, frame, side, root, why):
-        """Pass over a node of a side (0 for Clang's) with all that is in it, which is counted as
-        why; what no table has is still a difference."""
-        todo = [root]
+    def pass_over(self, frame, side, nodes):
+        """Pass over nodes of a side (0 for Clang's) with all that is in them; what no table has is
+        reported at the frame."""
+        todo = list(nodes)
         while todo:
             node = todo.pop()
             for what in node.unknown:
-                self.report(frame, f"unknown {what}", *((None, what) if side else (what, None)))
+                self.unread(frame, side, what)
             todo += node.kids + node.attrs
-        self.skip(side, count_nodes(root))
+            self.skip(side)
+
+    def leave_out(self, frame, side, root, why):
+        """Pass over a node of a side (0 for Clang's) with all that is in it, which is counted as
+        why."""
+        self.pass_over(frame, side, [root])
         (self.result.not_in_clang if side else self.result.not_in_subc)[why] += 1
 
     def strip(self, frame, side, name):
@@ -413,7 +428,7 @@ class NodeRules:
         for key in PLACE_KEYS & node.keys.keys():
             operand.keys[key] = node.keys[key]
         for what in node.unknown:
-            self.report(frame, f"unknown {what}", *((None, what) if side else (what, None)))
+            self.unread(frame, side, what)
         if side:
             frame.b = operand
         else:
@@ -585,7 +600,7 @@ class NodeRules:
                 self.is_initialized(a.keys["type"], b.keys["init"]):
             del string.keys["first"], string.keys["last"]
             for what in a.unknown:
-                self.report(frame, f"unknown {what}", what, None)
+                self.unread(frame, 0, what)
             self.rule("string-braces", frame)
             frame.a = string
             self.skip(0)
