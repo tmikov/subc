@@ -125,6 +125,13 @@ void varargs(int n, ...) {
   __builtin_va_list *pp = &ap;
   __builtin_va_arg(*pp, long);
 }
+void selected_varargs(int n, ...) {
+  __builtin_va_list ap, ap2;
+  (__extension__ __builtin_va_start)(ap, n);
+  (_Generic(0, int: __builtin_va_copy))(ap2, ap);
+  (__builtin_choose_expr(1, __builtin_va_end, 0))(ap);
+  (__extension__(__builtin_va_end))(ap2);
+}
 void passes(__builtin_va_list ap);
 void takes_ap(__builtin_va_list ap) {
   __builtin_va_arg(ap, int);

@@ -48,5 +48,7 @@ void builtins(char *a, const char *b) {
   (__extension__ __builtin_abs)(i);
   (_Generic(0, int: __builtin_popcount))(i);
   (__builtin_choose_expr(1, __builtin_assume_aligned, 0))(a, 8);
+  (__extension__ __builtin_classify_type)(d);
+  (_Generic(0, int: __builtin_classify_type))(arr);
   __builtin_unreachable();
 }

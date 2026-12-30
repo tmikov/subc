@@ -189,3 +189,14 @@ void sync_builtins(void) {
   __sync_swap(&i, 1);
   __sync_fetch_and_nand(&i, 1);
 }
+
+// Builtins that are given by what selects them.
+void selected_builtins(char *flag) {
+  (__extension__ __c11_atomic_store)(&ai, 1, 0);
+  (_Generic(0, int: __c11_atomic_fetch_add, default: 0))(&ai, 1, 0);
+  (__builtin_choose_expr(1, __atomic_fetch_add, 0))(&i, 1, 0);
+  (__builtin_choose_expr(1, (__extension__ __atomic_load_n), 0))(&i, 0);
+  (_Generic(0, int: __c11_atomic_compare_exchange_weak))(&ai, &i, 1, 2, 0);
+  (__extension__ __atomic_test_and_set)(flag, 5);
+  (_Generic(0, int: __atomic_clear))(flag, 5);
+}
