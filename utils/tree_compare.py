@@ -17,7 +17,7 @@ from collections import Counter, namedtuple
 from tree_clang import TAG_PLACE_RE, TreeError, Type, array_length
 from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUALIFIER_RE, QUALIFIER,
                         RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
-                        VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, dropped_attributes,
+                        VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
                         function_named, plain_unnamed, without_parens)
 
 INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
@@ -764,7 +764,7 @@ class Comparison(NodeRules):
             rest.remove(left)
             self.compare_attribute(frame, left, right)
         for left in rest:
-            if left.keys["name"] in dropped_attributes():
+            if drops_attribute(left.keys["name"], frame.a.kind):
                 self.rule("dropped-attribute", frame)
             else:
                 self.report(frame, "attribute", left.keys["name"], None)

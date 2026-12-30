@@ -225,6 +225,125 @@
     },
     {
       "id": "0x1f",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "kept_object",
+      "mangledName": "kept_object",
+      "type": {
+        "qualType": "int"
+      },
+      "inner": [
+        {
+          "id": "0x20",
+          "kind": "AnnotateAttr"
+        }
+      ]
+    },
+    {
+      "id": "0x21",
+      "kind": "FunctionDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "dropped_parameter",
+      "mangledName": "dropped_parameter",
+      "type": {
+        "qualType": "void (int)"
+      },
+      "inner": [
+        {
+          "id": "0x22",
+          "kind": "ParmVarDecl",
+          "isUsed": true,
+          "name": "p",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x23",
+              "kind": "AnnotateAttr"
+            }
+          ]
+        },
+        {
+          "id": "0x24",
+          "kind": "CompoundStmt",
+          "inner": [
+            {
+              "id": "0x25",
+              "kind": "DeclStmt",
+              "inner": [
+                {
+                  "id": "0x26",
+                  "kind": "VarDecl",
+                  "name": "kept_local",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "inner": [
+                    {
+                      "id": "0x27",
+                      "kind": "AnnotateAttr"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x28",
+              "kind": "AttributedStmt",
+              "inner": [
+                {
+                  "id": "0x29",
+                  "kind": "SuppressAttr"
+                },
+                {
+                  "id": "0x2a",
+                  "kind": "BinaryOperator",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "opcode": "=",
+                  "inner": [
+                    {
+                      "id": "0x2b",
+                      "kind": "DeclRefExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "lvalue",
+                      "referencedDecl": {
+                        "id": "0x22",
+                        "kind": "ParmVarDecl",
+                        "name": "p",
+                        "type": {
+                          "qualType": "int"
+                        }
+                      }
+                    },
+                    {
+                      "id": "0x2c",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x2d",
       "kind": "FunctionDecl",
       "loc": {
         "offset": 1
@@ -236,7 +355,7 @@
       },
       "inner": [
         {
-          "id": "0x20",
+          "id": "0x2e",
           "kind": "ParmVarDecl",
           "isUsed": true,
           "name": "n",
@@ -245,20 +364,20 @@
           }
         },
         {
-          "id": "0x21",
+          "id": "0x2f",
           "kind": "CompoundStmt",
           "inner": [
             {
-              "id": "0x22",
+              "id": "0x30",
               "kind": "AttributedStmt",
               "inner": [
                 {
-                  "id": "0x23",
+                  "id": "0x31",
                   "kind": "LoopHintAttr",
                   "implicit": true,
                   "inner": [
                     {
-                      "id": "0x24",
+                      "id": "0x32",
                       "kind": "IntegerLiteral",
                       "type": {
                         "qualType": "int"
@@ -269,7 +388,7 @@
                   ]
                 },
                 {
-                  "id": "0x25",
+                  "id": "0x33",
                   "kind": "LoopHintAttr",
                   "implicit": true,
                   "inner": [
@@ -277,11 +396,11 @@
                   ]
                 },
                 {
-                  "id": "0x26",
+                  "id": "0x34",
                   "kind": "WhileStmt",
                   "inner": [
                     {
-                      "id": "0x27",
+                      "id": "0x35",
                       "kind": "UnaryOperator",
                       "type": {
                         "qualType": "int"
@@ -291,14 +410,14 @@
                       "opcode": "--",
                       "inner": [
                         {
-                          "id": "0x28",
+                          "id": "0x36",
                           "kind": "DeclRefExpr",
                           "type": {
                             "qualType": "int"
                           },
                           "valueCategory": "lvalue",
                           "referencedDecl": {
-                            "id": "0x20",
+                            "id": "0x2e",
                             "kind": "ParmVarDecl",
                             "name": "n",
                             "type": {
@@ -309,7 +428,7 @@
                       ]
                     },
                     {
-                      "id": "0x29",
+                      "id": "0x37",
                       "kind": "NullStmt"
                     }
                   ]
@@ -321,7 +440,7 @@
       ]
     },
     {
-      "id": "0x2a",
+      "id": "0x38",
       "kind": "EmptyDecl",
       "loc": {
         "offset": 1

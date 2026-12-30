@@ -160,7 +160,16 @@ NEAREST = {
         ("attributes", 18, "subc", "dropped_attribute", "name=packed", "name=annotate",
          "FieldDecl: attribute: packed | -"),
         ("attributes", 18, "subc", "dropped_and_kept", "name=pure", "name=hot",
-         "FunctionDecl: attribute: pure | -")],
+         "FunctionDecl: attribute: pure | -"),
+        # What subc keeps where it is, and drops elsewhere.
+        ("attributes", 18, "subc", "dropped_and_kept", "name=hot", "name=pure",
+         "FunctionDecl: attribute: hot | -"),
+        ("attributes", 23, "subc", "kept_object", "name=annotate", "name=common",
+         "VarDecl: attribute: annotate | -"),
+        ("attributes", 18, "subc", "dropped_parameter", "name=annotate", "name=common",
+         "VarDecl: attribute: annotate | -"),
+        ("attributes", 18, "subc", "dropped_parameter", "name=suppress", "name=fallthrough",
+         "AttributedStmt: attribute: suppress | -")],
     "noreturn-conversion": [
         ("types", 18, "clang", "noreturn_conversion", '"castKind": "BitCast"', '"castKind": "NoOp"',
          "ImplicitCastExpr: "),

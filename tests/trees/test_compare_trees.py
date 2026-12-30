@@ -794,18 +794,44 @@ def test_members(_: Case) -> None:
 
 
 def test_attribute_table(_: Case) -> None:
-    """The attributes that may be missing in subc's dump are those that src/attrs.def drops."""
-    dropped = sys.modules["tree_rules"].dropped_attributes()
+    """The attributes that may be missing in subc's dump are those that src/attrs.def drops, and not
+    on a function, an object or a statement that keeps them."""
+    drops = sys.modules["tree_rules"].drops_attribute
     with open(os.path.join(UTILS, "..", "src", "attrs.def"), encoding="utf-8") as f:
         text = re.sub(r"(?m)^\s*(///?|#).*$", "", f.read())
-    entries = [[w.strip() for w in e.split(",")[:3]] for e in text.split("ATTR(")[1:]]
+    entries = [[w.strip() for w in e.split(",")[:4]] for e in text.split("ATTR(")[1:]]
     check(len(entries) > 200, "the table is read", str(len(entries)))
-    for name, _, action in entries:
+    for name, _, action, flags in entries:
         check(action in ("ACT", "REJECT", "DROP", "IGNORE"), f"the action of {name}", action)
-        there = name.lower().replace("_", "") in dropped
-        check(there == (action in ("DROP", "IGNORE")), f"{name}, {action}, may be missing", there)
-    check("packed" not in dropped and "aligned" not in dropped and "annotate" in dropped,
-          "what is known of some")
+        flags = [w.strip() for w in flags.split("|")]
+        check(all(re.fullmatch(r"0|F_[A-Z0-9_]+", w) for w in flags), f"the flags of {name}", flags)
+        dropped = action in ("DROP", "IGNORE")
+        for kind, kept in (("FunctionDecl", "F_KEPT_FUNCTION" in flags),
+                           ("VarDecl", "F_KEPT_OBJECT" in flags), ("AttributedStmt", True),
+                           ("ParmVarDecl", False), ("FieldDecl", False), ("TypedefDecl", False),
+                           ("RecordDecl", False), ("EnumDecl", False), ("EnumConstantDecl", False),
+                           ("LabelStmt", False)):
+            check(drops(name.lower().replace("_", ""), kind) == (dropped and not kept),
+                  f"{name}, {action}, may be missing at a {kind}")
+    for name, kind, expected in (
+            ("packed", "FieldDecl", False), ("aligned", "VarDecl", False),
+            ("annotate", "FieldDecl", True), ("annotate", "VarDecl", False),
+            ("hot", "FunctionDecl", False), ("common", "VarDecl", False),
+            ("common", "FunctionDecl", True), ("nosuchname", "FieldDecl", False)):
+        check(drops(name, kind) == expected, f"what is known of {name} at a {kind}")
+    read, error = sys.modules["tree_rules"].read_attributes, sys.modules["tree_clang"].TreeError
+    table = "ATTR(a_b, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, X, 0, 0, 0)\n" \
+        "ATTR(\n    __a,\n    OTHER,\n    IGNORE,\n    0,\n    X, 0, 0, 0)\n"
+    check(read(table) == {"ab": {"FunctionDecl", "VarDecl"}, "a": set()}, "a small table")
+    check(read(table + "ATTR(a, PURE, ACT, 0, X, 0, 0, 0)\n") == {"ab": {"FunctionDecl", "VarDecl"}},
+          "a name that is there twice, and not dropped once")
+    for old, new in (("F_KEPT_OBJECT", "F_OBJECT"), ("F_KEPT_FUNCTION", "F_FUNCTION"),
+                     ("DROP", "LEAVE"), ("    0,", "    0 + 1,")):
+        try:
+            read(table.replace(old, new))
+            check(False, f"a table with {new!r} for {old!r} is an error")
+        except error:
+            pass
 
 
 def test_rule_misused(_: Case) -> None:

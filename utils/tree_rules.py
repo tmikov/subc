@@ -111,8 +111,8 @@ RULES = [
          "a string there", ALL, ("CompoundLiteralExpr", "ParenExpr"),
          ("VarDecl", "CompoundLiteralExpr", "ParenExpr"), "category"),
     # Attributes
-    Rule("dropped-attribute", "subc drops the attribute, as src/attrs.def says: DROP or IGNORE",
-         ALL, ALL, ALL, "attribute"),
+    Rule("dropped-attribute", "subc drops the attribute, as src/attrs.def says: DROP or IGNORE, "
+         "without the flag that it is kept on a function or an object if it is on one", ALL, ALL, ALL, "attribute"),
     Rule("label-attribute", "Clang 18's output does not have the attributes of a label", OLD,
          ("LabelStmt",), ALL, "attribute"),
     # A node of one side
@@ -178,23 +178,46 @@ TYPE_SOURCES = {"ParenExpr": (0,), "ImplicitCastExpr": (0,), "UnaryOperator": (0
 
 ATTRIBUTE_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src",
                                "attrs.def")
-ATTRIBUTE_RE = re.compile(r"(?m)^ATTR\(\s*(\w+),\s*\w+,\s*(\w+),")
+ATTRIBUTE_RE = re.compile(r"(?m)^ATTR\(\s*\w+,\s*\w+,\s*(\w+),\s*([\w\s|]+),")
+ATTRIBUTE_NAME_RE = re.compile(r"(?m)^ATTR\(\s*(\w+)")
+# The flags of an attribute with the action DROP that sema keeps on a declaration of a kind.
+KEPT_FLAGS = {"F_KEPT_FUNCTION": "FunctionDecl", "F_KEPT_OBJECT": "VarDecl"}
 
 
 @lru_cache(maxsize=None)
-def dropped_attributes():
-    """The attributes that subc drops, named as tree_clang.py names those of Clang: in lower case,
-    without `_`. Raises TreeError if its table cannot be read."""
-    actions = {}
+def attribute_table():
+    """What read_attributes() makes of src/attrs.def. Raises TreeError if it cannot be read."""
     try:
         with open(ATTRIBUTE_TABLE, encoding="utf-8") as f:
-            for name, action in ATTRIBUTE_RE.findall(f.read()):
-                actions.setdefault(name.lower().replace("_", ""), set()).add(action)
+            return read_attributes(f.read())
     except OSError as e:
         raise TreeError(f"cannot read subc's table of the attributes: {e}") from None
-    if not actions or not set().union(*actions.values()) <= {"ACT", "REJECT", "DROP", "IGNORE"}:
+
+
+def read_attributes(text):
+    """For each attribute that subc drops by the text of its table, named as tree_clang.py names
+    those of Clang (in lower case, without `_`), the kinds of the nodes on which it keeps it all the
+    same. Raises TreeError if the text has another form."""
+    names, entries = ATTRIBUTE_NAME_RE.findall(text), ATTRIBUTE_RE.findall(text)
+    flags = {w for _, said in entries for w in re.findall(r"\w+", said)}
+    if len(names) != len(entries) or not KEPT_FLAGS.keys() <= flags or \
+            not {action for action, _ in entries} <= {"ACT", "REJECT", "DROP", "IGNORE"}:
         raise TreeError(f"{ATTRIBUTE_TABLE} has another form than this script knows")
-    return frozenset(n for n, said in actions.items() if said <= {"DROP", "IGNORE"})
+    kept, others = {}, set()
+    for name, (action, said) in zip(names, entries):
+        name = name.lower().replace("_", "")
+        if action not in ("DROP", "IGNORE"):
+            others.add(name)
+        kept.setdefault(name, set()).update(
+            kind for flag, kind in KEPT_FLAGS.items() if flag in re.findall(r"\w+", said))
+    return {name: kinds for name, kinds in kept.items() if name not in others}
+
+
+def drops_attribute(name, kind):
+    """Whether subc drops the attribute with that name (as in attribute_table()) on a node of the
+    kind: Sema_actOnAttr() decides for a declaration. A statement keeps each that can be on it."""
+    kept = attribute_table().get(name)
+    return kept is not None and kind != "AttributedStmt" and kind not in kept
 
 
 # ---------------------------------------------------------------------------------------------
