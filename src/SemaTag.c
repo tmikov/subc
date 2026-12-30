@@ -31,13 +31,11 @@ void Sema_doneTags(Sema *s) {
   GrowableBuffer_done(&t->children_);
 }
 
-void Sema_addTagChild(Sema *s, Decl *d) {
-  GrowableBuffer *gb = &s->tags_.frames_;
-  if (!gb->used)
-    return;
-  const TagFrame *f = Sema_tagFrame(s);
-  if (QualType_kind(f->type) != TY_ENUM)
-    GrowableBuffer_append(&s->tags_.children_, &d, sizeof(d));
+bool Sema_addTagChild(Sema *s, Decl *d) {
+  if (!s->tags_.frames_.used || QualType_kind(Sema_tagFrame(s)->type) == TY_ENUM)
+    return false;
+  GrowableBuffer_append(&s->tags_.children_, &d, sizeof(d));
+  return true;
 }
 
 void Sema_setTagChildren(Sema *s, Decl *tag, Decl *const *children, size_t count) {
@@ -403,8 +401,9 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
   if (!TagType_decl(type))
     TagType_setDecl(type, d);
   ScopeKind scope = Scope_currentKind(&s->scopes);
-  if ((name || kind == TY_ENUM) && !prev &&
-      (scope == SCOPE_PROTOTYPE || scope == SCOPE_DECLARATION_LIST)) {
+  bool isParameterScope =
+      scope == SCOPE_PROTOTYPE || scope == SCOPE_TYPE_PROTOTYPE || scope == SCOPE_DECLARATION_LIST;
+  if ((name || kind == TY_ENUM) && !prev && isParameterScope) {
     StringBuffer sb;
     StringBuffer_init(&sb);
     appendTagTypeQuoted(s, type, nameRange.start, &sb);
@@ -421,9 +420,10 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
   else
     Scope_recordHidden(&s->scopes, d);
   // C has no scope for members: a tag declared in a member's type is declared where the record
-  // is, and is one of the record's children (but in a prototype, which is a scope of its own).
-  if (scope != SCOPE_PROTOTYPE)
-    Sema_addTagChild(s, d);
+  // is, and is one of the record's children (but not in the parameters of a declared function,
+  // where Clang has none of the tags in its tree).
+  if (scope != SCOPE_PROTOTYPE && !Sema_addTagChild(s, d))
+    Scope_listTag(&s->scopes, d);
   // Those of a definition are taken when its body starts.
   if (head->use != TAG_DEFINITION && head->attrs.first) {
     Decl *first = TagType_decl(type);

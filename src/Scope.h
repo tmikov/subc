@@ -31,8 +31,11 @@ typedef enum ScopeKind {
   /// A selection or iteration statement, or the statement in one (C11 6.8.4p3, 6.8.5p5), which are
   /// blocks of the standard without being written `{ }`.
   SCOPE_CONTROL,
-  /// The parameters of a function declarator that is not part of a definition.
+  /// The parameters of the function that a declaration declares, before the body of a definition.
   SCOPE_PROTOTYPE,
+  /// The parameters of a function type that is only a part of the declared type or of a type name:
+  /// those of `typedef void F(int);`, `int (*p)(int);`, of a parameter, or in `(void (*)(int))q`.
+  SCOPE_TYPE_PROTOTYPE,
   /// The declaration list of a definition with an identifier list (C11 6.9.1p6).
   SCOPE_DECLARATION_LIST,
 } ScopeKind;
@@ -45,7 +48,8 @@ typedef struct ScopeFrame {
   size_t start_;
 } ScopeFrame;
 
-/// A tag declared in the declaration list of a function definition.
+/// A tag declared at file scope, but in a scope of its own that is not that of a function's
+/// parameters (see Scope_listTag()).
 typedef struct ListedTag {
   /// The declaration.
   Decl *decl;
@@ -66,7 +70,7 @@ typedef struct Scopes {
   VoidVector visible_;
   /// vector<Decl *>: the declarations of the file scope, in order, the hidden ones included.
   VoidVector fileDecls_;
-  /// vector<ListedTag>: the tags of the declaration lists, in order, the hidden ones included.
+  /// vector<ListedTag>: the tags given to Scope_listTag() at file scope, in order.
   GrowableBuffer listedTags_;
 } Scopes;
 
@@ -169,11 +173,20 @@ size_t Scope_fileDeclCount(const Scopes *scopes);
 ///   included.
 Decl *Scope_fileDecl(const Scopes *scopes, size_t i);
 
+/// Record a tag just declared in the current scope for Scope_listedTags(), if that is the scope of
+/// a declaration list (SCOPE_DECLARATION_LIST) or of the parameters of a type
+/// (SCOPE_TYPE_PROTOTYPE), and no block is open. It is not visible at file scope, but Clang has it
+/// among the declarations there, as it has none of those in the parameters of a declared function.
+///
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \param d The tag, visible or hidden, not one declared in the braces of a structure or union
+///   (must not be NULL).
+void Scope_listTag(Scopes *scopes, Decl *d);
+
 /// \param scopes The stack (must not be NULL).
 /// \param count Set to the number of tags.
-/// \return the tags declared in the declaration lists of functions (SCOPE_DECLARATION_LIST), which
-///   are no declarations of the file scope, in the order they were made; valid until the next
-///   declaration.
+/// \return the tags recorded by Scope_listTag(), which are no declarations of the file scope, in
+///   the order they were made; valid until the next one is recorded.
 const ListedTag *Scope_listedTags(const Scopes *scopes, size_t *count);
 
 /// \param scopes The stack (must not be NULL).

@@ -80,12 +80,8 @@ ScopeKind Scope_currentKind(const Scopes *scopes) {
 /// \param scopes The stack.
 /// \param d The declaration.
 static void record(Scopes *scopes, Decl *d) {
-  if (scopes->depth_ == 1) {
+  if (scopes->depth_ == 1)
     VoidVector_pushBack(&scopes->fileDecls_, d);
-  } else if (d->kind == DECL_TAG && Scope_currentKind(scopes) == SCOPE_DECLARATION_LIST) {
-    ListedTag listed = {d, scopes->fileDecls_.size};
-    GrowableBuffer_append(&scopes->listedTags_, &listed, sizeof(listed));
-  }
 }
 
 void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns) {
@@ -174,6 +170,19 @@ size_t Scope_fileDeclCount(const Scopes *scopes) {
 Decl *Scope_fileDecl(const Scopes *scopes, size_t i) {
   assert(i < scopes->fileDecls_.size && "index out of range");
   return scopes->fileDecls_.data[i];
+}
+
+void Scope_listTag(Scopes *scopes, Decl *d) {
+  assert(d->kind == DECL_TAG && "not a tag");
+  ScopeKind kind = Scope_currentKind(scopes);
+  if (kind != SCOPE_DECLARATION_LIST && kind != SCOPE_TYPE_PROTOTYPE)
+    return;
+  for (size_t i = 1; i < scopes->depth_; ++i) {
+    if (scopes->frames_[i].kind_ == SCOPE_BLOCK)
+      return;
+  }
+  ListedTag listed = {d, scopes->fileDecls_.size};
+  GrowableBuffer_append(&scopes->listedTags_, &listed, sizeof(listed));
 }
 
 const ListedTag *Scope_listedTags(const Scopes *scopes, size_t *count) {

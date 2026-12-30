@@ -40,16 +40,19 @@
 /// or a tag have the same one, in blocks too; each member of a structure or union has one, and a
 /// label has one as well (`label=`). A number may stand for a declaration that has no line: a
 /// builtin function, a member of a built-in record (`gp_offset`), or a tag, a member or an
-/// enumerator declared in a parameter type list or, in a body, in a type name (`AA` of
-/// `(enum { AA })1; AA;`).
+/// enumerator declared in the parameters of a declared function or, in a body, in a type name (`AA`
+/// of `(enum { AA })1; AA;`).
 ///
 /// ## Declarations
 ///
 /// Those of depth 0 are the declarations of the file scope in the order of the source, each
 /// redeclaration too, but not those sema made itself; the tags declared in the declaration list of
 /// a function definition (`int f(a) struct S { int i; } a; {}`) are among them, before the
-/// function. What is declared in the braces of a tag is among the children of its definition alone.
-/// A declaration in a block is a child of its `DeclStmt`. All have these keys, in this order:
+/// function, and so are those declared in the parameters of a type, `struct S` of `typedef void
+/// F(struct S *);`, `void (*p)(struct S *);` or `void f(void (*)(struct S *));`. One declared in
+/// the parameters of a declared function itself, `void f(struct S *);`, has no line. What is
+/// declared in the braces of a tag is among the children of its definition alone. A declaration in
+/// a block is a child of its `DeclStmt`. All have these keys, in this order:
 ///
 /// - `name`, if it has one;
 /// - `file`, at depth 0: the file it is in, as `#line` has it;

@@ -106,26 +106,27 @@ marked:
 // CHECK-NEXT: 1|RecordDecl|name=Inner|decl=25|tag=struct|complete=1
 // CHECK-NEXT: 2|FieldDecl|name=i|type=int|decl=10
 // CHECK-NEXT: 1|FieldDecl|name=inner|type=struct Inner|decl=11
-// CHECK-NEXT: 1|FieldDecl|name=of|type=int (*)(struct InPrototype *)|decl=26
-// CHECK-NEXT: 0|EnumDecl|file=t.c|type=enum (unnamed enum at t.c:{{[0-9]+}}:1)|decl=27|complete=1
-// CHECK-NEXT: 1|EnumConstantDecl|name=LISTED|type=int|decl=28|value=0
-// CHECK-NEXT: 0|RecordDecl|name=Forward|file=t.c|decl=29|tag=struct
-// CHECK-NEXT: 0|FunctionDecl|name=listed|file=t.c|type=int (struct Outer, unsigned int, struct Outer *, struct Forward *)|decl=30
+// CHECK-NEXT: 1|RecordDecl|name=InPrototype|decl=26|tag=struct
+// CHECK-NEXT: 1|FieldDecl|name=of|type=int (*)(struct InPrototype *)|decl=27
+// CHECK-NEXT: 0|EnumDecl|file=t.c|type=enum (unnamed enum at t.c:{{[0-9]+}}:1)|decl=28|complete=1
+// CHECK-NEXT: 1|EnumConstantDecl|name=LISTED|type=int|decl=29|value=0
+// CHECK-NEXT: 0|RecordDecl|name=Forward|file=t.c|decl=30|tag=struct
+// CHECK-NEXT: 0|FunctionDecl|name=listed|file=t.c|type=int (struct Outer, unsigned int, struct Outer *, struct Forward *)|decl=31
 // CHECK-NEXT: 1|ParmVarDecl|name=a|type=struct Outer|decl=12
-// CHECK-NEXT: 1|ParmVarDecl|name=b|type=enum (unnamed enum at t.c:{{[0-9]+}}:1)|desugared=enum (unnamed at t.c:{{[0-9]+}}:1)|decl=31
-// CHECK-NEXT: 1|ParmVarDecl|name=c|type=struct Outer *|decl=32
-// CHECK-NEXT: 1|ParmVarDecl|name=d|type=struct Forward *|decl=33
+// CHECK-NEXT: 1|ParmVarDecl|name=b|type=enum (unnamed enum at t.c:{{[0-9]+}}:1)|desugared=enum (unnamed at t.c:{{[0-9]+}}:1)|decl=32
+// CHECK-NEXT: 1|ParmVarDecl|name=c|type=struct Outer *|decl=33
+// CHECK-NEXT: 1|ParmVarDecl|name=d|type=struct Forward *|decl=34
 // CHECK-NEXT: 1|CompoundStmt
 // CHECK-NEXT: 2|ReturnStmt
 // CHECK-NEXT: 3|ImplicitCastExpr|type=int|category=prvalue|cast=LValueToRValue
 // CHECK-NEXT: 4|MemberExpr|type=int|category=lvalue|name=i|index=0|decl=10
 // CHECK-NEXT: 5|MemberExpr|type=struct Inner|category=lvalue|name=inner|index=0|decl=11
 // CHECK-NEXT: 6|DeclRefExpr|type=struct Outer|category=lvalue|decl=12|declkind=ParmVarDecl|name=a|decltype=struct Outer
-// CHECK-NEXT: 0|FunctionDecl|name=labels|file=t.c|type=void (void)|decl=34
+// CHECK-NEXT: 0|FunctionDecl|name=labels|file=t.c|type=void (void)|decl=35
 // CHECK-NEXT: 1|CompoundStmt
 // CHECK-NEXT: 2|LabelStmt|label=13|name=none
 // CHECK-NEXT: 3|LabelStmt|label=14|name=marked
 // CHECK-NEXT: 4|Attr|name=unused
 // CHECK-NEXT: 4|GotoStmt|label=13|name=none
-// CHECK-NEXT: end|functions=5|declarations=11|nodes=83
+// CHECK-NEXT: end|functions=5|declarations=11|nodes=84
 // CHECK-NOT: {{.}}

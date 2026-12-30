@@ -163,7 +163,7 @@ static void parseStructDeclaration(Parser *p) {
       size_t base;
       if (Parser_kind(p) != TOK_COLON) {
         bool colonTaken = Parser_setColonTaken(p, true);
-        base = Parser_parseDeclarator(p, d, DECLARATOR_MEMBER);
+        base = Parser_parseDeclarator(p, ds, d, DECLARATOR_MEMBER);
         Parser_setColonTaken(p, colonTaken);
       } else {
         memset(d, 0, sizeof(*d));

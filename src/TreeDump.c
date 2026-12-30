@@ -653,17 +653,17 @@ void TreeDump_print(TreeDump *d, StringBuffer *out) {
   const ListedTag *listed = Scope_listedTags(scopes, &listedCount);
   for (size_t i = 0; i < count; ++i)
     collectInTag(&w, Scope_fileDecl(scopes, i));
-  for (size_t i = 0; i < listedCount; ++i)
-    collectInTag(&w, listed[i].decl);
   size_t declarations = 0;
   size_t next = 0;
   for (size_t i = 0; i < count; ++i) {
-    // The tags of a declaration list before the function, which was declared after them.
+    // A tag of a declaration list or a parameter comes before what is declared with it.
     for (; next < listedCount && listed[next].fileDeclsBefore <= i; ++next)
       declarations += writeOutermost(&w, listed[next].decl);
     declarations += writeOutermost(&w, Scope_fileDecl(scopes, i));
   }
-  assert(next == listedCount && "a definition comes after its declaration list");
+  // In the initializer of the last object, or in a declaration of tags alone.
+  for (; next < listedCount; ++next)
+    declarations += writeOutermost(&w, listed[next].decl);
   TreeWriter_done(&w);
   size_t lines = 0;
   for (size_t i = start; i < out->length; ++i)

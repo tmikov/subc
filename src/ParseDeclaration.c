@@ -245,7 +245,7 @@ static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds
 /// \param ds The specifiers.
 static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds) {
   Declarator d;
-  size_t base = Parser_parseDeclarator(p, &d, context);
+  size_t base = Parser_parseDeclarator(p, ds, &d, context);
   Parser_finishDeclarator(p, &d, base);
   if (!d.ident) {
     Parser_popChunks(p, base);
@@ -278,7 +278,7 @@ static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds)
     AttrList attrs;
     AttrList_init(&attrs);
     Parser_parseAttributes(p, &attrs, 0);
-    base = Parser_parseDeclarator(p, &d, context);
+    base = Parser_parseDeclarator(p, ds, &d, context);
     Parser_finishDeclarator(p, &d, base);
     d.attrs = attrs;
     d.attrBatches = d.leadingAttrs = attrs.first != NULL;

@@ -35,7 +35,7 @@ static void parseListedDeclarators(Parser *p, const DeclSpec *ds, DeclChunk *c, 
   bool spoiled = false;
   do {
     Declarator d;
-    size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_LISTED_PARAM);
+    size_t base = Parser_parseDeclarator(p, ds, &d, DECLARATOR_LISTED_PARAM);
     d.invalid = d.invalid || spoiled;
     Parser_finishDeclarator(p, &d, base);
     Parser_parseDeclaratorAttributes(p, &d, false);
