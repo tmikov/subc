@@ -208,6 +208,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
     object->problem = Sema_evaluateAutomaticInit(s, init, readable);
   else if (!Sema_checkStaticInit(s, init, readable))
     return NULL;
+  else
+    object->problem = Sema_evaluateStaticInit(s, init);
   return e;
 }
 

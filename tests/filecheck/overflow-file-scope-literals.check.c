@@ -58,6 +58,19 @@ struct A l1 = {{2147483647 + 1}};
 struct S l2 = {.a = (int){2147483647 + 1}, 2147483647 + 2};
 // CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:55: warning: overflow in expression; result is -2147483647 with type 'int'
 // CHECK-NEXT: {{.*}}.c:[[@LINE-2]]:38: warning: overflow in expression; result is -2147483648 with type 'int'
+// What a literal holds is evaluated as what reads it: a `__builtin_constant_p` of what is no
+// constant has no value.
+int ng;
+int c1[2] = (int[2]){(int){__builtin_constant_p(ng)} + (2147483647 + __builtin_constant_p(3))};
+int c2[1] = {(int){__builtin_constant_p(ng)} + 2147483647 + 1};
+int c3 = (int){__builtin_constant_p(ng)} + 2147483647 + 1;
+int c4[] = (int[]){1 + ((int){(int){__builtin_constant_p(ng)}} ? 1 : 2147483647 + 1)};
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:81: warning: overflow in expression; result is -2147483648 with type 'int'
+int c5 = (int){__builtin_constant_p(3)} + 2147483647;
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:41: warning: overflow in expression; result is -2147483648 with type 'int'
+int c6 = f1((struct S){__builtin_constant_p(ng), 1}.b + 2147483647);
+int c7 = f1((struct S){__builtin_constant_p(3), 1}.b + 2147483647);
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:54: warning: overflow in expression; result is -2147483648 with type 'int'
 void parameters(int n, int a[f1((struct A){{2147483647 + 1}}.a[0])]);
 void body(int n) {
   int d2[][2] = (int[][2]){{2147483647 + 1}, {2}};

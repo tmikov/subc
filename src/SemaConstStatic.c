@@ -403,6 +403,37 @@ void Sema_evaluateConstInit(Sema *s, Init *init) {
   checkInit(s, init, NULL, true);
 }
 
+/// Evaluate the initializer of a compound literal as Clang does with a warning that reads it: with
+/// its side effects ignored, and where some were skipped before.
+///
+/// \param s The state.
+/// \param init The tree.
+/// \param cacheValues Whether the values are kept.
+/// \param problem Receives whether there are values, and whether side effects are skipped.
+static void evaluateWarnedInit(Sema *s, Init *init, bool cacheValues, ConstInitProblem *problem) {
+  Evaluation warned;
+  SemaConst_start(&warned, s);
+  warned.ignoreSideEffects = true;
+  problem->hasWarnedValues = !checkInit(s, init, &warned, cacheValues);
+  problem->skipsSideEffects = warned.sideEffects;
+  SemaConst_start(&warned, s);
+  warned.ignoreSideEffects = warned.sideEffects = true;
+  problem->hasWarnedValuesLater = problem->hasWarnedValues && !checkInit(s, init, &warned, false);
+}
+
+const ConstInitProblem *Sema_evaluateStaticInit(Sema *s, Init *init) {
+  Evaluation found;
+  SemaConst_start(&found, s);
+  checkInit(s, init, &found, false);
+  if (!found.usesConstantP)
+    return NULL;
+  ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
+  *problem = (ConstInitProblem){.usesConstantP = true};
+  ConstEvalState_init(&problem->state);
+  evaluateWarnedInit(s, init, false, problem);
+  return problem;
+}
+
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues) {
   Evaluation found;
   SemaConst_start(&found, s);
@@ -416,15 +447,7 @@ const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cac
     problem->hasWarnedValues = problem->hasWarnedValuesLater = true;
     return problem;
   }
-  // Clang evaluates it with what reads it, for a warning with its side effects ignored.
-  Evaluation warned;
-  SemaConst_start(&warned, s);
-  warned.ignoreSideEffects = true;
-  problem->hasWarnedValues = !checkInit(s, init, &warned, cacheValues && found.state.failed);
-  problem->skipsSideEffects = warned.sideEffects;
-  SemaConst_start(&warned, s);
-  warned.ignoreSideEffects = warned.sideEffects = true;
-  problem->hasWarnedValuesLater = problem->hasWarnedValues && !checkInit(s, init, &warned, false);
+  evaluateWarnedInit(s, init, cacheValues && found.state.failed, problem);
   return problem;
 }
 

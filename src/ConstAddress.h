@@ -59,9 +59,9 @@ typedef struct ConstCompoundLiteral {
   /// a read of the object fails without a note (Clang's evaluator does not take a
   /// DesignatedInitUpdateExpr); NULL if there is none.
   SMLoc updateLoc;
-  /// For an automatic one, what the evaluation of its initializer reported, which a read of the
-  /// object reports (Clang's evaluator evaluates the whole initializer); NULL if there is nothing,
-  /// as in a static one, whose initializer is constant.
+  /// What the evaluation of its initializer reported, which a read of the object reports (Clang's
+  /// evaluator evaluates the whole initializer), and whether it has values for a warning; NULL if
+  /// there is nothing. The initializer of a static one is constant: only the latter may differ.
   const struct ConstInitProblem *problem;
 } ConstCompoundLiteral;
 

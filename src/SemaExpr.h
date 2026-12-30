@@ -745,6 +745,17 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 ///   NULL if there is nothing.
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
 
+/// Evaluate the initializer tree of a compound literal with static storage duration, which
+/// Sema_checkStaticInit() accepted, for Clang's warnings that read the literal (see
+/// ConstInitProblem::hasWarnedValues).
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+/// \return whether it has values for them, without a problem in ConstInitProblem::state, in the
+///   arena set now; NULL if its values are the same for a warning, as they are but for a
+///   `__builtin_constant_p`.
+const ConstInitProblem *Sema_evaluateStaticInit(Sema *s, Init *init);
+
 /// Evaluate the initializer tree of an object of a constant type with automatic storage duration,
 /// for the constant expressions that read the object (Clang's VarDecl::evaluateValue()): the values
 /// are kept as Sema_checkStaticInit() keeps them, to the first expression that would not be a
