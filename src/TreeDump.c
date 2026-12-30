@@ -203,23 +203,21 @@ static void writeStmt(TreeWriter *w, const Stmt *s, unsigned depth) {
 // Initializers
 
 /// \param list A list.
-/// \return whether its entries have the keys `first` and `last`: that of an array or of a complex
-///   type.
+/// \return whether its entries have the keys `first` and `last`: that of an array, or of a complex
+///   type with its two parts, not with one value of that type or none.
 static bool hasElements(const Init *list) {
   TypeKind kind = QualType_kind(list->type);
-  return kind == TY_ARRAY || kind == TY_COMPLEX;
+  return kind == TY_ARRAY || (kind == TY_COMPLEX && Init_slot(list, 1));
 }
 
 /// \param list A list.
 /// \return the number of subobjects its lines are for: the elements of an array (of one without a
-///   bound, up to the last that is set), the parts of a complex value, the members of a structure;
-///   0 for a union or a scalar, of which nothing stands for what is not initialized.
+///   bound, up to the last that is set), the members of a structure; 0 for a union, a scalar or a
+///   complex value, of which nothing stands for what is not initialized.
 static uint64_t subobjectCount(const Init *list) {
   switch (QualType_kind(list->type)) {
   case TY_ARRAY:
     return ArrayType_bound(list->type) == ARRAY_BOUND_CONSTANT ? ArrayType_size(list->type) : 0;
-  case TY_COMPLEX:
-    return 2;
   case TY_STRUCT:
     return RecordType_memberCount(list->type);
   default:

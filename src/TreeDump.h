@@ -133,8 +133,8 @@
 ///
 /// ## Expressions
 ///
-/// Every expression has `type`, `desugared` and `category`, `lvalue` or `prvalue`; a function
-/// designator is a `prvalue`. Then come, by kind:
+/// Every expression but an `UnresolvedLookupExpr` has `type`, `desugared` and `category`, `lvalue`
+/// or `prvalue`; a function designator is a `prvalue`. Then come, by kind:
 ///
 /// - `IntegerLiteral`: `value`; `CharacterLiteral`: `value`, with its sign (`'\xff'` is -1, where
 ///   Clang writes 4294967295), and `prefix` (`L`, `u` or `U`), if it has one;
@@ -174,28 +174,30 @@
 /// - `VAArgExpr`: the list; `PredefinedExpr`: `name`, and the `StringLiteral`;
 /// - `CompoundLiteralExpr`: the initializer. An argument that initializes a transparent union is,
 ///   as in Clang, a `CompoundLiteralExpr` with an `InitListExpr`, here a `prvalue`;
-/// - `UnresolvedLookupExpr`: a set of overloaded functions of which none was chosen: `name`;
+/// - `UnresolvedLookupExpr`: a set of overloaded functions of which none was chosen, the operand of
+///   a `__builtin_choose_expr` that is not: `name`;
 /// - `RecoveryExpr`: never, as there is no text after an error.
 ///
 /// ## Initializers
 ///
 /// An initializer that is an expression, or the string literal of an array, is the line of the
-/// expression; to the outermost line of such a string literal (it may be in parentheses) belongs
-/// `init`, the type of the array it initializes, that of the literal being its own. Braces around
-/// it are not in the tree: for `char m[] = {"hi"}`, and for a compound literal, Clang has an
-/// `InitListExpr` over it (not for one in a list). The other nodes have `type`, `desugared` and
-/// `category=prvalue`:
+/// expression; to the outermost line of such a string literal (it may be in parentheses, after
+/// `__extension__`, or selected by `_Generic` or `__builtin_choose_expr`) belongs `init`, the type
+/// of the array it initializes, that of the literal being its own. Braces around it are not in the
+/// tree: for `char m[] = {"hi"}`, and for a compound literal, Clang has an `InitListExpr` over it
+/// (not for one in a list). The other nodes have `type`, `desugared` and `category=prvalue`:
 ///
 /// - `InitListExpr`. Of an array its children are its entries, each with `first` and `last`, the
 ///   elements it is for, which cover all elements once and in order: elements after each other that
 ///   have one node (those of a GNU range) are one entry, and so are those that are initialized to
-///   zero because nothing is written for them. Of a complex type they are likewise its two parts.
-///   Of a structure there is a child for each member that has a name or is anonymous, and of a
-///   scalar one, or none for `{}`. Of a union there are the keys `field`, the name of the member
-///   that is initialized (empty for an anonymous one), and `decl`, its number, and its initializer;
-///   for `{}` it is the first member and has none, and a union without members has neither key.
-///   With `overridden=1` the list was the updater of a `DesignatedInitUpdateExpr` until it
-///   initialized another member of a union: Clang still has that node;
+///   zero because nothing is written for them. Of a complex type they are likewise its two
+///   parts, if two are written; of one value there is that alone, without the keys, of `{}`
+///   nothing. Of a structure there is a child for each member that has a name or is anonymous, and
+///   of a scalar one, or none for `{}`. Of a union there are the keys `field`, the name of the
+///   member that is initialized (empty for an anonymous one), and `decl`, its number, and its
+///   initializer; for `{}` it is the first member and has none, and a union without members has
+///   neither key. With `overridden=1` the list was the updater of a `DesignatedInitUpdateExpr`
+///   until it initialized another member of a union: Clang still has that node;
 /// - `ImplicitValueInitExpr`: zero, for what nothing is written for; no child;
 /// - `NoInitExpr`: the same in the updater of a `DesignatedInitUpdateExpr`: what the base gives it;
 /// - `DesignatedInitUpdateExpr`: a value and what later designators changed of it: the base, then

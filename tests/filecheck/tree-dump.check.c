@@ -578,7 +578,7 @@ void calls(float *f, int *n) {
 // CHECK-NEXT: 2|ChooseExpr|type=int|category=prvalue|chosen=1
 // CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=1
 // CHECK-NEXT: 3|IntegerLiteral|type=int|category=prvalue|value=1
-// CHECK-NEXT: 3|UnresolvedLookupExpr|type=void (float)|category=prvalue|name=over
+// CHECK-NEXT: 3|UnresolvedLookupExpr|name=over
 // CHECK-NEXT: 2|ImplicitCastExpr|type=Pair|category=prvalue|cast=LValueToRValue
 // CHECK-NEXT: 3|CompoundLiteralExpr|type=Pair|category=lvalue
 // CHECK-NEXT: 4|InitListExpr|type=Pair|category=prvalue

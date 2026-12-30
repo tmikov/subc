@@ -270,8 +270,11 @@ static void exprKeys(TreeWriter *w, const Expr *e) {
 
 void TreeWriter_expr(TreeWriter *w, const Expr *e, unsigned depth) {
   TreeWriter_startLine(w, depth, exprKind(e));
-  TreeWriter_typeKeys(w, e->type);
-  TreeDump_key(w->out, "category", e->category == VALUE_LVALUE ? "lvalue" : "prvalue");
+  // A set of functions has no type of its own; that of the node is that of one of them.
+  if (e->kind != EXPR_OVERLOAD_REF) {
+    TreeWriter_typeKeys(w, e->type);
+    TreeDump_key(w->out, "category", e->category == VALUE_LVALUE ? "lvalue" : "prvalue");
+  }
   exprKeys(w, e);
   TreeWriter_endNode(w);
   if (e->kind != EXPR_TRANSPARENT_UNION)
