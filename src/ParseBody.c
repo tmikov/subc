@@ -103,7 +103,7 @@ static void completePrefix(Parser *p, Stmt **stmt) {
   Stmt *part = *stmt;
   if (top.kind == PENDING_ATTRIBUTED) {
     if (part)
-      *stmt = Sema_actOnAttributed(p->sema_, s, part);
+      *stmt = Sema_actOnAttributed(p->sema_, s, part, p->stmtContext_.switchTarget);
     return;
   }
   if (top.kind != PENDING_LOST_CASE) {

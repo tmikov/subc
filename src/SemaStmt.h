@@ -53,7 +53,7 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 /// it: of a function that returns a value, but for `main`, `non-void function does not return a
 /// value`, with `in all control paths` if a `return` or a call that does not return is reached; of
 /// one with `_Noreturn` or the attribute `noreturn`, `function declared 'noreturn' should not
-/// return`.
+/// return`; then the annotations `fallthrough` are checked (see Sema_checkFallthrough()).
 ///
 /// \param s The state (must not be NULL).
 /// \param body The body, or NULL if nothing is left of it.
@@ -346,8 +346,9 @@ void Sema_checkJumps(Sema *s, const Stmt *body);
 ///   statement`; one that is for other statements `'x' attribute only applies to ...`; the number
 ///   of its arguments is checked (see Sema_checkAttrArgCount());
 /// - `fallthrough` on a `case` or a `default` is `'fallthrough' attribute is only allowed on empty
-///   statements` with the note `did you forget ';'?`; it is not checked here that a label of a
-///   `switch` follows;
+///   statements` with the note `did you forget ';'?`; on an empty statement outside of a `switch`
+///   the error `fallthrough annotation is outside switch statement` (that a label follows is for
+///   Sema_checkFallthrough());
 /// - `noinline` and `always_inline` are `attribute is ignored on this statement as it only applies
 ///   to functions; use '[[clang::noinline]]' on statements`;
 /// - `nomerge` on a statement without a call is `'nomerge' attribute is ignored because there
@@ -360,7 +361,20 @@ void Sema_checkJumps(Sema *s, const Stmt *body);
 /// \param stmt The attributes, a statement of kind STMT_ATTRIBUTED without its statement (must not
 ///   be NULL).
 /// \param body The statement they are on (must not be NULL).
+/// \param target The innermost `switch` around it, or NULL.
 /// \return \p stmt, with the statement and the attributes that stay; or \p body if none does.
-Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body);
+Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body, const Stmt *target);
+
+/// Report the annotations `__attribute__((fallthrough));` of a function body that are not right
+/// before a label of a `switch` (SemaFallthrough.c): the error `fallthrough annotation does not
+/// directly precede switch label` at each one from which no way leads to a `case` or a `default`
+/// over nothing but `;`, blocks, the ends of `if`s, labels with a name and declarations of no
+/// object. They are in the order of the source, Clang 18's up to eight of them. One
+/// that control never comes to, even if it comes to each label of a `switch`, is not reported
+/// (Clang does, of some).
+///
+/// \param s The state (must not be NULL).
+/// \param body The statements of the function, complete and without an error (must not be NULL).
+void Sema_checkFallthrough(Sema *s, const Stmt *body);
 
 #endif // SEMASTMT_H

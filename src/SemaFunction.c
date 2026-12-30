@@ -245,7 +245,8 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
       .number = ++s->bodyCount_,
       .callCount = 0,
       .hasJumpScope = false,
-      .hasJump = false};
+      .hasJump = false,
+      .hasFallthrough = false};
   if (QualType_kind(fn->type) == TY_FUNCTION)
     f->resultType = FunctionType_returnAsWritten(fn->type);
   for (const Decl *d = fn; f->isExternalInline && d && !f->hasStorageClass; d = d->prev)
@@ -442,4 +443,6 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
     UintptrVoidTable_done(&marks);
   if (endMatters)
     checkEnd(s, f->fn, body, &flow);
+  if (analyzed && f->hasFallthrough)
+    Sema_checkFallthrough(s, body);
 }

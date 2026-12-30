@@ -73,6 +73,8 @@ typedef struct FunctionState {
   bool hasJumpScope;
   /// Whether there was a `goto` or a `switch` in the body so far.
   bool hasJump;
+  /// Whether there was an annotation `__attribute__((fallthrough));` in the body so far.
+  bool hasFallthrough;
   /// The context around the body, for its end.
   EvalContext around_;
 } FunctionState;
