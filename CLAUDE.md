@@ -253,7 +253,8 @@ cmake --build cmake-build-debug --target gen-templates
   `overloadable` sets, `SemaExprAssign.c` the one assignment conversion of `=`, initializers and
   arguments, `SemaExprLvalue.c` modifiable lvalues, `SemaConvert.c` casts and the conversions of
   operands, `SemaExprConv.c` Clang's warnings about converted values and array bounds,
-  `SemaExprWarn.c` Clang's warnings about operators, `SemaWaiting.c` (`SemaContext.h`) how the
+  `SemaExprWarn.c` Clang's warnings about operators, `SemaSideEffects.c` the search for side effects
+  (Clang's HasSideEffects()), `SemaWaiting.c` (`SemaContext.h`) how the
   expression being parsed is evaluated, as Clang's evaluation contexts, the warnings about what a
   function does when it runs, which wait for the closing brace of its body, and what Clang gives
   when it builds the operand of a `sizeof` or `typeof` a second time, `SemaRecovery.c` the nodes of
@@ -265,11 +266,12 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaBuiltinAtomic.c` the atomic and other type-checked builtins, `SemaExprInternal.h` what they
   share, `SemaBuiltinInternal.h` the builtin functions, for the files that call, fold or declare
   them; the constant evaluator: `SemaConst.c` the walk (Clang's CheckICE() and values, no
-  recursion), `SemaConstAddress.c` lvalues and addresses, `SemaConstRead.c` the reads of constant
-  objects, compound literals and strings, `SemaConstBuiltin.c` the builtin calls the evaluator folds
-  (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
-  builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration context
-  and the overflow warnings, `SemaConstStatic.c` static initializers (Clang's
+  recursion), `SemaConstUnknown.c` whether a node has a value at all, where one this host
+  cannot compute decides it, `SemaConstAddress.c` lvalues and addresses, `SemaConstRead.c` the
+  reads of constant objects, compound literals and strings, `SemaConstBuiltin.c` the builtin calls
+  the evaluator folds (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the
+  alignment builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration
+  context and the overflow warnings, `SemaConstStatic.c` static initializers (Clang's
   isConstantInitializer()) and the values of constant objects, `SemaConstInit.c` the values of the
   nodes of an initializer, and what is left of an expression whose value later items with elided
   braces update, `SemaConstType.c` alignments and variably modified types folded,
@@ -278,7 +280,12 @@ cmake --build cmake-build-debug --target gen-templates
   arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
   InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
   `SemaInitUnion.c` the member a list initializes in a union, and what is gone when it changes,
-  `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
+  `SemaInitInternal.h` what they share), `Tree` (`Tree.h`, `Tree.c`: the children of each node of a
+  body, an expression, an initializer or a declaration, in the order of the source, with what each
+  is to its parent (a part, never evaluated, not chosen), the one place to add those of a new kind
+  to; the walk over them without recursion, and the bounds in a type as written. `SemaConst.c`,
+  `SemaExprConv.c`, `ExprPrint.c`, `InitDump.c` and `Init_release()` have lists of their own, and
+  say why), `DeclDump` (the text dump of the file-scope declarations
   with their layouts and initializers and what their types evaluate (`bound`, `typeof`), a test
   output of the driver; `InitDump.c` its initializers, `StmtDump` its function bodies,
   `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `LayoutAssert` (the assertions
