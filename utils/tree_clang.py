@@ -524,12 +524,13 @@ def same_tree(x, y, copied=()):
 
 
 def same_element(x, y):
-    """Whether two elements of a list after each other are one entry: they have one node, or both
-    are not written."""
+    """Whether two elements of a list after each other are one entry: they have one node, maybe
+    each under a conversion of its own, or both are not written."""
     (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
     if around_x != around_y or x["kind"] != y["kind"]:
         return False
-    return x["type"] == y["type"] if x["kind"] in HOLES else same_tree(x, y)
+    return x["type"] == y["type"] if x["kind"] in HOLES else \
+        same_tree(x, y, ("ImplicitCastExpr",))
 
 
 def wrapped(value, name):
@@ -558,8 +559,9 @@ def same_items(x, y):
     copies the list that a GNU range gives to each element, with the lists in it and the conversions
     of whole structures, but nothing else, and fills each copy with holes."""
     (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
-    return around_x == around_y and x["kind"] == "InitListExpr" and \
-        same_tree(x, y, HOLES + ("InitListExpr",))
+    lists = ("InitListExpr", "DesignatedInitUpdateExpr")
+    return around_x == around_y and x["kind"] in lists and \
+        same_tree(x, y, lists + HOLES + ("ImplicitCastExpr",))
 
 
 class Converter:

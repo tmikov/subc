@@ -279,7 +279,7 @@ class Comparison(NodeRules):
             self.compare_keys(frame)
             self.compare_attributes(frame)
             if a.kind == "InitListExpr":
-                self.join_repeats(a, b)
+                self.join_repeats(frame)
             frame.left = True
             stack.append(frame)
             if len(a.kids) != len(b.kids):
@@ -318,20 +318,36 @@ class Comparison(NodeRules):
             else:
                 self.report(owner, key, x, y)
 
-    def join_repeats(self, a, b):
+    def join_repeats(self, frame):
         """Make the lists that Clang has for the elements of a GNU range, with the same items, the
-        one entry that subc has for them (src/TreeDump.h)."""
-        kids, wanted = [], iter(b.kids)
+        one entry that subc has for them (src/TreeDump.h). Where a designator, or another range, is
+        in that of the range, subc makes the list of its first element and then one for the others:
+        that these have the same items, and not equal ones, its dump does not tell. It also makes
+        one apart for an element that had a list before the range, which is reported all the same:
+        that is as when the items were there twice."""
+        a = frame.a
+        kids, wanted = [], iter(frame.b.kids)
         right = None
+        start = 0  # the first element with the items of the one before the kid
         for kid in a.kids:
+            if not kid.repeats:
+                start = kid.keys.get("first", 0)
             if kid.repeats and right is not None and kids and "last" in right.keys and \
                     kids[-1].keys["last"] < right.keys["last"]:
                 kids[-1].keys["last"] = kid.keys["last"]
                 self.skip(0, count_nodes(kid))
                 self.result.not_in_subc["the list of another element of a GNU range"] += 1
-            else:
-                kids.append(kid)
-                right = next(wanted, None)
+                continue
+            right = next(wanted, None)
+            # Lists of nothing but holes are the same without a range too.
+            if kid.repeats and right is not None and has_items(kid):
+                if kid.keys["first"] == start + 1:
+                    self.result.not_in_subc["whether the first two lists of a GNU range have the "
+                                            "same items"] += 1
+                else:
+                    self.report(frame, "range", f"the items of element {start} to "
+                                f"{kid.keys['last']}", f"others from {right.keys.get('first')}")
+            kids.append(kid)
         a.kids = kids
 
     # Keys
@@ -870,6 +886,17 @@ class Comparison(NodeRules):
 def has_body(node):
     """Whether a node is the definition of a function."""
     return node.kind == "FunctionDecl" and bool(node.kids) and node.kids[-1].kind != "null"
+
+
+def has_items(node):
+    """Whether there is anything in a list, or in those in it, but holes."""
+    todo = [node]
+    while todo:
+        node = todo.pop()
+        if node.kind not in HOLES + ("InitListExpr",):
+            return True
+        todo += node.kids
+    return False
 
 
 def title(node):

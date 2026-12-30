@@ -255,6 +255,17 @@ void updates(void) {
   int r[3][2] = {[0 ... 2] = {1, 2}, [1][0] = 5};
   struct P s[4] = {[0 ... 1] = {1}, [2 ... 3] = {.y = 2}};
 }
+// A whole for the elements of a range, alone, in a list, and changed by another range; a designator
+// and a range in the one of a range.
+struct P range_of_literals[3] = {[0 ... 2] = (struct P){1, 2}};
+struct Q range_of_lists[3] = {[0 ... 2] = {(struct P){1, 2}, {4}}};
+struct P empty_lists[4] = {[0 ... 1] = {}, {}, {}};
+void ranges_of_wholes(struct P x, const struct P y, struct P *z) {
+  struct P a[3] = {[0 ... 2] = (struct P){1, 2}}, b[3] = {[0 ... 1] = y, *z};
+  struct Q c[4] = {[0 ... 3] = {x, y}, [1].q.x = 4}, d[3] = {[0 ... 2] = {{i}, *z}};
+  struct P e[3] = {[0 ... 2] = x, [0 ... 2].x = 1}, f[3] = {[0 ... 2] = ((struct P){1, 2})};
+  struct Q g[4] = {[0 ... 2].p.x = i}, h[2][3] = {[0 ... 1] = {[0 ... 2] = {x, {i}}}};
+}
 // A list without braces that starts over a member that has a value.
 struct Outer {
   struct Q q;

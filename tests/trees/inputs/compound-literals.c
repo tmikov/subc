@@ -16,6 +16,7 @@ int holes[4] = (int[4]){[1] = 2};
 int range[4] = (int[4]){[0 ... 2] = 3, 4};
 int few[5] = (int[5]){1};
 struct P ranges[5] = (struct P[5]){[0 ... 2] = {1}, {2, 3}};
+struct P literals[4] = (struct P[4]){[0 ... 2] = (struct P){1, 2}, {3}};
 int (*rows)[2] = (int[4][2]){[0 ... 1] = {1}, [3] = {2}};
 void take(struct P);
 void takep(const struct P *);

@@ -2,15 +2,15 @@
 # Clang: the nodes, how often it uses each rule, and what only one of the two compilers has. It
 # writes the lines after this comment itself, those of the runs it makes (`--write-expected`, with
 # the options of the ctest test `trees_inputs`); a run that differs from them fails.
-x86_64-linux-gnu clang-18 inputs=34 functions=227 declarations=772 nodes=15624
-x86_64-linux-gnu clang-18 rule array-literal 6
+x86_64-linux-gnu clang-18 inputs=34 functions=228 declarations=777 nodes=15774
+x86_64-linux-gnu clang-18 rule array-literal 7
 x86_64-linux-gnu clang-18 rule atomic-call 36
 x86_64-linux-gnu clang-18 rule atomic-cast 1
 x86_64-linux-gnu clang-18 rule atomic-float-argument 1
 x86_64-linux-gnu clang-18 rule builtin-declaration 38
 x86_64-linux-gnu clang-18 rule builtin-fn-type 104
 x86_64-linux-gnu clang-18 rule compute-qualifiers 1
-x86_64-linux-gnu clang-18 rule constant-expr 94
+x86_64-linux-gnu clang-18 rule constant-expr 106
 x86_64-linux-gnu clang-18 rule dropped-attribute 4
 x86_64-linux-gnu clang-18 rule elided-update 2
 x86_64-linux-gnu clang-18 rule empty-declaration 1
@@ -63,19 +63,20 @@ x86_64-linux-gnu clang-18 not-in-subc 35 the expression of the width of a bit-fi
 x86_64-linux-gnu clang-18 not-in-subc 2 the expressions in a `loophint`
 x86_64-linux-gnu clang-18 not-in-subc 5 the floating-point pragmas of a block
 x86_64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-linux-gnu clang-18 not-in-subc 6 the list of another element of a GNU range
+x86_64-linux-gnu clang-18 not-in-subc 16 the list of another element of a GNU range
 x86_64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-18 not-in-subc 14 the value of a ConstantExpr
-aarch64-linux-gnu clang-18 inputs=34 functions=227 declarations=772 nodes=15603
-aarch64-linux-gnu clang-18 rule array-literal 6
+x86_64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
+aarch64-linux-gnu clang-18 inputs=34 functions=228 declarations=777 nodes=15753
+aarch64-linux-gnu clang-18 rule array-literal 7
 aarch64-linux-gnu clang-18 rule atomic-call 36
 aarch64-linux-gnu clang-18 rule atomic-cast 1
 aarch64-linux-gnu clang-18 rule atomic-float-argument 1
 aarch64-linux-gnu clang-18 rule builtin-declaration 38
 aarch64-linux-gnu clang-18 rule builtin-fn-type 104
 aarch64-linux-gnu clang-18 rule compute-qualifiers 1
-aarch64-linux-gnu clang-18 rule constant-expr 94
+aarch64-linux-gnu clang-18 rule constant-expr 106
 aarch64-linux-gnu clang-18 rule dropped-attribute 4
 aarch64-linux-gnu clang-18 rule elided-update 2
 aarch64-linux-gnu clang-18 rule empty-declaration 1
@@ -129,20 +130,21 @@ aarch64-linux-gnu clang-18 not-in-subc 35 the expression of the width of a bit-f
 aarch64-linux-gnu clang-18 not-in-subc 2 the expressions in a `loophint`
 aarch64-linux-gnu clang-18 not-in-subc 5 the floating-point pragmas of a block
 aarch64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-aarch64-linux-gnu clang-18 not-in-subc 6 the list of another element of a GNU range
+aarch64-linux-gnu clang-18 not-in-subc 16 the list of another element of a GNU range
 aarch64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-18 not-in-subc 14 the value of a ConstantExpr
 aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal, not computed on this host
-arm64-apple-macos clang-18 inputs=32 functions=224 declarations=762 nodes=15538
-arm64-apple-macos clang-18 rule array-literal 6
+aarch64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
+arm64-apple-macos clang-18 inputs=32 functions=225 declarations=767 nodes=15688
+arm64-apple-macos clang-18 rule array-literal 7
 arm64-apple-macos clang-18 rule atomic-call 36
 arm64-apple-macos clang-18 rule atomic-cast 1
 arm64-apple-macos clang-18 rule atomic-float-argument 1
 arm64-apple-macos clang-18 rule builtin-declaration 38
 arm64-apple-macos clang-18 rule builtin-fn-type 104
 arm64-apple-macos clang-18 rule compute-qualifiers 1
-arm64-apple-macos clang-18 rule constant-expr 94
+arm64-apple-macos clang-18 rule constant-expr 106
 arm64-apple-macos clang-18 rule dropped-attribute 4
 arm64-apple-macos clang-18 rule elided-update 2
 arm64-apple-macos clang-18 rule empty-declaration 1
@@ -196,19 +198,20 @@ arm64-apple-macos clang-18 not-in-subc 35 the expression of the width of a bit-f
 arm64-apple-macos clang-18 not-in-subc 2 the expressions in a `loophint`
 arm64-apple-macos clang-18 not-in-subc 5 the floating-point pragmas of a block
 arm64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-arm64-apple-macos clang-18 not-in-subc 6 the list of another element of a GNU range
+arm64-apple-macos clang-18 not-in-subc 16 the list of another element of a GNU range
 arm64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 arm64-apple-macos clang-18 not-in-subc 14 the value of a ConstantExpr
-x86_64-apple-macos clang-18 inputs=32 functions=224 declarations=762 nodes=15559
-x86_64-apple-macos clang-18 rule array-literal 6
+arm64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
+x86_64-apple-macos clang-18 inputs=32 functions=225 declarations=767 nodes=15709
+x86_64-apple-macos clang-18 rule array-literal 7
 x86_64-apple-macos clang-18 rule atomic-call 36
 x86_64-apple-macos clang-18 rule atomic-cast 1
 x86_64-apple-macos clang-18 rule atomic-float-argument 1
 x86_64-apple-macos clang-18 rule builtin-declaration 38
 x86_64-apple-macos clang-18 rule builtin-fn-type 104
 x86_64-apple-macos clang-18 rule compute-qualifiers 1
-x86_64-apple-macos clang-18 rule constant-expr 94
+x86_64-apple-macos clang-18 rule constant-expr 106
 x86_64-apple-macos clang-18 rule dropped-attribute 4
 x86_64-apple-macos clang-18 rule elided-update 2
 x86_64-apple-macos clang-18 rule empty-declaration 1
@@ -261,12 +264,13 @@ x86_64-apple-macos clang-18 not-in-subc 35 the expression of the width of a bit-
 x86_64-apple-macos clang-18 not-in-subc 2 the expressions in a `loophint`
 x86_64-apple-macos clang-18 not-in-subc 5 the floating-point pragmas of a block
 x86_64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-apple-macos clang-18 not-in-subc 6 the list of another element of a GNU range
+x86_64-apple-macos clang-18 not-in-subc 16 the list of another element of a GNU range
 x86_64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-18 not-in-subc 14 the value of a ConstantExpr
-x86_64-linux-gnu clang-23 inputs=34 functions=227 declarations=770 nodes=15590
-x86_64-linux-gnu clang-23 rule array-literal 5
+x86_64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
+x86_64-linux-gnu clang-23 inputs=34 functions=228 declarations=775 nodes=15740
+x86_64-linux-gnu clang-23 rule array-literal 6
 x86_64-linux-gnu clang-23 rule atomic-call 36
 x86_64-linux-gnu clang-23 rule atomic-cast 1
 x86_64-linux-gnu clang-23 rule atomic-flag 4
@@ -277,7 +281,7 @@ x86_64-linux-gnu clang-23 rule builtin-nonnull 3
 x86_64-linux-gnu clang-23 rule classify-type 5
 x86_64-linux-gnu clang-23 rule complex-operand 5
 x86_64-linux-gnu clang-23 rule compute-qualifiers 1
-x86_64-linux-gnu clang-23 rule constant-expr 101
+x86_64-linux-gnu clang-23 rule constant-expr 113
 x86_64-linux-gnu clang-23 rule dropped-attribute 4
 x86_64-linux-gnu clang-23 rule elided-update 2
 x86_64-linux-gnu clang-23 rule empty-declaration 1
@@ -332,12 +336,13 @@ x86_64-linux-gnu clang-23 not-in-subc 35 the expression of the width of a bit-fi
 x86_64-linux-gnu clang-23 not-in-subc 2 the expressions in a `loophint`
 x86_64-linux-gnu clang-23 not-in-subc 5 the floating-point pragmas of a block
 x86_64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-linux-gnu clang-23 not-in-subc 6 the list of another element of a GNU range
+x86_64-linux-gnu clang-23 not-in-subc 16 the list of another element of a GNU range
 x86_64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-23 not-in-subc 19 the value of a ConstantExpr
-aarch64-linux-gnu clang-23 inputs=34 functions=227 declarations=770 nodes=15569
-aarch64-linux-gnu clang-23 rule array-literal 5
+x86_64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
+aarch64-linux-gnu clang-23 inputs=34 functions=228 declarations=775 nodes=15719
+aarch64-linux-gnu clang-23 rule array-literal 6
 aarch64-linux-gnu clang-23 rule atomic-call 36
 aarch64-linux-gnu clang-23 rule atomic-cast 1
 aarch64-linux-gnu clang-23 rule atomic-flag 4
@@ -348,7 +353,7 @@ aarch64-linux-gnu clang-23 rule builtin-nonnull 3
 aarch64-linux-gnu clang-23 rule classify-type 5
 aarch64-linux-gnu clang-23 rule complex-operand 5
 aarch64-linux-gnu clang-23 rule compute-qualifiers 1
-aarch64-linux-gnu clang-23 rule constant-expr 101
+aarch64-linux-gnu clang-23 rule constant-expr 113
 aarch64-linux-gnu clang-23 rule dropped-attribute 4
 aarch64-linux-gnu clang-23 rule elided-update 2
 aarch64-linux-gnu clang-23 rule empty-declaration 1
@@ -404,13 +409,14 @@ aarch64-linux-gnu clang-23 not-in-subc 35 the expression of the width of a bit-f
 aarch64-linux-gnu clang-23 not-in-subc 2 the expressions in a `loophint`
 aarch64-linux-gnu clang-23 not-in-subc 5 the floating-point pragmas of a block
 aarch64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-aarch64-linux-gnu clang-23 not-in-subc 6 the list of another element of a GNU range
+aarch64-linux-gnu clang-23 not-in-subc 16 the list of another element of a GNU range
 aarch64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-23 not-in-subc 19 the value of a ConstantExpr
 aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal, not computed on this host
-arm64-apple-macos clang-23 inputs=32 functions=224 declarations=760 nodes=15504
-arm64-apple-macos clang-23 rule array-literal 5
+aarch64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
+arm64-apple-macos clang-23 inputs=32 functions=225 declarations=765 nodes=15654
+arm64-apple-macos clang-23 rule array-literal 6
 arm64-apple-macos clang-23 rule atomic-call 36
 arm64-apple-macos clang-23 rule atomic-cast 1
 arm64-apple-macos clang-23 rule atomic-flag 4
@@ -421,7 +427,7 @@ arm64-apple-macos clang-23 rule builtin-nonnull 3
 arm64-apple-macos clang-23 rule classify-type 5
 arm64-apple-macos clang-23 rule complex-operand 5
 arm64-apple-macos clang-23 rule compute-qualifiers 1
-arm64-apple-macos clang-23 rule constant-expr 101
+arm64-apple-macos clang-23 rule constant-expr 113
 arm64-apple-macos clang-23 rule dropped-attribute 4
 arm64-apple-macos clang-23 rule elided-update 2
 arm64-apple-macos clang-23 rule empty-declaration 1
@@ -477,12 +483,13 @@ arm64-apple-macos clang-23 not-in-subc 35 the expression of the width of a bit-f
 arm64-apple-macos clang-23 not-in-subc 2 the expressions in a `loophint`
 arm64-apple-macos clang-23 not-in-subc 5 the floating-point pragmas of a block
 arm64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-arm64-apple-macos clang-23 not-in-subc 6 the list of another element of a GNU range
+arm64-apple-macos clang-23 not-in-subc 16 the list of another element of a GNU range
 arm64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 arm64-apple-macos clang-23 not-in-subc 19 the value of a ConstantExpr
-x86_64-apple-macos clang-23 inputs=32 functions=224 declarations=760 nodes=15525
-x86_64-apple-macos clang-23 rule array-literal 5
+arm64-apple-macos clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
+x86_64-apple-macos clang-23 inputs=32 functions=225 declarations=765 nodes=15675
+x86_64-apple-macos clang-23 rule array-literal 6
 x86_64-apple-macos clang-23 rule atomic-call 36
 x86_64-apple-macos clang-23 rule atomic-cast 1
 x86_64-apple-macos clang-23 rule atomic-flag 4
@@ -493,7 +500,7 @@ x86_64-apple-macos clang-23 rule builtin-nonnull 3
 x86_64-apple-macos clang-23 rule classify-type 5
 x86_64-apple-macos clang-23 rule complex-operand 5
 x86_64-apple-macos clang-23 rule compute-qualifiers 1
-x86_64-apple-macos clang-23 rule constant-expr 101
+x86_64-apple-macos clang-23 rule constant-expr 113
 x86_64-apple-macos clang-23 rule dropped-attribute 4
 x86_64-apple-macos clang-23 rule elided-update 2
 x86_64-apple-macos clang-23 rule empty-declaration 1
@@ -548,7 +555,8 @@ x86_64-apple-macos clang-23 not-in-subc 35 the expression of the width of a bit-
 x86_64-apple-macos clang-23 not-in-subc 2 the expressions in a `loophint`
 x86_64-apple-macos clang-23 not-in-subc 5 the floating-point pragmas of a block
 x86_64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-apple-macos clang-23 not-in-subc 6 the list of another element of a GNU range
+x86_64-apple-macos clang-23 not-in-subc 16 the list of another element of a GNU range
 x86_64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-23 not-in-subc 19 the value of a ConstantExpr
+x86_64-apple-macos clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items

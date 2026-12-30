@@ -1212,13 +1212,54 @@ def test_ranges(_: Case) -> None:
     lines = clang.encode().split(b"\n")
     result = compare(lines, trees, 18)
     copies = result.not_in_subc["the list of another element of a GNU range"]
-    check(copies == 3, "the copies are counted", str(copies))
+    check(copies == 8, "the copies are counted", str(copies))
     at = clang.index('"name": "ranges"')
     first = clang.index('"value": "1"', at)
     second = clang.index('"value": "1"', first + 1)
     changed = clang[:second] + '"value": "9"' + clang[second + 12:]
     expect_found("the second element", differences(changed.encode().split(b"\n"), trees),
                  "InitListExpr: children: ")
+
+
+def split(trees: str, first: int, last: int, at: int) -> List[str]:
+    """What becomes of subc's trees if each entry that is a list for the elements first to last in
+    turn is two entries, equal ones, the second one from the element at on."""
+    lines, res = trees.splitlines(), []
+    for i, line in enumerate(lines):
+        if "\tInitListExpr\t" not in line or not line.endswith(f"\tfirst={first}\tlast={last}"):
+            continue
+        depth = int(line.split("\t")[0])
+        end = next(e for e in range(i + 1, len(lines))
+                   if lines[e].startswith("end") or int(lines[e].split("\t")[0]) <= depth)
+        start = line[:line.index("\tfirst=")]
+        changed = lines[:i] + [f"{start}\tfirst={first}\tlast={at - 1}"] + lines[i + 1:end] + \
+            [f"{start}\tfirst={at}\tlast={last}"] + lines[i + 1:]
+        changed[-1] = re.sub(r"nodes=\d+", f"nodes={len(changed) - 2}", changed[-1])
+        res.append("\n".join(changed) + "\n")
+    return res
+
+
+def test_range_in_two(_: Case) -> None:
+    """Two lists of subc's for the elements of a GNU range: what is in it would be evaluated
+    twice. After the first element there may be another list with the same items, which is
+    counted."""
+    for major in (18, 23):
+        clang, trees = texts("lists", major)
+        lines = clang.encode().split(b"\n")
+        what = "whether the first two lists of a GNU range have the same items"
+        known = compare(lines, trees, major).not_in_subc[what]
+        for first, last, at, count in ((0, 2, 2, 1), (0, 2, 1, 1), (0, 1, 1, 2)):
+            changed = split(trees, first, last, at)
+            check(len(changed) == count, f"entries for {first} to {last}", str(len(changed)))
+            for text in changed:
+                result = compare(lines, text, major)
+                shown_as = f"{first} to {last}, another one from {at}, Clang {major}"
+                if at > first + 1:
+                    check(list(result.kinds) == ["range of InitListExpr"], f"{shown_as}: is found",
+                          str(result.kinds))
+                else:
+                    check(not result.kinds and result.not_in_subc[what] > known,
+                          f"{shown_as}: is counted", str(result.kinds))
 
 
 def test_choice(_: Case) -> None:

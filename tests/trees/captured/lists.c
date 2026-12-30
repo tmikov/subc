@@ -25,3 +25,9 @@ void struct_value_left(int x) {
 struct Outer struct_update = {.inner = (struct Inner){1, {2}}, .inner.a = 3};
 int literal_holes[4] = (int[4]){[1 ... 2] = 2};
 struct Inner literal_range[4] = (struct Inner[4]){[0 ... 2] = {1}, {3}};
+struct Inner literal_elements[4] = {[0 ... 2] = (struct Inner){1, {2}}};
+struct Inner empty_lists[2] = {{}, {}};
+void range_copies(struct Inner x) {
+  struct Outer inside[4] = {[0 ... 2].inner.a = make().z}, nested[2][3] = {[0 ... 1] = {[0 ... 2] = {x, 1}}};
+  struct Inner same[3] = {[0 ... 2] = x}, updated[4] = {[0 ... 3] = x, [0 ... 3].a = 1};
+}
