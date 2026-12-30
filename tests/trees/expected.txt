@@ -2,15 +2,15 @@
 # Clang: the nodes, how often it uses each rule, and what only one of the two compilers has. It
 # writes the lines after this comment itself, those of the runs it makes (`--write-expected`, with
 # the options of the ctest test `trees_inputs`); a run that differs from them fails.
-x86_64-linux-gnu clang-18 inputs=34 functions=227 declarations=763 nodes=15573
-x86_64-linux-gnu clang-18 rule array-literal 2
+x86_64-linux-gnu clang-18 inputs=34 functions=227 declarations=772 nodes=15624
+x86_64-linux-gnu clang-18 rule array-literal 6
 x86_64-linux-gnu clang-18 rule atomic-call 36
 x86_64-linux-gnu clang-18 rule atomic-cast 1
 x86_64-linux-gnu clang-18 rule atomic-float-argument 1
 x86_64-linux-gnu clang-18 rule builtin-declaration 38
 x86_64-linux-gnu clang-18 rule builtin-fn-type 104
 x86_64-linux-gnu clang-18 rule compute-qualifiers 1
-x86_64-linux-gnu clang-18 rule constant-expr 80
+x86_64-linux-gnu clang-18 rule constant-expr 94
 x86_64-linux-gnu clang-18 rule dropped-attribute 4
 x86_64-linux-gnu clang-18 rule elided-update 2
 x86_64-linux-gnu clang-18 rule empty-declaration 1
@@ -42,11 +42,11 @@ x86_64-linux-gnu clang-18 not-in-clang 36 the function of an atomic builtin but 
 x86_64-linux-gnu clang-18 not-in-clang 3 the index of a member whose declaration is not there
 x86_64-linux-gnu clang-18 not-in-clang 7 the prefix of a character constant
 x86_64-linux-gnu clang-18 not-in-clang 9 the type and the members of `offsetof`
-x86_64-linux-gnu clang-18 not-in-clang 69 the type of a tag without a name
+x86_64-linux-gnu clang-18 not-in-clang 70 the type of a tag without a name
 x86_64-linux-gnu clang-18 not-in-clang 5 the types of `__builtin_types_compatible_p`
 x86_64-linux-gnu clang-18 not-in-clang 57 the value of a `case`
 x86_64-linux-gnu clang-18 not-in-clang 2 the whole that a list without braces changes
-x86_64-linux-gnu clang-18 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+x86_64-linux-gnu clang-18 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 x86_64-linux-gnu clang-18 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 x86_64-linux-gnu clang-18 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 x86_64-linux-gnu clang-18 not-in-subc 1 the argument of a `visibility`
@@ -58,24 +58,24 @@ x86_64-linux-gnu clang-18 not-in-subc 117 the desugared type of the declaration 
 x86_64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-linux-gnu clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-linux-gnu clang-18 not-in-subc 30 the expression of an enumerator
-x86_64-linux-gnu clang-18 not-in-subc 34 the expression of the width of a bit-field
+x86_64-linux-gnu clang-18 not-in-subc 32 the expression of an enumerator
+x86_64-linux-gnu clang-18 not-in-subc 35 the expression of the width of a bit-field
 x86_64-linux-gnu clang-18 not-in-subc 2 the expressions in a `loophint`
 x86_64-linux-gnu clang-18 not-in-subc 5 the floating-point pragmas of a block
 x86_64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-linux-gnu clang-18 not-in-subc 3 the list of another element of a GNU range
+x86_64-linux-gnu clang-18 not-in-subc 6 the list of another element of a GNU range
 x86_64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-linux-gnu clang-18 not-in-subc 13 the value of a ConstantExpr
-aarch64-linux-gnu clang-18 inputs=34 functions=227 declarations=763 nodes=15552
-aarch64-linux-gnu clang-18 rule array-literal 2
+x86_64-linux-gnu clang-18 not-in-subc 14 the value of a ConstantExpr
+aarch64-linux-gnu clang-18 inputs=34 functions=227 declarations=772 nodes=15603
+aarch64-linux-gnu clang-18 rule array-literal 6
 aarch64-linux-gnu clang-18 rule atomic-call 36
 aarch64-linux-gnu clang-18 rule atomic-cast 1
 aarch64-linux-gnu clang-18 rule atomic-float-argument 1
 aarch64-linux-gnu clang-18 rule builtin-declaration 38
 aarch64-linux-gnu clang-18 rule builtin-fn-type 104
 aarch64-linux-gnu clang-18 rule compute-qualifiers 1
-aarch64-linux-gnu clang-18 rule constant-expr 80
+aarch64-linux-gnu clang-18 rule constant-expr 94
 aarch64-linux-gnu clang-18 rule dropped-attribute 4
 aarch64-linux-gnu clang-18 rule elided-update 2
 aarch64-linux-gnu clang-18 rule empty-declaration 1
@@ -108,11 +108,11 @@ aarch64-linux-gnu clang-18 not-in-clang 36 the function of an atomic builtin but
 aarch64-linux-gnu clang-18 not-in-clang 3 the index of a member whose declaration is not there
 aarch64-linux-gnu clang-18 not-in-clang 7 the prefix of a character constant
 aarch64-linux-gnu clang-18 not-in-clang 9 the type and the members of `offsetof`
-aarch64-linux-gnu clang-18 not-in-clang 69 the type of a tag without a name
+aarch64-linux-gnu clang-18 not-in-clang 70 the type of a tag without a name
 aarch64-linux-gnu clang-18 not-in-clang 5 the types of `__builtin_types_compatible_p`
 aarch64-linux-gnu clang-18 not-in-clang 57 the value of a `case`
 aarch64-linux-gnu clang-18 not-in-clang 2 the whole that a list without braces changes
-aarch64-linux-gnu clang-18 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+aarch64-linux-gnu clang-18 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 aarch64-linux-gnu clang-18 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 aarch64-linux-gnu clang-18 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 aarch64-linux-gnu clang-18 not-in-subc 1 the argument of a `visibility`
@@ -124,25 +124,25 @@ aarch64-linux-gnu clang-18 not-in-subc 120 the desugared type of the declaration
 aarch64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 aarch64-linux-gnu clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 aarch64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-aarch64-linux-gnu clang-18 not-in-subc 30 the expression of an enumerator
-aarch64-linux-gnu clang-18 not-in-subc 34 the expression of the width of a bit-field
+aarch64-linux-gnu clang-18 not-in-subc 32 the expression of an enumerator
+aarch64-linux-gnu clang-18 not-in-subc 35 the expression of the width of a bit-field
 aarch64-linux-gnu clang-18 not-in-subc 2 the expressions in a `loophint`
 aarch64-linux-gnu clang-18 not-in-subc 5 the floating-point pragmas of a block
 aarch64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-aarch64-linux-gnu clang-18 not-in-subc 3 the list of another element of a GNU range
+aarch64-linux-gnu clang-18 not-in-subc 6 the list of another element of a GNU range
 aarch64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-aarch64-linux-gnu clang-18 not-in-subc 13 the value of a ConstantExpr
+aarch64-linux-gnu clang-18 not-in-subc 14 the value of a ConstantExpr
 aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal, not computed on this host
-arm64-apple-macos clang-18 inputs=32 functions=224 declarations=753 nodes=15487
-arm64-apple-macos clang-18 rule array-literal 2
+arm64-apple-macos clang-18 inputs=32 functions=224 declarations=762 nodes=15538
+arm64-apple-macos clang-18 rule array-literal 6
 arm64-apple-macos clang-18 rule atomic-call 36
 arm64-apple-macos clang-18 rule atomic-cast 1
 arm64-apple-macos clang-18 rule atomic-float-argument 1
 arm64-apple-macos clang-18 rule builtin-declaration 38
 arm64-apple-macos clang-18 rule builtin-fn-type 104
 arm64-apple-macos clang-18 rule compute-qualifiers 1
-arm64-apple-macos clang-18 rule constant-expr 80
+arm64-apple-macos clang-18 rule constant-expr 94
 arm64-apple-macos clang-18 rule dropped-attribute 4
 arm64-apple-macos clang-18 rule elided-update 2
 arm64-apple-macos clang-18 rule empty-declaration 1
@@ -175,11 +175,11 @@ arm64-apple-macos clang-18 not-in-clang 36 the function of an atomic builtin but
 arm64-apple-macos clang-18 not-in-clang 3 the index of a member whose declaration is not there
 arm64-apple-macos clang-18 not-in-clang 7 the prefix of a character constant
 arm64-apple-macos clang-18 not-in-clang 9 the type and the members of `offsetof`
-arm64-apple-macos clang-18 not-in-clang 69 the type of a tag without a name
+arm64-apple-macos clang-18 not-in-clang 70 the type of a tag without a name
 arm64-apple-macos clang-18 not-in-clang 5 the types of `__builtin_types_compatible_p`
 arm64-apple-macos clang-18 not-in-clang 57 the value of a `case`
 arm64-apple-macos clang-18 not-in-clang 2 the whole that a list without braces changes
-arm64-apple-macos clang-18 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+arm64-apple-macos clang-18 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 arm64-apple-macos clang-18 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 arm64-apple-macos clang-18 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 arm64-apple-macos clang-18 not-in-subc 1 the argument of a `visibility`
@@ -191,24 +191,24 @@ arm64-apple-macos clang-18 not-in-subc 120 the desugared type of the declaration
 arm64-apple-macos clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 arm64-apple-macos clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 arm64-apple-macos clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-arm64-apple-macos clang-18 not-in-subc 30 the expression of an enumerator
-arm64-apple-macos clang-18 not-in-subc 34 the expression of the width of a bit-field
+arm64-apple-macos clang-18 not-in-subc 32 the expression of an enumerator
+arm64-apple-macos clang-18 not-in-subc 35 the expression of the width of a bit-field
 arm64-apple-macos clang-18 not-in-subc 2 the expressions in a `loophint`
 arm64-apple-macos clang-18 not-in-subc 5 the floating-point pragmas of a block
 arm64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-arm64-apple-macos clang-18 not-in-subc 3 the list of another element of a GNU range
+arm64-apple-macos clang-18 not-in-subc 6 the list of another element of a GNU range
 arm64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-arm64-apple-macos clang-18 not-in-subc 13 the value of a ConstantExpr
-x86_64-apple-macos clang-18 inputs=32 functions=224 declarations=753 nodes=15508
-x86_64-apple-macos clang-18 rule array-literal 2
+arm64-apple-macos clang-18 not-in-subc 14 the value of a ConstantExpr
+x86_64-apple-macos clang-18 inputs=32 functions=224 declarations=762 nodes=15559
+x86_64-apple-macos clang-18 rule array-literal 6
 x86_64-apple-macos clang-18 rule atomic-call 36
 x86_64-apple-macos clang-18 rule atomic-cast 1
 x86_64-apple-macos clang-18 rule atomic-float-argument 1
 x86_64-apple-macos clang-18 rule builtin-declaration 38
 x86_64-apple-macos clang-18 rule builtin-fn-type 104
 x86_64-apple-macos clang-18 rule compute-qualifiers 1
-x86_64-apple-macos clang-18 rule constant-expr 80
+x86_64-apple-macos clang-18 rule constant-expr 94
 x86_64-apple-macos clang-18 rule dropped-attribute 4
 x86_64-apple-macos clang-18 rule elided-update 2
 x86_64-apple-macos clang-18 rule empty-declaration 1
@@ -240,11 +240,11 @@ x86_64-apple-macos clang-18 not-in-clang 36 the function of an atomic builtin bu
 x86_64-apple-macos clang-18 not-in-clang 3 the index of a member whose declaration is not there
 x86_64-apple-macos clang-18 not-in-clang 7 the prefix of a character constant
 x86_64-apple-macos clang-18 not-in-clang 9 the type and the members of `offsetof`
-x86_64-apple-macos clang-18 not-in-clang 69 the type of a tag without a name
+x86_64-apple-macos clang-18 not-in-clang 70 the type of a tag without a name
 x86_64-apple-macos clang-18 not-in-clang 5 the types of `__builtin_types_compatible_p`
 x86_64-apple-macos clang-18 not-in-clang 57 the value of a `case`
 x86_64-apple-macos clang-18 not-in-clang 2 the whole that a list without braces changes
-x86_64-apple-macos clang-18 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+x86_64-apple-macos clang-18 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 x86_64-apple-macos clang-18 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 x86_64-apple-macos clang-18 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 x86_64-apple-macos clang-18 not-in-subc 1 the argument of a `visibility`
@@ -256,17 +256,17 @@ x86_64-apple-macos clang-18 not-in-subc 117 the desugared type of the declaratio
 x86_64-apple-macos clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-apple-macos clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-apple-macos clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-apple-macos clang-18 not-in-subc 30 the expression of an enumerator
-x86_64-apple-macos clang-18 not-in-subc 34 the expression of the width of a bit-field
+x86_64-apple-macos clang-18 not-in-subc 32 the expression of an enumerator
+x86_64-apple-macos clang-18 not-in-subc 35 the expression of the width of a bit-field
 x86_64-apple-macos clang-18 not-in-subc 2 the expressions in a `loophint`
 x86_64-apple-macos clang-18 not-in-subc 5 the floating-point pragmas of a block
 x86_64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-apple-macos clang-18 not-in-subc 3 the list of another element of a GNU range
+x86_64-apple-macos clang-18 not-in-subc 6 the list of another element of a GNU range
 x86_64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-apple-macos clang-18 not-in-subc 13 the value of a ConstantExpr
-x86_64-linux-gnu clang-23 inputs=34 functions=227 declarations=761 nodes=15539
-x86_64-linux-gnu clang-23 rule array-literal 1
+x86_64-apple-macos clang-18 not-in-subc 14 the value of a ConstantExpr
+x86_64-linux-gnu clang-23 inputs=34 functions=227 declarations=770 nodes=15590
+x86_64-linux-gnu clang-23 rule array-literal 5
 x86_64-linux-gnu clang-23 rule atomic-call 36
 x86_64-linux-gnu clang-23 rule atomic-cast 1
 x86_64-linux-gnu clang-23 rule atomic-flag 4
@@ -277,7 +277,7 @@ x86_64-linux-gnu clang-23 rule builtin-nonnull 3
 x86_64-linux-gnu clang-23 rule classify-type 5
 x86_64-linux-gnu clang-23 rule complex-operand 5
 x86_64-linux-gnu clang-23 rule compute-qualifiers 1
-x86_64-linux-gnu clang-23 rule constant-expr 87
+x86_64-linux-gnu clang-23 rule constant-expr 101
 x86_64-linux-gnu clang-23 rule dropped-attribute 4
 x86_64-linux-gnu clang-23 rule elided-update 2
 x86_64-linux-gnu clang-23 rule empty-declaration 1
@@ -311,11 +311,11 @@ x86_64-linux-gnu clang-23 not-in-clang 40 the function of an atomic builtin but 
 x86_64-linux-gnu clang-23 not-in-clang 3 the index of a member whose declaration is not there
 x86_64-linux-gnu clang-23 not-in-clang 7 the prefix of a character constant
 x86_64-linux-gnu clang-23 not-in-clang 9 the type and the members of `offsetof`
-x86_64-linux-gnu clang-23 not-in-clang 69 the type of a tag without a name
+x86_64-linux-gnu clang-23 not-in-clang 70 the type of a tag without a name
 x86_64-linux-gnu clang-23 not-in-clang 5 the types of `__builtin_types_compatible_p`
 x86_64-linux-gnu clang-23 not-in-clang 59 the value of a `case`
 x86_64-linux-gnu clang-23 not-in-clang 2 the whole that a list without braces changes
-x86_64-linux-gnu clang-23 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+x86_64-linux-gnu clang-23 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 x86_64-linux-gnu clang-23 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 x86_64-linux-gnu clang-23 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 x86_64-linux-gnu clang-23 not-in-subc 1 the argument of a `visibility`
@@ -327,17 +327,17 @@ x86_64-linux-gnu clang-23 not-in-subc 105 the desugared type of the declaration 
 x86_64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-linux-gnu clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-linux-gnu clang-23 not-in-subc 34 the expression of an enumerator
-x86_64-linux-gnu clang-23 not-in-subc 34 the expression of the width of a bit-field
+x86_64-linux-gnu clang-23 not-in-subc 36 the expression of an enumerator
+x86_64-linux-gnu clang-23 not-in-subc 35 the expression of the width of a bit-field
 x86_64-linux-gnu clang-23 not-in-subc 2 the expressions in a `loophint`
 x86_64-linux-gnu clang-23 not-in-subc 5 the floating-point pragmas of a block
 x86_64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-linux-gnu clang-23 not-in-subc 3 the list of another element of a GNU range
+x86_64-linux-gnu clang-23 not-in-subc 6 the list of another element of a GNU range
 x86_64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-linux-gnu clang-23 not-in-subc 18 the value of a ConstantExpr
-aarch64-linux-gnu clang-23 inputs=34 functions=227 declarations=761 nodes=15518
-aarch64-linux-gnu clang-23 rule array-literal 1
+x86_64-linux-gnu clang-23 not-in-subc 19 the value of a ConstantExpr
+aarch64-linux-gnu clang-23 inputs=34 functions=227 declarations=770 nodes=15569
+aarch64-linux-gnu clang-23 rule array-literal 5
 aarch64-linux-gnu clang-23 rule atomic-call 36
 aarch64-linux-gnu clang-23 rule atomic-cast 1
 aarch64-linux-gnu clang-23 rule atomic-flag 4
@@ -348,7 +348,7 @@ aarch64-linux-gnu clang-23 rule builtin-nonnull 3
 aarch64-linux-gnu clang-23 rule classify-type 5
 aarch64-linux-gnu clang-23 rule complex-operand 5
 aarch64-linux-gnu clang-23 rule compute-qualifiers 1
-aarch64-linux-gnu clang-23 rule constant-expr 87
+aarch64-linux-gnu clang-23 rule constant-expr 101
 aarch64-linux-gnu clang-23 rule dropped-attribute 4
 aarch64-linux-gnu clang-23 rule elided-update 2
 aarch64-linux-gnu clang-23 rule empty-declaration 1
@@ -383,11 +383,11 @@ aarch64-linux-gnu clang-23 not-in-clang 40 the function of an atomic builtin but
 aarch64-linux-gnu clang-23 not-in-clang 3 the index of a member whose declaration is not there
 aarch64-linux-gnu clang-23 not-in-clang 7 the prefix of a character constant
 aarch64-linux-gnu clang-23 not-in-clang 9 the type and the members of `offsetof`
-aarch64-linux-gnu clang-23 not-in-clang 69 the type of a tag without a name
+aarch64-linux-gnu clang-23 not-in-clang 70 the type of a tag without a name
 aarch64-linux-gnu clang-23 not-in-clang 5 the types of `__builtin_types_compatible_p`
 aarch64-linux-gnu clang-23 not-in-clang 59 the value of a `case`
 aarch64-linux-gnu clang-23 not-in-clang 2 the whole that a list without braces changes
-aarch64-linux-gnu clang-23 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+aarch64-linux-gnu clang-23 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 aarch64-linux-gnu clang-23 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 aarch64-linux-gnu clang-23 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 aarch64-linux-gnu clang-23 not-in-subc 1 the argument of a `visibility`
@@ -399,18 +399,18 @@ aarch64-linux-gnu clang-23 not-in-subc 108 the desugared type of the declaration
 aarch64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 aarch64-linux-gnu clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 aarch64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-aarch64-linux-gnu clang-23 not-in-subc 34 the expression of an enumerator
-aarch64-linux-gnu clang-23 not-in-subc 34 the expression of the width of a bit-field
+aarch64-linux-gnu clang-23 not-in-subc 36 the expression of an enumerator
+aarch64-linux-gnu clang-23 not-in-subc 35 the expression of the width of a bit-field
 aarch64-linux-gnu clang-23 not-in-subc 2 the expressions in a `loophint`
 aarch64-linux-gnu clang-23 not-in-subc 5 the floating-point pragmas of a block
 aarch64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-aarch64-linux-gnu clang-23 not-in-subc 3 the list of another element of a GNU range
+aarch64-linux-gnu clang-23 not-in-subc 6 the list of another element of a GNU range
 aarch64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-aarch64-linux-gnu clang-23 not-in-subc 18 the value of a ConstantExpr
+aarch64-linux-gnu clang-23 not-in-subc 19 the value of a ConstantExpr
 aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal, not computed on this host
-arm64-apple-macos clang-23 inputs=32 functions=224 declarations=751 nodes=15453
-arm64-apple-macos clang-23 rule array-literal 1
+arm64-apple-macos clang-23 inputs=32 functions=224 declarations=760 nodes=15504
+arm64-apple-macos clang-23 rule array-literal 5
 arm64-apple-macos clang-23 rule atomic-call 36
 arm64-apple-macos clang-23 rule atomic-cast 1
 arm64-apple-macos clang-23 rule atomic-flag 4
@@ -421,7 +421,7 @@ arm64-apple-macos clang-23 rule builtin-nonnull 3
 arm64-apple-macos clang-23 rule classify-type 5
 arm64-apple-macos clang-23 rule complex-operand 5
 arm64-apple-macos clang-23 rule compute-qualifiers 1
-arm64-apple-macos clang-23 rule constant-expr 87
+arm64-apple-macos clang-23 rule constant-expr 101
 arm64-apple-macos clang-23 rule dropped-attribute 4
 arm64-apple-macos clang-23 rule elided-update 2
 arm64-apple-macos clang-23 rule empty-declaration 1
@@ -456,11 +456,11 @@ arm64-apple-macos clang-23 not-in-clang 40 the function of an atomic builtin but
 arm64-apple-macos clang-23 not-in-clang 3 the index of a member whose declaration is not there
 arm64-apple-macos clang-23 not-in-clang 7 the prefix of a character constant
 arm64-apple-macos clang-23 not-in-clang 9 the type and the members of `offsetof`
-arm64-apple-macos clang-23 not-in-clang 69 the type of a tag without a name
+arm64-apple-macos clang-23 not-in-clang 70 the type of a tag without a name
 arm64-apple-macos clang-23 not-in-clang 5 the types of `__builtin_types_compatible_p`
 arm64-apple-macos clang-23 not-in-clang 59 the value of a `case`
 arm64-apple-macos clang-23 not-in-clang 2 the whole that a list without braces changes
-arm64-apple-macos clang-23 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+arm64-apple-macos clang-23 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 arm64-apple-macos clang-23 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 arm64-apple-macos clang-23 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 arm64-apple-macos clang-23 not-in-subc 1 the argument of a `visibility`
@@ -472,17 +472,17 @@ arm64-apple-macos clang-23 not-in-subc 108 the desugared type of the declaration
 arm64-apple-macos clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 arm64-apple-macos clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 arm64-apple-macos clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-arm64-apple-macos clang-23 not-in-subc 34 the expression of an enumerator
-arm64-apple-macos clang-23 not-in-subc 34 the expression of the width of a bit-field
+arm64-apple-macos clang-23 not-in-subc 36 the expression of an enumerator
+arm64-apple-macos clang-23 not-in-subc 35 the expression of the width of a bit-field
 arm64-apple-macos clang-23 not-in-subc 2 the expressions in a `loophint`
 arm64-apple-macos clang-23 not-in-subc 5 the floating-point pragmas of a block
 arm64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-arm64-apple-macos clang-23 not-in-subc 3 the list of another element of a GNU range
+arm64-apple-macos clang-23 not-in-subc 6 the list of another element of a GNU range
 arm64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-arm64-apple-macos clang-23 not-in-subc 18 the value of a ConstantExpr
-x86_64-apple-macos clang-23 inputs=32 functions=224 declarations=751 nodes=15474
-x86_64-apple-macos clang-23 rule array-literal 1
+arm64-apple-macos clang-23 not-in-subc 19 the value of a ConstantExpr
+x86_64-apple-macos clang-23 inputs=32 functions=224 declarations=760 nodes=15525
+x86_64-apple-macos clang-23 rule array-literal 5
 x86_64-apple-macos clang-23 rule atomic-call 36
 x86_64-apple-macos clang-23 rule atomic-cast 1
 x86_64-apple-macos clang-23 rule atomic-flag 4
@@ -493,7 +493,7 @@ x86_64-apple-macos clang-23 rule builtin-nonnull 3
 x86_64-apple-macos clang-23 rule classify-type 5
 x86_64-apple-macos clang-23 rule complex-operand 5
 x86_64-apple-macos clang-23 rule compute-qualifiers 1
-x86_64-apple-macos clang-23 rule constant-expr 87
+x86_64-apple-macos clang-23 rule constant-expr 101
 x86_64-apple-macos clang-23 rule dropped-attribute 4
 x86_64-apple-macos clang-23 rule elided-update 2
 x86_64-apple-macos clang-23 rule empty-declaration 1
@@ -527,11 +527,11 @@ x86_64-apple-macos clang-23 not-in-clang 40 the function of an atomic builtin bu
 x86_64-apple-macos clang-23 not-in-clang 3 the index of a member whose declaration is not there
 x86_64-apple-macos clang-23 not-in-clang 7 the prefix of a character constant
 x86_64-apple-macos clang-23 not-in-clang 9 the type and the members of `offsetof`
-x86_64-apple-macos clang-23 not-in-clang 69 the type of a tag without a name
+x86_64-apple-macos clang-23 not-in-clang 70 the type of a tag without a name
 x86_64-apple-macos clang-23 not-in-clang 5 the types of `__builtin_types_compatible_p`
 x86_64-apple-macos clang-23 not-in-clang 59 the value of a `case`
 x86_64-apple-macos clang-23 not-in-clang 2 the whole that a list without braces changes
-x86_64-apple-macos clang-23 not-in-clang 12 whether an alignment is `aligned` or `_Alignas`
+x86_64-apple-macos clang-23 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
 x86_64-apple-macos clang-23 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
 x86_64-apple-macos clang-23 not-in-subc 1 a tag declared in the value of an enumerator, in a body
 x86_64-apple-macos clang-23 not-in-subc 1 the argument of a `visibility`
@@ -543,12 +543,12 @@ x86_64-apple-macos clang-23 not-in-subc 105 the desugared type of the declaratio
 x86_64-apple-macos clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-apple-macos clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-apple-macos clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-apple-macos clang-23 not-in-subc 34 the expression of an enumerator
-x86_64-apple-macos clang-23 not-in-subc 34 the expression of the width of a bit-field
+x86_64-apple-macos clang-23 not-in-subc 36 the expression of an enumerator
+x86_64-apple-macos clang-23 not-in-subc 35 the expression of the width of a bit-field
 x86_64-apple-macos clang-23 not-in-subc 2 the expressions in a `loophint`
 x86_64-apple-macos clang-23 not-in-subc 5 the floating-point pragmas of a block
 x86_64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
-x86_64-apple-macos clang-23 not-in-subc 3 the list of another element of a GNU range
+x86_64-apple-macos clang-23 not-in-subc 6 the list of another element of a GNU range
 x86_64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
-x86_64-apple-macos clang-23 not-in-subc 18 the value of a ConstantExpr
+x86_64-apple-macos clang-23 not-in-subc 19 the value of a ConstantExpr

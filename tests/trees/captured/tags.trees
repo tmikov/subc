@@ -28,4 +28,17 @@ trees
 1	FieldDecl	name=e	type=enum (unnamed enum at tags.c:6:38)	desugared=enum (unnamed at tags.c:6:38)	decl=25
 0	RecordDecl	name=Two	file=tags.c	decl=26	tag=struct
 0	RecordDecl	name=Three	file=tags.c	decl=27	tag=struct
-end	functions=0	declarations=12	nodes=29
+0	EnumDecl	file=tags.c	type=enum (unnamed enum at tags.c:9:1)	decl=28	complete=1
+1	EnumConstantDecl	name=BOOL_CONSTANT	type=int	decl=29	value=1
+0	RecordDecl	name=BoolWidth	file=tags.c	decl=30	tag=struct	complete=1
+1	FieldDecl	name=one	type=int	decl=31	width=1
+0	VarDecl	name=bool_choice	file=tags.c	type=int	decl=32
+1	ChooseExpr	type=int	category=prvalue	chosen=2
+2	CStyleCastExpr	type=_Bool	category=prvalue	cast=IntegralToBoolean
+3	IntegerLiteral	type=int	category=prvalue	value=0
+2	IntegerLiteral	type=int	category=prvalue	value=2
+2	IntegerLiteral	type=int	category=prvalue	value=3
+0	VarDecl	name=bool_alignment	file=tags.c	type=char	decl=33
+1	null
+1	Attr	name=_Alignas	value=1
+end	functions=0	declarations=16	nodes=42

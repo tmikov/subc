@@ -1182,7 +1182,7 @@ def test_ranges(_: Case) -> None:
     lines = clang.encode().split(b"\n")
     result = compare(lines, trees, 18)
     copies = result.not_in_subc["the list of another element of a GNU range"]
-    check(copies == 1, "a copy is counted", str(copies))
+    check(copies == 3, "the copies are counted", str(copies))
     at = clang.index('"name": "ranges"')
     first = clang.index('"value": "1"', at)
     second = clang.index('"value": "1"', first + 1)

@@ -2602,6 +2602,288 @@
           ]
         }
       ]
+    },
+    {
+      "id": "0xf0",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "literal_holes",
+      "mangledName": "literal_holes",
+      "type": {
+        "qualType": "int[4]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0xf1",
+          "kind": "CompoundLiteralExpr",
+          "type": {
+            "qualType": "int[4]"
+          },
+          "valueCategory": "prvalue",
+          "inner": [
+            {
+              "id": "0xf2",
+              "kind": "InitListExpr",
+              "type": {
+                "qualType": "int[4]"
+              },
+              "valueCategory": "prvalue",
+              "array_filler": [
+                {
+                  "id": "0xf3",
+                  "kind": "ImplicitValueInitExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue"
+                },
+                {
+                  "id": "0xf4",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0xf3",
+                      "kind": "ImplicitValueInitExpr",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue"
+                    }
+                  ]
+                },
+                {
+                  "id": "0xf5",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0xf6",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "2"
+                    }
+                  ]
+                },
+                {
+                  "id": "0xf7",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "int"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0xf6",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0xf8",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "literal_range",
+      "mangledName": "literal_range",
+      "type": {
+        "qualType": "struct Inner[4]"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0xf9",
+          "kind": "CompoundLiteralExpr",
+          "type": {
+            "qualType": "struct Inner[4]"
+          },
+          "valueCategory": "prvalue",
+          "inner": [
+            {
+              "id": "0xfa",
+              "kind": "InitListExpr",
+              "type": {
+                "qualType": "struct Inner[4]"
+              },
+              "valueCategory": "prvalue",
+              "inner": [
+                {
+                  "id": "0xfb",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "struct Inner"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0xfc",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "struct Inner"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0xfd",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "1"
+                        },
+                        {
+                          "id": "0xfe",
+                          "kind": "ImplicitValueInitExpr",
+                          "type": {
+                            "qualType": "int[2]"
+                          },
+                          "valueCategory": "prvalue"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0xff",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "struct Inner"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0x100",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "struct Inner"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0xfd",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "1"
+                        },
+                        {
+                          "id": "0x101",
+                          "kind": "ImplicitValueInitExpr",
+                          "type": {
+                            "qualType": "int[2]"
+                          },
+                          "valueCategory": "prvalue"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0x102",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "struct Inner"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0x103",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "struct Inner"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0xfd",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "1"
+                        },
+                        {
+                          "id": "0x104",
+                          "kind": "ImplicitValueInitExpr",
+                          "type": {
+                            "qualType": "int[2]"
+                          },
+                          "valueCategory": "prvalue"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "0x105",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "struct Inner"
+                  },
+                  "valueCategory": "prvalue",
+                  "inner": [
+                    {
+                      "id": "0x106",
+                      "kind": "InitListExpr",
+                      "type": {
+                        "qualType": "struct Inner"
+                      },
+                      "valueCategory": "prvalue",
+                      "inner": [
+                        {
+                          "id": "0x107",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "3"
+                        },
+                        {
+                          "id": "0x108",
+                          "kind": "ImplicitValueInitExpr",
+                          "type": {
+                            "qualType": "int[2]"
+                          },
+                          "valueCategory": "prvalue"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

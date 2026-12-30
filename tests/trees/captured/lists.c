@@ -23,3 +23,5 @@ void struct_value_left(int x) {
     make().inner.b;
 }
 struct Outer struct_update = {.inner = (struct Inner){1, {2}}, .inner.a = 3};
+int literal_holes[4] = (int[4]){[1 ... 2] = 2};
+struct Inner literal_range[4] = (struct Inner[4]){[0 ... 2] = {1}, {3}};

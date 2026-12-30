@@ -521,6 +521,246 @@
           }
         }
       ]
+    },
+    {
+      "id": "0x39",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "inner": [
+        {
+          "id": "0x3a",
+          "kind": "EnumConstantDecl",
+          "name": "BOOL_CONSTANT",
+          "type": {
+            "qualType": "int"
+          },
+          "inner": [
+            {
+              "id": "0x3b",
+              "kind": "ImplicitCastExpr",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "castKind": "IntegralCast",
+              "inner": [
+                {
+                  "id": "0x3c",
+                  "kind": "ConstantExpr",
+                  "type": {
+                    "qualType": "_Bool"
+                  },
+                  "valueCategory": "prvalue",
+                  "value": "true",
+                  "inner": [
+                    {
+                      "id": "0x3d",
+                      "kind": "CStyleCastExpr",
+                      "type": {
+                        "qualType": "_Bool"
+                      },
+                      "valueCategory": "prvalue",
+                      "castKind": "IntegralToBoolean",
+                      "inner": [
+                        {
+                          "id": "0x3e",
+                          "kind": "IntegerLiteral",
+                          "type": {
+                            "qualType": "int"
+                          },
+                          "valueCategory": "prvalue",
+                          "value": "5"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x3f",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "BoolWidth",
+      "tagUsed": "struct",
+      "completeDefinition": true,
+      "inner": [
+        {
+          "id": "0x40",
+          "kind": "FieldDecl",
+          "name": "one",
+          "type": {
+            "qualType": "int"
+          },
+          "isBitfield": true,
+          "inner": [
+            {
+              "id": "0x41",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "_Bool"
+              },
+              "valueCategory": "prvalue",
+              "value": "true",
+              "inner": [
+                {
+                  "id": "0x42",
+                  "kind": "CStyleCastExpr",
+                  "type": {
+                    "qualType": "_Bool"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralToBoolean",
+                  "inner": [
+                    {
+                      "id": "0x43",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x44",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "bool_choice",
+      "mangledName": "bool_choice",
+      "type": {
+        "qualType": "int"
+      },
+      "init": "c",
+      "inner": [
+        {
+          "id": "0x45",
+          "kind": "ChooseExpr",
+          "type": {
+            "qualType": "int"
+          },
+          "valueCategory": "prvalue",
+          "inner": [
+            {
+              "id": "0x46",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "_Bool"
+              },
+              "valueCategory": "prvalue",
+              "value": "false",
+              "inner": [
+                {
+                  "id": "0x47",
+                  "kind": "CStyleCastExpr",
+                  "type": {
+                    "qualType": "_Bool"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralToBoolean",
+                  "inner": [
+                    {
+                      "id": "0x48",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "0"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "0x49",
+              "kind": "IntegerLiteral",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "2"
+            },
+            {
+              "id": "0x4a",
+              "kind": "IntegerLiteral",
+              "type": {
+                "qualType": "int"
+              },
+              "valueCategory": "prvalue",
+              "value": "3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0x4b",
+      "kind": "VarDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "bool_alignment",
+      "mangledName": "bool_alignment",
+      "type": {
+        "qualType": "char"
+      },
+      "inner": [
+        {
+          "id": "0x4c",
+          "kind": "AlignedAttr",
+          "inner": [
+            {
+              "id": "0x4d",
+              "kind": "ConstantExpr",
+              "type": {
+                "qualType": "_Bool"
+              },
+              "valueCategory": "prvalue",
+              "value": "true",
+              "inner": [
+                {
+                  "id": "0x4e",
+                  "kind": "CStyleCastExpr",
+                  "type": {
+                    "qualType": "_Bool"
+                  },
+                  "valueCategory": "prvalue",
+                  "castKind": "IntegralToBoolean",
+                  "inner": [
+                    {
+                      "id": "0x4f",
+                      "kind": "IntegerLiteral",
+                      "type": {
+                        "qualType": "int"
+                      },
+                      "valueCategory": "prvalue",
+                      "value": "1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

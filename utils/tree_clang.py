@@ -488,7 +488,46 @@ def constant_in(j):
         j = j["inner"][0]
     if j.get("kind") != "ConstantExpr" or "value" not in j:
         return None
-    return int(j["value"]) if re.fullmatch(r"-?\d+", j["value"]) else None
+    value = {"false": "0", "true": "1"}.get(j["value"], j["value"])
+    return int(value) if re.fullmatch(r"-?\d+", value) else None
+
+
+def wrapped_in(j):
+    """(j without the ConstantExprs around it, what these are but for their ids): outside of a
+    function each element of the list of a compound literal has one."""
+    around = []
+    while j.get("kind") == "ConstantExpr" and len(j.get("inner", [])) == 1:
+        around.append({k: v for k, v in j.items() if k not in ("id", "inner")})
+        j = j["inner"][0]
+    return j, around
+
+
+def same_tree(x, y, copied=()):
+    """Whether two nodes with all that is in them are the same nodes, written twice; those of the
+    kinds in copied may be copies, with an id of their own."""
+    todo = [(x, y)]
+    while todo:
+        x, y = todo.pop()
+        if x == y:
+            continue
+        free = {"at", "inner", "array_filler"} | ({"id"} if x.get("kind") in copied else set())
+        if any(x.get(f) != y.get(f) for f in (x.keys() | y.keys()) - free):
+            return False
+        for field in ("inner", "array_filler"):
+            left, right = x.get(field, []), y.get(field, [])
+            if len(left) != len(right):
+                return False
+            todo += zip(left, right)
+    return True
+
+
+def same_element(x, y):
+    """Whether two elements of a list after each other are one entry: they have one node, or both
+    are not written."""
+    (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
+    if around_x != around_y or x["kind"] != y["kind"]:
+        return False
+    return x["type"] == y["type"] if x["kind"] in HOLES else same_tree(x, y)
 
 
 def wrapped(value, name):
@@ -515,23 +554,9 @@ def has_bound(j):
 def same_items(x, y):
     """Whether two nodes of Clang's are lists of the same nodes: Clang copies the list that a GNU
     range gives to each element, but not what is in it, and fills each copy with holes."""
-    if x["kind"] != "InitListExpr" or y["kind"] != "InitListExpr":
-        return False
-    todo = [(x, y)]
-    while todo:
-        x, y = todo.pop()
-        if x == y:
-            continue
-        if x.get("kind") not in HOLES + ("InitListExpr",) or \
-                any(x.get(f) != y.get(f) for f in (x.keys() | y.keys()) -
-                    {"id", "inner", "array_filler"}):
-            return False
-        for field in ("inner", "array_filler"):
-            left, right = x.get(field, []), y.get(field, [])
-            if len(left) != len(right):
-                return False
-            todo += zip(left, right)
-    return True
+    (x, around_x), (y, around_y) = wrapped_in(x), wrapped_in(y)
+    return around_x == around_y and x["kind"] == "InitListExpr" and \
+        same_tree(x, y, HOLES + ("InitListExpr",))
 
 
 class Converter:
@@ -883,15 +908,14 @@ class Converter:
         # Elements after each other are one entry if they have one node or are not written.
         kids, keys = [], []
         for i, item in enumerate(items):
-            last = kids[-1] if kids else None
-            if last is not None and (item["id"] == last["id"] or item["kind"] == last["kind"]
-                                     and item["kind"] in HOLES and item["type"] == last["type"]):
+            if kids and same_element(kids[-1], item):
                 keys[-1]["last"] = i
             else:
                 kids.append(item)
                 keys.append({"first": i, "last": i})
         if filler is not None and len(items) < length:
-            if kids and kids[-1]["kind"] == filler["kind"] and filler["kind"] in HOLES:
+            last = wrapped_in(kids[-1])[0]["kind"] if kids else None
+            if last == filler["kind"] and last in HOLES:
                 keys[-1]["last"] = length - 1
             else:
                 kids.append(filler)

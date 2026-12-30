@@ -174,4 +174,19 @@ trees
 4	IntegerLiteral	type=int	category=prvalue	value=3
 4	NoInitExpr	type=int[2]	category=prvalue
 2	ImplicitValueInitExpr	type=int	category=prvalue
-end	functions=6	declarations=13	nodes=175
+0	VarDecl	name=literal_holes	file=lists.c	type=int[4]	decl=26
+1	CompoundLiteralExpr	type=int[4]	category=lvalue
+2	InitListExpr	type=int[4]	category=prvalue
+3	ImplicitValueInitExpr	type=int	category=prvalue	first=0	last=0
+3	IntegerLiteral	type=int	category=prvalue	value=2	first=1	last=2
+3	ImplicitValueInitExpr	type=int	category=prvalue	first=3	last=3
+0	VarDecl	name=literal_range	file=lists.c	type=struct Inner[4]	decl=27
+1	CompoundLiteralExpr	type=struct Inner[4]	category=lvalue
+2	InitListExpr	type=struct Inner[4]	category=prvalue
+3	InitListExpr	type=struct Inner	category=prvalue	first=0	last=2
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	ImplicitValueInitExpr	type=int[2]	category=prvalue
+3	InitListExpr	type=struct Inner	category=prvalue	first=3	last=3
+4	IntegerLiteral	type=int	category=prvalue	value=3
+4	ImplicitValueInitExpr	type=int[2]	category=prvalue
+end	functions=6	declarations=15	nodes=190

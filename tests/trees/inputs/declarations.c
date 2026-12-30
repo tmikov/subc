@@ -22,6 +22,14 @@ int *const constant_pointers[2] = {&internal, 0};
 const int *restrict_none;
 int *volatile *const deep = 0;
 
+// Constants of type `_Bool` where the compiler needs a value.
+enum { TRUE = (_Bool)5, FALSE = (_Bool)0 };
+struct Flag {
+  int one : (_Bool)1;
+};
+int chosen = __builtin_choose_expr((_Bool)1, 2, 3);
+_Alignas((_Bool)1) char aligned;
+
 // Functions: with and without names of parameters, returning pointers to functions, `inline`.
 static int forward(int, Text);
 Handler handler(int which, Handler);
