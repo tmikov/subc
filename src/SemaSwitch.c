@@ -234,7 +234,7 @@ static bool checkDefaults(Sema *s, const Stmt *const *labels, size_t count, bool
 
 /// The value of a `case` or of an enumeration constant.
 typedef struct SwitchValue {
-  /// The value, of the type of the enumeration.
+  /// The value, of the type the `switch` selects by.
   Int128 value;
   /// 0 for a `case`; for a constant, its place among those of its enumeration, from 1.
   size_t place;
@@ -272,7 +272,8 @@ static bool coversEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_
   ConstValue constant;
   if (!stmt->u.switchOn.defaultLabel && Sema_foldWrapped(s, stmt->u.switchOn.cond, &constant))
     return false;
-  unsigned width = TypeTable_intWidth(s->types, QualType_kind(EnumType_compatibleType(e->type)));
+  // As in Clang that of the promoted type: `case 256` of a packed enumeration is not its 0.
+  unsigned width = TypeTable_intWidth(s->types, QualType_kind(stmt->u.switchOn.cond->type));
   SwitchValue *values = xmallocArray(count + tag->u.tag.childCount, sizeof(*values));
   size_t n = 0;
   for (size_t i = 0; i < count; ++i)

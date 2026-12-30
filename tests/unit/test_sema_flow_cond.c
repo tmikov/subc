@@ -238,6 +238,9 @@ static const CondRow kRows[] = {
     {"u < 0 && u > 5", FLOW_FALSE},
     {"u > 5 || u <= 5", FLOW_TRUE},
     {"u >= 0 || u == 3", FLOW_TRUE},
+    // As values without a sign.
+    {"u > 0x80000000u && u < 5u", FLOW_FALSE},
+    {"u < 0x80000000u || u > 5u", FLOW_TRUE},
     {"n < -2147483647 && n == 4", FLOW_FALSE},
     {"n > 2147483647 && n < 5", FLOW_FALSE},
     {"n == 2147483647 && n == 5", FLOW_FALSE},

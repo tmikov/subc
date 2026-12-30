@@ -222,7 +222,9 @@ static void leaveFunction(Walk *w) {
   w->at = POINT_NOWHERE;
 }
 
-/// Set the mark of a node, if it is one of interest.
+/// Set the mark of a node, if it is one of interest. The walk is not known to come to one twice, as
+/// it walks a shared node of an initializer once (isWalkedHere()): should it, a node is reached if
+/// it is at any of its places.
 ///
 /// \param w The walk, at the node.
 /// \param node The node.

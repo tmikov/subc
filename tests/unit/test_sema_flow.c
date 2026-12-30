@@ -28,12 +28,14 @@
   "enum E { A, B, C }; enum Z { Z0 };\n"                                                \
   "enum U { U0, U1 __attribute__((unused)), U2 __attribute__((deprecated)),\n"          \
   "  U3 __attribute__((unavailable)) };\n"                                              \
+  "enum __attribute__((packed)) P { P0, P1 = 200 };\n"                                  \
+  "enum __attribute__((packed)) Q { Q0, Q1 = -1 };\n"                                   \
   "struct S { int m, k; NR *fp; struct { int an; }; };\n"
 
 /// The parameters of the functions.
 #define PARAMS                                                                \
   "int n, int m, enum E e, enum Z z, enum U u, _Bool b, int *p, struct S s, " \
-  "_Atomic int *at, __builtin_va_list ap"
+  "_Atomic int *at, __builtin_va_list ap, enum P pk, enum Q qk"
 
 /// Whether control comes to the end of a function, as Clang's warning about a missing `return` has
 /// it.
@@ -286,6 +288,11 @@ static const FlowRow kRows[] = {
     {"{ switch ((e)) { case A: case B: case C: return 1; } @0; }", "D", END_DEAD},
     {"{ switch ((int)e) { case A: case B: case C: return 1; } @0; }", "R", END_SOME},
     {"{ switch (+e) { case A: case B: case C: return 1; } @0; }", "R", END_SOME},
+    // The values are compared in the promoted type, not in that of a packed enumeration.
+    {"{ switch (pk) { case P0: case 200: return 1; } @0; }", "D", END_DEAD},
+    {"{ switch (pk) { case P0: case 456: return 1; } @0; }", "R", END_SOME},
+    {"{ switch (qk) { case Q0: case -1: return 1; } @0; }", "D", END_DEAD},
+    {"{ switch (qk) { case Q0: case 255: return 1; } @0; }", "R", END_SOME},
     {"{ switch ((enum Z)0) { case Z0: @0; return 1; } @1; }", "RD", END_DEAD},
     {"{ switch ((enum Z)1) { case Z0: @0; return 1; } @1; }", "DR", END_ALL},
     {"{ switch ((enum Z)1) { case Z0: @0; return 1; default: @1; } @2; }", "DDD", END_DEAD},
