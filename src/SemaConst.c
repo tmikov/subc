@@ -176,11 +176,17 @@ static bool isVoidValue(const EvalFrame *f) {
       (e->kind == EXPR_SUBSCRIPT || (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_DEREF));
 }
 
+/// \param r A result.
+/// \return whether it has a value that this host cannot compute.
+static bool isUnknown(const NodeResult *r) {
+  return r->hasValue && !ConstValue_isKnown(&r->value);
+}
+
 /// \param r The result of an operand evaluated for its truth.
 /// \return whether it has none, for Clang either: not where only this host cannot compute it.
 static bool hasNoTruth(const NodeResult *r) {
   bool truth;
-  return !SemaConst_truth(r, &truth) && (!r->hasValue || ConstValue_isKnown(&r->value));
+  return !SemaConst_truth(r, &truth) && !isUnknown(r);
 }
 
 /// \param ev The evaluation.
@@ -445,10 +451,17 @@ static void logicalValue(
   ConstDetail d;
   const NodeResult *decider = a;
   if (ev->ignoreSideEffects && evaluated && !SemaConst_truth(a, &truth)) {
-    // `i && 0` is 0 and `i || 1` is 1.
-    r->hasValue = SemaConst_truth(b, &truth) && truth != isAnd;
-    if (r->hasValue)
+    // `i && 0` is 0 and `i || 1` is 1. Clang may have a value where this host does not know one of
+    // the two.
+    const NodeResult *unknown = isUnknown(a) ? a : b;
+    r->hasValue = false;
+    if (SemaConst_truth(b, &truth) && truth != isAnd) {
+      r->hasValue = true;
       ConstValue_initInt(&r->value, tt, e->type, Int128_fromS64(truth));
+    } else if (isUnknown(unknown)) {
+      r->hasValue = true;
+      ConstValue_initUnknown(&r->value, tt, e->type, unknown->value.unknownCause);
+    }
     return;
   }
   r->hasValue = a->hasValue;
