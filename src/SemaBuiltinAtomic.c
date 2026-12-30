@@ -3,12 +3,12 @@
 /// code meets: the C11 atomic builtins `__c11_atomic_*`, of atomic objects, the GNU `__atomic_*`,
 /// of ordinary ones, the legacy `__sync_*` (each call made to the builtin of its operand's size, as
 /// Clang makes it), `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down`,
-/// `__builtin_is_aligned`, the comparisons of floating values (`__builtin_isless`) and the
-/// arithmetic with a check for overflow (`__builtin_add_overflow`): their numbers of arguments, the
-/// operands Clang requires, the conversions of the others and the types of their results, with
-/// Clang 18's diagnostics. The object an atomic builtin works on is given by its address, which no
-/// conversion reads. Any other such builtin whose type string gives no type (`v.`) is an expression
-/// subc does not support yet.
+/// `__builtin_is_aligned`, `__builtin_assume_aligned`, the comparisons of floating values
+/// (`__builtin_isless`) and the arithmetic with a check for overflow (`__builtin_add_overflow`):
+/// their numbers of arguments, the operands Clang requires, the conversions of the others and the
+/// types of their results, with Clang 18's diagnostics. The object an atomic builtin works on is
+/// given by its address, which no conversion reads. Any other such builtin whose type string gives
+/// no type (`v.`) is an expression subc does not support yet.
 
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
@@ -31,6 +31,8 @@ typedef enum CustomFamily {
   FAMILY_LAUNDER,
   /// `__builtin_align_up`, `__builtin_align_down`, `__builtin_is_aligned`.
   FAMILY_ALIGN,
+  /// `__builtin_assume_aligned`.
+  FAMILY_ASSUME_ALIGNED,
   /// `__builtin_isgreater`, `__builtin_isgreaterequal`, `__builtin_isless`,
   /// `__builtin_islessequal`, `__builtin_islessgreater`, `__builtin_isunordered`.
   FAMILY_COMPARE,
@@ -227,6 +229,8 @@ static CustomFamily familyOf(const char *name, const AtomicOp **op) {
   if (strcmp(name, "__builtin_align_up") == 0 || strcmp(name, "__builtin_align_down") == 0 ||
       strcmp(name, "__builtin_is_aligned") == 0)
     return FAMILY_ALIGN;
+  if (strcmp(name, "__builtin_assume_aligned") == 0)
+    return FAMILY_ASSUME_ALIGNED;
   if (isOneOf(name, kCompareNames, COUNT_OF(kCompareNames)))
     return FAMILY_COMPARE;
   if (isOneOf(name, kOverflowNames, COUNT_OF(kOverflowNames)))
@@ -825,6 +829,69 @@ static bool checkAlign(Sema *s, bool isAligned, TypecheckedCall *call) {
   return true;
 }
 
+/// `__builtin_assume_aligned(pointer, alignment[, offset])`, as Clang's SemaBuiltinAssumeAligned()
+/// checks it: the pointer must convert to `const void *`, but has only its default conversion; the
+/// alignment, which has none, must be an integer constant expression (`argument to
+/// '__builtin_assume_aligned' must be a constant integer`), a power of 2 (`requested alignment is
+/// not a power of 2`), and one above 2^32 is Clang's warning `requested alignment must be
+/// 4294967296 bytes or smaller; maximum alignment assumed`, all at the callee; the offset is
+/// converted to `size_t`.
+///
+/// \param s The state.
+/// \param call The call.
+/// \return false after an error.
+static bool checkAssumeAligned(Sema *s, TypecheckedCall *call) {
+  Expr **args = call->args;
+  SMLoc loc = call->calleeRange.start;
+  if (call->count < 2)
+    return checkArgCount(s, call, 2, false);
+  if (call->count > 3) {
+    Sema_error(
+        s,
+        call->rparenLoc,
+        "too many arguments to function call, expected at most 3, have %u",
+        call->count);
+    return false;
+  }
+  QualType voidType = Sema_builtinType(s, TY_VOID);
+  Expr *pointer = Sema_defaultConversion(s, args[0]);
+  if (!pointer)
+    return false;
+  // The conversion is made for its diagnostics alone.
+  args[0] = pointer;
+  if (!convertArg(s, &args[0], Sema_pointerTo(s, QualType_withQuals(voidType, QUAL_CONST))))
+    return false;
+  args[0] = pointer;
+  ConstValue v;
+  switch (Sema_checkConstant(s, args[1], CONST_ATTRIBUTE_ARG, &v)) {
+  case CONST_STATUS_ICE:
+    break;
+  case CONST_STATUS_UNKNOWN:
+    return false;
+  default:
+    Sema_error(s, loc, "argument to '__builtin_assume_aligned' must be a constant integer");
+    return false;
+  }
+  Int128 align = ConstValue_int(&v);
+  if (Int128_isZero(align) ||
+      !Int128_isZero(Int128_and(align, Int128_sub(align, Int128_fromU64(1))))) {
+    Sema_error(s, loc, "requested alignment is not a power of 2");
+    return false;
+  }
+  if (Int128_ucmp(align, Int128_fromU64((uint64_t)1 << 32)) > 0) {
+    Sema_warning(
+        s,
+        loc,
+        WARN_BUILTIN_ASSUME_ALIGNED_ALIGNMENT,
+        "requested alignment must be 4294967296 bytes or smaller; maximum alignment assumed");
+  }
+  if (call->count == 3 &&
+      !convertArg(s, &args[2], Sema_targetIntType(s, TypeTable_target(s->types)->sizeType)))
+    return false;
+  call->result = Sema_pointerTo(s, voidType);
+  return true;
+}
+
 /// A comparison of two floating values, as Clang's SemaBuiltinUnorderedCompare() checks it: the
 /// arguments, after the usual arithmetic conversions, must be of a real floating type (`ordered
 /// compare requires two args of floating point type ('T' and 'U')`, at the first one); the result
@@ -924,6 +991,8 @@ bool Sema_checkTypecheckedBuiltinCall(Sema *s, const Decl *builtin, TypecheckedC
     return checkLaunder(s, call);
   case FAMILY_ALIGN:
     return checkAlign(s, strcmp(name, "__builtin_is_aligned") == 0, call);
+  case FAMILY_ASSUME_ALIGNED:
+    return checkAssumeAligned(s, call);
   case FAMILY_COMPARE:
     return checkCompare(s, call);
   case FAMILY_OVERFLOW:
