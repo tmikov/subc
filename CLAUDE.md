@@ -117,6 +117,26 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
     --parse --parse-cc clang --rejected utils/sweep-rejected.txt \
     --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
 
+# Compare subc's typed trees with Clang's (18 or 23; status 77 with another one), node by node:
+# every declaration of the file scope and every function body (its tests, with captured trees, are
+# in ctest, as `compare_trees_script`). What is meant to differ is a rule of utils/tree_rules.py,
+# and is counted; so is what one of the two outputs does not have. `-v` reports every difference and
+# not the first of each declaration, `--keep DIR` keeps the preprocessed text and subc's trees,
+# `--target` (repeated) names other targets (for macOS on Linux set SDKROOT,
+# tests/filecheck/Inputs/macos-bare-sdk will do). `--list FILE` has the inputs, a line each, with
+# `targets=`, `clang=` (versions) and `refuses=clang:"TEXT"` (or `subc:`), a compiler that must
+# refuse it and a part of its first message; `--expected FILE` has what a run over them compares,
+# the uses of each rule and what was not compared, exactly; `--floor FILE` with `--own DIR` what is
+# compared at least of the files in DIR, and the kinds of what was not; `--write-expected FILE`
+# writes either, if nothing else fails. An input, or a target, of which nothing is compared fails.
+python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
+    -I src -I external/hashmap --own src 'src/*.c'
+
+# Write the captured trees of tests/trees/captured anew, after a change of the dump or of a C file
+# there (CLANG23 is a clang of LLVM 23)
+python3 -B tests/trees/fake_tree_tools.py --capture tests/trees/captured \
+    --subc cmake-build-debug/src/subc --clang clang CLANG23
+
 # Measure the layout fixtures with GCC and Clang and regenerate their expectations (x86-64
 # Linux only: needs gcc, aarch64-linux-gnu-gcc and clang; not part of ctest; its tests, with a
 # fake compiler, are, as `measure_script`). It writes nothing if anything fails. `--only NAME...`
@@ -389,6 +409,11 @@ cmake --build cmake-build-debug --target gen-templates
   `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
   share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
   `--parse` compiles as a JSON file says.
+- `tests/trees/` - `test_compare_trees.py`, the tests of `utils/compare-trees.py`: whole runs with
+  `fake_tree_tools.py`, which plays subc and Clang from `captured/` (C files with what the real ones
+  wrote for them), the differences nearest to each rule (`tree_nearest.py`), and, with
+  `tree_mutations.py`, a change of each field, key and node of the captured trees in turn, each of
+  which must be found (the ctest test `compare_trees_script`).
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
   format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `const:TYPE` and
   `volatile:TYPE` qualified ones, `typedef NAME[DIM]...` and `object NAME[DIM]...` arrays), and
@@ -421,8 +446,9 @@ cmake --build cmake-build-debug --target gen-templates
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
 - `utils/` - `reference_compilers.py` (what the scripts that run GCC and Clang on subc's output
-  share: the processes with their limits, what a compiler is by its macros, the parts of subc's
-  output, the compilation of the assertions and of the bit-field objects after a text),
+  share: the processes with their limits, their output read whole or as it comes, what a compiler is
+  by its macros, the parts of subc's output, the compilation of the assertions and of the bit-field
+  objects after a text),
   `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
   Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py` (each RUN line in a process group of its own, killed whole when it ends
@@ -435,7 +461,11 @@ cmake --build cmake-build-debug --target gen-templates
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
   results, the recorded rejections, refusals, totals and differences), `sweep_inventory.py` (what
-  subc must have asserted of a header, from Clang's JSON AST), `measure-layout.py` (measures the
+  subc must have asserted of a header, from Clang's JSON AST), `compare-trees.py` (compares subc's
+  trees with Clang's), `tree_clang.py` (reads Clang's JSON a declaration at a time and makes subc's
+  nodes of it: the tables of what is compared), `tree_subc.py` (reads `-Xsubc-dump-trees`),
+  `tree_compare.py` (the walk over both), `tree_rules.py` (the rules for what is meant to differ; it
+  reads `src/attrs.def` for the attributes that subc drops), `measure-layout.py` (measures the
   layout fixtures with GCC and Clang and writes `tests/layout/expected.txt`),
   `measure-consteval.py` (measures the constant cases with Clang 18 and writes
   `tests/consteval/expected.txt`; its header lists the problem names shared with the constant
