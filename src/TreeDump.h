@@ -98,11 +98,12 @@
 /// - `function` and `decl`, of `cleanup`: the name and the number of its function; of several the
 ///   first one is called.
 ///
-/// Those of a tag are what its definition has in the end, each once, with `value` for `aligned` and
-/// no `argument`; only its definition shows them. `transparent_union` is one of a union's, also if
-/// a typedef of the union has it. Those an earlier declaration has are not repeated on a later one.
-/// `_Noreturn` is the key above, `noreturn` a part of the type. An attribute subc drops from a
-/// parameter, a member or a typedef name is not there.
+/// Those of a tag are what its definition has in the end, each once, with `value` for `aligned`;
+/// only its definition shows them. But `deprecated` and `unavailable` are those written on the
+/// declaration, whether it is the definition or not, as for any other one. `transparent_union` is
+/// one of a union's, also if a typedef of the union has it. Those an earlier declaration has are
+/// not repeated on a later one. `_Noreturn` is the key above, `noreturn` a part of the type. An
+/// attribute subc drops from a parameter, a member or a typedef name is not there.
 ///
 /// ## Bounds
 ///

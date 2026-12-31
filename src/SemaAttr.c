@@ -188,11 +188,12 @@ static QualType intTypeOfWidth(TypeTable *tt, unsigned width, bool isSigned) {
 /// \param out What the attributes give: made invalid by a mode subc does not support.
 /// \return whether Clang keeps the attribute on the declaration.
 static bool actOnMode(Sema *s, const Attr *a, QualType *type, DeclAttrs *out) {
-  if (!a->arg.ident) {
+  const Ident *name = Attr_firstArg(a)->ident;
+  if (!name) {
     SourceMgr_reportError(s->sm, a->loc, "'%s' attribute requires an identifier", nameOf(a));
     return false;
   }
-  StringRef written = a->arg.ident->name->str;
+  StringRef written = name->name->str;
   StringRef mode = Attr_normalizeName(written);
   bool integer;
   unsigned width = modeWidth(s->types, mode, &integer);
@@ -367,7 +368,7 @@ static bool alignedValue(
     *value = TypeTable_target(s->types)->defaultAttributeAligned;
     return true;
   }
-  Expr *e = a->arg.expr;
+  Expr *e = Attr_firstArg(a)->expr;
   if (kind == DECL_TYPEDEF && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) &&
       !QualType_hasError(type)) {
     SourceMgr_reportError(
@@ -394,9 +395,10 @@ bool Sema_actOnAttr(
     if (!ds || ds->alignAsDropped)
       return false;
     unsigned align = a->typeAlign;
-    if (!a->isType && (!a->arg.expr || !Sema_checkAlignment(s, a->arg.expr, a->loc, true, &align)))
+    Expr *e = Attr_firstArg(a)->expr;
+    if (!a->isType && (!e || !Sema_checkAlignment(s, e, a->loc, true, &align)))
       return false;
-    dropAlignWithError(a->arg.expr, out, &align);
+    dropAlignWithError(e, out, &align);
     out->hasAlignAs = true;
     out->alignAsLoc = a->loc;
     if (align > out->alignAs)
@@ -429,8 +431,13 @@ bool Sema_actOnAttr(
       Sema_warnIgnoredAttr(s, a, "'%s' attribute ignored");
     return false;
   case ATTR_DEPRECATED:
-    out->deprecated = true;
-    out->deprecatedMessage = a->arg.string;
+    // Of several the first one counts, as in Clang.
+    if (!out->deprecated)
+      out->deprecated = a;
+    return true;
+  case ATTR_UNAVAILABLE:
+    if (!out->unavailable)
+      out->unavailable = a;
     return true;
   case ATTR_UNUSED:
     out->unused = true;
@@ -602,7 +609,8 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   decl->alignedAttr = a->alignedAttr;
   decl->alignHasError = a->alignHasError;
   decl->alignUnknown = a->alignUnknown;
-  decl->deprecated = a->deprecated;
+  decl->deprecated = a->deprecated != NULL;
+  decl->unavailable = a->unavailable != NULL;
   decl->unused = a->unused;
   decl->mayAlias = a->mayAlias;
   decl->transparentUnion = a->transparentUnion;
@@ -616,12 +624,13 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
     decl->invalid = true;
   bool asmLabel = d->asmLabel.data && (decl->kind == DECL_VAR || decl->kind == DECL_FUNCTION);
   // The rarer data, out of the declaration (see DeclExtra).
-  if (!a->hasAlignAs && !a->deprecatedMessage.data && !a->keptCount && !asmLabel && !a->cleanup)
+  if (!a->hasAlignAs && !a->keptCount && !asmLabel && !a->cleanup)
     return;
   DeclExtra *extra = Decl_extraForWrite(decl, s->alloc);
   extra->alignAsLoc = a->alignAsLoc;
   extra->errorAlign = a->errorAlign;
-  extra->deprecatedMessage = a->deprecatedMessage;
+  extra->deprecated = a->deprecated;
+  extra->unavailable = a->unavailable;
   extra->attrs = a->kept;
   extra->attrCount = a->keptCount;
   extra->cleanup = a->cleanup;
@@ -629,6 +638,17 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
     extra->asmLabel = d->asmLabel;
     extra->asmLabelLoc = d->asmLoc;
     decl->ownAsmLabel = true;
+  }
+}
+
+void Sema_inheritAvailability(Sema *s, Decl *decl, const Decl *old) {
+  if (old->deprecated && !decl->deprecated) {
+    decl->deprecated = true;
+    Decl_extraForWrite(decl, s->alloc)->deprecated = Decl_extra(old)->deprecated;
+  }
+  if (old->unavailable && !decl->unavailable) {
+    decl->unavailable = true;
+    Decl_extraForWrite(decl, s->alloc)->unavailable = Decl_extra(old)->unavailable;
   }
 }
 

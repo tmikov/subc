@@ -64,10 +64,11 @@ static bool checkUnrollHint(Sema *s, const Attr *a) {
   if (!a->argCount)
     return true;
   const char *name = a->name->name->str.data;
+  Expr *e = Attr_firstArg(a)->expr;
   ConstValue v;
-  if (Expr_hasFlag(a->arg.expr, EXPR_FLAG_HAS_ERROR))
+  if (Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
     return false;
-  if (!QualType_isIntegerType(a->arg.expr->type) || !Sema_foldConstant(s, a->arg.expr, &v)) {
+  if (!QualType_isIntegerType(e->type) || !Sema_foldConstant(s, e, &v)) {
     SourceMgr_reportError(s->sm, a->loc, "'%s' attribute requires an integer constant", name);
     return false;
   }

@@ -2,7 +2,7 @@
 # Clang: the nodes, how often it uses each rule, and what only one of the two compilers has. It
 # writes the lines after this comment itself, those of the runs it makes (`--write-expected`, with
 # the options of the ctest test `trees_inputs`); a run that differs from them fails.
-x86_64-linux-gnu clang-18 inputs=34 functions=229 declarations=797 nodes=16002
+x86_64-linux-gnu clang-18 inputs=35 functions=233 declarations=833 nodes=16130
 x86_64-linux-gnu clang-18 rule array-literal 7
 x86_64-linux-gnu clang-18 rule atomic-call 36
 x86_64-linux-gnu clang-18 rule atomic-cast 1
@@ -18,7 +18,7 @@ x86_64-linux-gnu clang-18 rule enumerator-tag 5
 x86_64-linux-gnu clang-18 rule implicit-parameter 4
 x86_64-linux-gnu clang-18 rule knr-prototype 7
 x86_64-linux-gnu clang-18 rule knr-typedef 4
-x86_64-linux-gnu clang-18 rule label-attribute 2
+x86_64-linux-gnu clang-18 rule label-attribute 3
 x86_64-linux-gnu clang-18 rule loop-hint 3
 x86_64-linux-gnu clang-18 rule opaque-value 16
 x86_64-linux-gnu clang-18 rule pointer-bracket 2
@@ -56,8 +56,8 @@ x86_64-linux-gnu clang-18 not-in-subc 132 the desugared type of the declaration 
 x86_64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-linux-gnu clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-linux-gnu clang-18 not-in-subc 32 the expression of an enumerator
-x86_64-linux-gnu clang-18 not-in-subc 35 the expression of the width of a bit-field
+x86_64-linux-gnu clang-18 not-in-subc 33 the expression of an enumerator
+x86_64-linux-gnu clang-18 not-in-subc 36 the expression of the width of a bit-field
 x86_64-linux-gnu clang-18 not-in-subc 2 the expressions in a `loophint`
 x86_64-linux-gnu clang-18 not-in-subc 5 the floating-point pragmas of a block
 x86_64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -67,7 +67,7 @@ x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
 x86_64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-aarch64-linux-gnu clang-18 inputs=34 functions=229 declarations=797 nodes=15981
+aarch64-linux-gnu clang-18 inputs=35 functions=233 declarations=833 nodes=16109
 aarch64-linux-gnu clang-18 rule array-literal 7
 aarch64-linux-gnu clang-18 rule atomic-call 36
 aarch64-linux-gnu clang-18 rule atomic-cast 1
@@ -83,7 +83,7 @@ aarch64-linux-gnu clang-18 rule enumerator-tag 5
 aarch64-linux-gnu clang-18 rule implicit-parameter 4
 aarch64-linux-gnu clang-18 rule knr-prototype 7
 aarch64-linux-gnu clang-18 rule knr-typedef 4
-aarch64-linux-gnu clang-18 rule label-attribute 2
+aarch64-linux-gnu clang-18 rule label-attribute 3
 aarch64-linux-gnu clang-18 rule loop-hint 3
 aarch64-linux-gnu clang-18 rule opaque-value 16
 aarch64-linux-gnu clang-18 rule pointer-bracket 2
@@ -122,8 +122,8 @@ aarch64-linux-gnu clang-18 not-in-subc 135 the desugared type of the declaration
 aarch64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 aarch64-linux-gnu clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 aarch64-linux-gnu clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-aarch64-linux-gnu clang-18 not-in-subc 32 the expression of an enumerator
-aarch64-linux-gnu clang-18 not-in-subc 35 the expression of the width of a bit-field
+aarch64-linux-gnu clang-18 not-in-subc 33 the expression of an enumerator
+aarch64-linux-gnu clang-18 not-in-subc 36 the expression of the width of a bit-field
 aarch64-linux-gnu clang-18 not-in-subc 2 the expressions in a `loophint`
 aarch64-linux-gnu clang-18 not-in-subc 5 the floating-point pragmas of a block
 aarch64-linux-gnu clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -133,7 +133,7 @@ aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
 aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-arm64-apple-macos clang-18 inputs=32 functions=226 declarations=787 nodes=15916
+arm64-apple-macos clang-18 inputs=33 functions=230 declarations=823 nodes=16044
 arm64-apple-macos clang-18 rule array-literal 7
 arm64-apple-macos clang-18 rule atomic-call 36
 arm64-apple-macos clang-18 rule atomic-cast 1
@@ -149,7 +149,7 @@ arm64-apple-macos clang-18 rule enumerator-tag 5
 arm64-apple-macos clang-18 rule implicit-parameter 4
 arm64-apple-macos clang-18 rule knr-prototype 7
 arm64-apple-macos clang-18 rule knr-typedef 4
-arm64-apple-macos clang-18 rule label-attribute 2
+arm64-apple-macos clang-18 rule label-attribute 3
 arm64-apple-macos clang-18 rule loop-hint 3
 arm64-apple-macos clang-18 rule opaque-value 16
 arm64-apple-macos clang-18 rule pointer-bracket 2
@@ -188,8 +188,8 @@ arm64-apple-macos clang-18 not-in-subc 135 the desugared type of the declaration
 arm64-apple-macos clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 arm64-apple-macos clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 arm64-apple-macos clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-arm64-apple-macos clang-18 not-in-subc 32 the expression of an enumerator
-arm64-apple-macos clang-18 not-in-subc 35 the expression of the width of a bit-field
+arm64-apple-macos clang-18 not-in-subc 33 the expression of an enumerator
+arm64-apple-macos clang-18 not-in-subc 36 the expression of the width of a bit-field
 arm64-apple-macos clang-18 not-in-subc 2 the expressions in a `loophint`
 arm64-apple-macos clang-18 not-in-subc 5 the floating-point pragmas of a block
 arm64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -198,7 +198,7 @@ arm64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 arm64-apple-macos clang-18 not-in-subc 17 the value of a ConstantExpr
 arm64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-x86_64-apple-macos clang-18 inputs=32 functions=226 declarations=787 nodes=15937
+x86_64-apple-macos clang-18 inputs=33 functions=230 declarations=823 nodes=16065
 x86_64-apple-macos clang-18 rule array-literal 7
 x86_64-apple-macos clang-18 rule atomic-call 36
 x86_64-apple-macos clang-18 rule atomic-cast 1
@@ -214,7 +214,7 @@ x86_64-apple-macos clang-18 rule enumerator-tag 5
 x86_64-apple-macos clang-18 rule implicit-parameter 4
 x86_64-apple-macos clang-18 rule knr-prototype 7
 x86_64-apple-macos clang-18 rule knr-typedef 4
-x86_64-apple-macos clang-18 rule label-attribute 2
+x86_64-apple-macos clang-18 rule label-attribute 3
 x86_64-apple-macos clang-18 rule loop-hint 3
 x86_64-apple-macos clang-18 rule opaque-value 16
 x86_64-apple-macos clang-18 rule pointer-bracket 2
@@ -252,8 +252,8 @@ x86_64-apple-macos clang-18 not-in-subc 132 the desugared type of the declaratio
 x86_64-apple-macos clang-18 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-apple-macos clang-18 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-apple-macos clang-18 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-apple-macos clang-18 not-in-subc 32 the expression of an enumerator
-x86_64-apple-macos clang-18 not-in-subc 35 the expression of the width of a bit-field
+x86_64-apple-macos clang-18 not-in-subc 33 the expression of an enumerator
+x86_64-apple-macos clang-18 not-in-subc 36 the expression of the width of a bit-field
 x86_64-apple-macos clang-18 not-in-subc 2 the expressions in a `loophint`
 x86_64-apple-macos clang-18 not-in-subc 5 the floating-point pragmas of a block
 x86_64-apple-macos clang-18 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -263,7 +263,7 @@ x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-18 not-in-subc 17 the value of a ConstantExpr
 x86_64-apple-macos clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-x86_64-linux-gnu clang-23 inputs=34 functions=229 declarations=795 nodes=15968
+x86_64-linux-gnu clang-23 inputs=35 functions=233 declarations=831 nodes=16096
 x86_64-linux-gnu clang-23 rule array-literal 6
 x86_64-linux-gnu clang-23 rule atomic-call 36
 x86_64-linux-gnu clang-23 rule atomic-cast 1
@@ -323,8 +323,8 @@ x86_64-linux-gnu clang-23 not-in-subc 120 the desugared type of the declaration 
 x86_64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-linux-gnu clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-linux-gnu clang-23 not-in-subc 36 the expression of an enumerator
-x86_64-linux-gnu clang-23 not-in-subc 35 the expression of the width of a bit-field
+x86_64-linux-gnu clang-23 not-in-subc 37 the expression of an enumerator
+x86_64-linux-gnu clang-23 not-in-subc 36 the expression of the width of a bit-field
 x86_64-linux-gnu clang-23 not-in-subc 2 the expressions in a `loophint`
 x86_64-linux-gnu clang-23 not-in-subc 5 the floating-point pragmas of a block
 x86_64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -334,7 +334,7 @@ x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
 x86_64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
-aarch64-linux-gnu clang-23 inputs=34 functions=229 declarations=795 nodes=15947
+aarch64-linux-gnu clang-23 inputs=35 functions=233 declarations=831 nodes=16075
 aarch64-linux-gnu clang-23 rule array-literal 6
 aarch64-linux-gnu clang-23 rule atomic-call 36
 aarch64-linux-gnu clang-23 rule atomic-cast 1
@@ -395,8 +395,8 @@ aarch64-linux-gnu clang-23 not-in-subc 123 the desugared type of the declaration
 aarch64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 aarch64-linux-gnu clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 aarch64-linux-gnu clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-aarch64-linux-gnu clang-23 not-in-subc 36 the expression of an enumerator
-aarch64-linux-gnu clang-23 not-in-subc 35 the expression of the width of a bit-field
+aarch64-linux-gnu clang-23 not-in-subc 37 the expression of an enumerator
+aarch64-linux-gnu clang-23 not-in-subc 36 the expression of the width of a bit-field
 aarch64-linux-gnu clang-23 not-in-subc 2 the expressions in a `loophint`
 aarch64-linux-gnu clang-23 not-in-subc 5 the floating-point pragmas of a block
 aarch64-linux-gnu clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -406,7 +406,7 @@ aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
 aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
-arm64-apple-macos clang-23 inputs=32 functions=226 declarations=785 nodes=15882
+arm64-apple-macos clang-23 inputs=33 functions=230 declarations=821 nodes=16010
 arm64-apple-macos clang-23 rule array-literal 6
 arm64-apple-macos clang-23 rule atomic-call 36
 arm64-apple-macos clang-23 rule atomic-cast 1
@@ -467,8 +467,8 @@ arm64-apple-macos clang-23 not-in-subc 123 the desugared type of the declaration
 arm64-apple-macos clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 arm64-apple-macos clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 arm64-apple-macos clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-arm64-apple-macos clang-23 not-in-subc 36 the expression of an enumerator
-arm64-apple-macos clang-23 not-in-subc 35 the expression of the width of a bit-field
+arm64-apple-macos clang-23 not-in-subc 37 the expression of an enumerator
+arm64-apple-macos clang-23 not-in-subc 36 the expression of the width of a bit-field
 arm64-apple-macos clang-23 not-in-subc 2 the expressions in a `loophint`
 arm64-apple-macos clang-23 not-in-subc 5 the floating-point pragmas of a block
 arm64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen
@@ -477,7 +477,7 @@ arm64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 arm64-apple-macos clang-23 not-in-subc 22 the value of a ConstantExpr
 arm64-apple-macos clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
-x86_64-apple-macos clang-23 inputs=32 functions=226 declarations=785 nodes=15903
+x86_64-apple-macos clang-23 inputs=33 functions=230 declarations=821 nodes=16031
 x86_64-apple-macos clang-23 rule array-literal 6
 x86_64-apple-macos clang-23 rule atomic-call 36
 x86_64-apple-macos clang-23 rule atomic-cast 1
@@ -537,8 +537,8 @@ x86_64-apple-macos clang-23 not-in-subc 120 the desugared type of the declaratio
 x86_64-apple-macos clang-23 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
 x86_64-apple-macos clang-23 not-in-subc 11 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
 x86_64-apple-macos clang-23 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
-x86_64-apple-macos clang-23 not-in-subc 36 the expression of an enumerator
-x86_64-apple-macos clang-23 not-in-subc 35 the expression of the width of a bit-field
+x86_64-apple-macos clang-23 not-in-subc 37 the expression of an enumerator
+x86_64-apple-macos clang-23 not-in-subc 36 the expression of the width of a bit-field
 x86_64-apple-macos clang-23 not-in-subc 2 the expressions in a `loophint`
 x86_64-apple-macos clang-23 not-in-subc 5 the floating-point pragmas of a block
 x86_64-apple-macos clang-23 not-in-subc 1 the functions of an overloaded name of which none was chosen

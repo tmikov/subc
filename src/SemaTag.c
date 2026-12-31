@@ -358,9 +358,12 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
   if (prev && head->use == TAG_REFERENCE) {
     // A structure or union takes the attributes as a declaration does (an enumeration returned
     // above, ignoring them, as in Clang).
+    // Clang makes a declaration of the scope of such a reference, which alone has them; there is
+    // none here: issue 01a2ca68-dd69.
+    DeclAttrs attrs;
     if (head->attrs.first)
       Sema_processTagDeclarationAttrs(
-          s, &head->attrs, prev->type, !QualType_isComplete(prev->type));
+          s, &head->attrs, prev->type, !QualType_isComplete(prev->type), &attrs);
     return prev;
   }
   if (prev && head->use == TAG_DEFINITION) {
@@ -426,10 +429,12 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
   if (!isMoved && !Sema_addTagChild(s, d))
     Scope_listTag(&s->scopes, d);
   // Those of a definition are taken when its body starts.
-  if (head->use != TAG_DEFINITION && head->attrs.first) {
+  if (head->use == TAG_DEFINITION)
+    return d;
+  if (head->attrs.first) {
     Decl *first = TagType_decl(type);
+    DeclAttrs attrs;
     if (kind == TY_ENUM && EnumType_isFixed(type) && !(first && first->u.tag.definition)) {
-      DeclAttrs attrs;
       Sema_processTagAttrs(s, &head->attrs, type, &attrs);
       if (attrs.alignedAttr)
         TypeTable_alignFixedEnum(s->types, type, attrs.alignedAttr);
@@ -438,8 +443,11 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
         Sema_recordTagAttrs(first, &attrs);
     } else {
       Sema_processTagDeclarationAttrs(
-          s, &head->attrs, type, !QualType_isComplete(type) && !invalid);
+          s, &head->attrs, type, !QualType_isComplete(type) && !invalid, &attrs);
     }
+    Sema_applyTagAttrs(s, d, &attrs);
   }
+  if (prev)
+    Sema_inheritAvailability(s, d, prev);
   return d;
 }

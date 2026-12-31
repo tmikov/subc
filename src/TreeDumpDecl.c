@@ -40,17 +40,17 @@ static Int128 alignmentOf(TreeWriter *w, const Attr *a) {
   Sema *s = w->d->s_;
   if (a->kind == ATTR_ALIGNED && !a->argCount)
     return (Int128){TypeTable_target(s->types)->defaultAttributeAligned, 0};
-  if (!a->arg.expr)
+  const Expr *e = Attr_firstArg(a)->expr;
+  if (!e)
     return (Int128){a->typeAlign, 0};
   ConstValue v;
-  bool isConstant = Sema_evaluateConstant(s, a->arg.expr, &v);
+  bool isConstant = Sema_evaluateConstant(s, e, &v);
   assert(isConstant && "one that is none is an error");
   (void)isConstant;
   return ConstValue_int(&v);
 }
 
-/// Write the line of an attribute written on a declaration of an object, a function, a parameter,
-/// a member or a typedef name.
+/// Write the line of an attribute that a declaration keeps (see DeclExtra::attrs).
 ///
 /// \param w The writer.
 /// \param depth Its depth.
@@ -62,14 +62,15 @@ static void writeAttr(TreeWriter *w, unsigned depth, const Attr *a) {
   }
   TreeWriter_startLine(w, depth, "Attr");
   TreeDump_key(w->out, "name", a->info->name);
-  if (a->arg.string.data) {
+  const AttrArg *arg = Attr_firstArg(a);
+  if (arg->string.data) {
     StringBuffer_append(w->out, "\targument=");
-    TreeDump_appendEscaped(w->out, a->arg.string.data, a->arg.string.length);
+    TreeDump_appendEscaped(w->out, arg->string.data, arg->string.length);
   }
   if (a->kind == ATTR_CLEANUP) {
     // Decl_extra() has the function of the first one alone.
-    assert(a->arg.expr->kind == EXPR_DECL_REF && "sema has checked it");
-    const Decl *function = a->arg.expr->u.declRef.decl;
+    assert(arg->expr->kind == EXPR_DECL_REF && "sema has checked it");
+    const Decl *function = arg->expr->u.declRef.decl;
     TreeDump_key(w->out, "function", Decl_name(function));
     TreeWriter_keyEntity(w, "decl", function);
   }
@@ -95,7 +96,8 @@ void TreeWriter_attrs(TreeWriter *w, unsigned depth, const Decl *decl) {
   }
 }
 
-/// Write the lines of the attributes of the definition of a tag.
+/// Write the lines of the attributes of the definition of a tag, but for those that each
+/// declaration of it keeps.
 ///
 /// \param w The writer.
 /// \param depth Their depth.
@@ -110,7 +112,6 @@ static void writeTagAttrs(TreeWriter *w, unsigned depth, const Decl *tag) {
   } kAttrs[] = {
       {TAG_ATTR_PACKED, "packed"},
       {TAG_ATTR_ALIGNED, "aligned"},
-      {TAG_ATTR_DEPRECATED, "deprecated"},
       {TAG_ATTR_UNUSED, "unused"},
       {TAG_ATTR_MAY_ALIAS, "may_alias"},
       {TAG_ATTR_MODE, "mode"},
@@ -248,6 +249,11 @@ void TreeWriter_decl(TreeWriter *w, const Decl *decl, unsigned depth) {
   bool isDefinition = TreeDump_isTagDefinition(decl);
   TreeDump_keyFlag(out, "complete", isDefinition);
   TreeWriter_endNode(w);
+  if (isTag) {
+    const DeclExtra *extra = Decl_extra(decl);
+    for (size_t i = 0; i < extra->attrCount; ++i)
+      writeAttr(w, depth + 1, extra->attrs[i]);
+  }
   if (!isDefinition)
     return;
   writeTagAttrs(w, depth + 1, decl);

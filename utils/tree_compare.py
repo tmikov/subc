@@ -939,9 +939,6 @@ class Comparison(NodeRules):
             if x is None and y is not None and key != "function" and \
                     not (y and name.replace("_", "") in SHOWN_ARGUMENTS):
                 self.result.not_in_clang[f"the argument of `{name}`"] += 1
-            elif y is None and x is not None and key == "argument" \
-                    and frame.a.kind in ("RecordDecl", "EnumDecl"):
-                self.result.not_in_subc[f"the argument of the `{name}` of a tag"] += 1
             elif x != y:
                 self.report(frame, f"{key} of `{name}`", x, y)
         if "decl" in left.keys or "decl" in right.keys:

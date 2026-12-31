@@ -80,6 +80,9 @@ void Sema_startRecord(Sema *s, Decl *tag, const TagHead *head) {
   f.invalid = tag->invalid;
   Sema_processTagAttrs(s, &head->attrs, tag->type, &f.keywordAttrs);
   Sema_takeForwardAttrs(s, tag->type, &f.keywordAttrs);
+  Sema_applyTagAttrs(s, tag, &f.keywordAttrs);
+  if (tag->prev)
+    Sema_inheritAvailability(s, tag, tag->prev);
   f.keywordTransparent = AttrList_find(&head->attrs, ATTR_TRANSPARENT_UNION);
   Sema_pushTagFrame(s, &f);
 }
@@ -487,6 +490,7 @@ void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
 
   DeclAttrs after;
   Sema_processTagAttrsAt(s, attrs, tag->type, TAG_ATTRS_AFTER_BRACE, members, count, &after);
+  Sema_applyTagAttrs(s, tag, &after);
   RecordAttrs ra;
   memset(&ra, 0, sizeof(ra));
   ra.packed = f->keywordAttrs.packed || after.packed;

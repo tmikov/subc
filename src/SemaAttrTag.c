@@ -141,6 +141,26 @@ void Sema_recheckTransparentUnion(
 // ---------------------------------------------------------------------------------------------
 // The attributes of tags
 
+/// \param a An attribute.
+/// \return whether it says something of the uses of the tag, so that each declaration of the tag
+///   keeps those written on it (see DeclExtra::attrs).
+static bool isAvailabilityAttr(const Attr *a) {
+  return a->kind == ATTR_DEPRECATED || a->kind == ATTR_UNAVAILABLE;
+}
+
+/// Make room in DeclAttrs::kept for those attributes of \p attrs that a tag keeps.
+///
+/// \param s The state.
+/// \param attrs The attributes.
+/// \param out What they give, without any so far.
+static void startKept(Sema *s, const AttrList *attrs, DeclAttrs *out) {
+  size_t count = 0;
+  for (const Attr *a = attrs->first; a; a = a->next)
+    count += isAvailabilityAttr(a);
+  if (count)
+    out->kept = BumpAlloc_alloc(s->alloc, count * sizeof(*out->kept));
+}
+
 void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttrs *out) {
   Sema_processTagAttrsAt(s, attrs, tag, TAG_ATTRS_HEAD, NULL, 0, out);
 }
@@ -157,6 +177,7 @@ void Sema_processTagAttrsAt(
   QualType type = tag;
   unsigned on = Sema_attrOn(DECL_TAG, tag);
   AttrOwner owner = {DECL_TAG, on, NULL, NULL, &type};
+  startKept(s, attrs, out);
   for (const Attr *a = attrs->first; a; a = a->next) {
     if (a->kind == ATTR_TRANSPARENT_UNION && QualType_kind(tag) == TY_UNION) {
       if (!Sema_checkAttr(s, a, on))
@@ -170,7 +191,8 @@ void Sema_processTagAttrsAt(
       continue;
     }
     unsigned value;
-    Sema_actOnAttr(s, &owner, a, out, &value);
+    if (Sema_actOnAttr(s, &owner, a, out, &value) && isAvailabilityAttr(a))
+      out->kept[out->keptCount++] = a;
     if (value)
       out->alignedAttr = TypeTable_typeAligned(s->types, out->alignedAttr, value);
   }
@@ -192,14 +214,42 @@ static bool definitionTakesForwardAttrs(Sema *s) {
 static unsigned tagBits(const DeclAttrs *a) {
   return (a->packed ? TAG_ATTR_PACKED : 0) |
       (a->alignedAttr || a->alignHasError ? TAG_ATTR_ALIGNED : 0) |
-      (a->deprecated ? TAG_ATTR_DEPRECATED : 0) | (a->unused ? TAG_ATTR_UNUSED : 0) |
-      (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) | (a->mode ? TAG_ATTR_MODE : 0) |
-      (a->warnUnusedResult ? TAG_ATTR_WARN_UNUSED_RESULT : 0);
+      (a->deprecated ? TAG_ATTR_DEPRECATED : 0) | (a->unavailable ? TAG_ATTR_UNAVAILABLE : 0) |
+      (a->unused ? TAG_ATTR_UNUSED : 0) | (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) |
+      (a->mode ? TAG_ATTR_MODE : 0) | (a->warnUnusedResult ? TAG_ATTR_WARN_UNUSED_RESULT : 0);
 }
 
 void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a) {
   first->u.tag.attrBits |= tagBits(a);
   first->warnUnusedResult = first->warnUnusedResult || a->warnUnusedResult;
+}
+
+void Sema_applyTagAttrs(Sema *s, Decl *tag, const DeclAttrs *a) {
+  if (!a->keptCount)
+    return;
+  DeclExtra *extra = Decl_extraForWrite(tag, s->alloc);
+  for (size_t i = 0; i < a->keptCount; ++i) {
+    const Attr *kept = a->kept[i];
+    if (kept->kind == ATTR_DEPRECATED && !tag->deprecated) {
+      tag->deprecated = true;
+      extra->deprecated = kept;
+    } else if (kept->kind == ATTR_UNAVAILABLE && !tag->unavailable) {
+      tag->unavailable = true;
+      extra->unavailable = kept;
+    }
+  }
+  if (!extra->attrCount) {
+    extra->attrs = a->kept;
+    extra->attrCount = a->keptCount;
+    return;
+  }
+  // Those after the keyword, then those after the brace.
+  size_t count = extra->attrCount + a->keptCount;
+  const Attr **all = BumpAlloc_alloc(s->alloc, count * sizeof(*all));
+  memcpy(all, extra->attrs, extra->attrCount * sizeof(*all));
+  memcpy(all + extra->attrCount, a->kept, a->keptCount * sizeof(*all));
+  extra->attrs = all;
+  extra->attrCount = count;
 }
 
 /// The attributes of a declaration of, or a reference to, a tag after its definition (see
@@ -209,7 +259,15 @@ void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a) {
 /// \param attrs The attributes.
 /// \param type The tag's type, complete.
 /// \param first The tag's first declaration.
-static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, const Decl *first) {
+/// \param out Receives what they give the declaration (see Sema_applyTagAttrs()).
+static void attrsAfterDefinition(
+    Sema *s,
+    const AttrList *attrs,
+    QualType type,
+    const Decl *first,
+    DeclAttrs *out) {
+  memset(out, 0, sizeof(*out));
+  startKept(s, attrs, out);
   bool isEnum = QualType_kind(type) == TY_ENUM;
   unsigned on = Sema_attrOn(DECL_TAG, type);
   for (const Attr *a = attrs->first; a; a = a->next) {
@@ -233,7 +291,13 @@ static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, 
         one.alignedAttr = value;
       bits = tagBits(&one);
     }
-    if (!(bits & ~first->u.tag.attrBits))
+    if (!(bits & ~first->u.tag.attrBits)) {
+      if (bits && isAvailabilityAttr(a))
+        out->kept[out->keptCount++] = a;
+      continue;
+    }
+    // Clang warns about it too: issue 01a2ca68-dd69.
+    if (bits == TAG_ATTR_UNAVAILABLE)
       continue;
     SourceMgr_reportWarning(
         s->sm,
@@ -245,13 +309,17 @@ static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, 
   }
 }
 
-void Sema_processTagDeclarationAttrs(Sema *s, const AttrList *attrs, QualType type, bool forward) {
+void Sema_processTagDeclarationAttrs(
+    Sema *s,
+    const AttrList *attrs,
+    QualType type,
+    bool forward,
+    DeclAttrs *out) {
   Decl *first = TagType_decl(type);
-  DeclAttrs a;
   if (first && first->u.tag.definition)
-    attrsAfterDefinition(s, attrs, type, first);
+    attrsAfterDefinition(s, attrs, type, first, out);
   else
-    Sema_processTagAttrsAt(s, attrs, type, TAG_ATTRS_DECLARATION, NULL, 0, &a);
+    Sema_processTagAttrsAt(s, attrs, type, TAG_ATTRS_DECLARATION, NULL, 0, out);
   if (QualType_kind(type) != TY_ENUM) {
     const Attr *transparent = AttrList_find(attrs, ATTR_TRANSPARENT_UNION);
     if (transparent)
@@ -259,12 +327,12 @@ void Sema_processTagDeclarationAttrs(Sema *s, const AttrList *attrs, QualType ty
   }
   if (!forward || !first || first->u.tag.definition)
     return;
-  Sema_recordTagAttrs(first, &a);
+  Sema_recordTagAttrs(first, out);
   if (!definitionTakesForwardAttrs(s))
     return;
-  first->packed = first->packed || a.packed;
-  if (a.alignedAttr > first->alignedAttr)
-    first->alignedAttr = a.alignedAttr;
+  first->packed = first->packed || out->packed;
+  if (out->alignedAttr > first->alignedAttr)
+    first->alignedAttr = out->alignedAttr;
 }
 
 void Sema_takeForwardAttrs(Sema *s, QualType type, DeclAttrs *a) {

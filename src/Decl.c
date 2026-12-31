@@ -79,7 +79,7 @@ bool Decl_isNoReturn(const Decl *d) {
 }
 
 const DeclExtra *Decl_extra(const Decl *d) {
-  static const DeclExtra kNone = {.deprecatedMessage = {NULL, 0}};
+  static const DeclExtra kNone = {.deprecated = NULL};
   return d->extra ? d->extra : &kNone;
 }
 

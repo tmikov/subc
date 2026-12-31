@@ -1,0 +1,27 @@
+---
+id: 01a2ca68-dd69-7bad-aa16-f5acbe7e314d
+title: "Sema: 'unavailable' and 'deprecated' of tags in two more places"
+type: bug
+status: open
+resolution: null
+component: project
+assignee: null
+created: 2026-12-31T04:43:19.785Z
+creator: Tzvetan Mikov <tmikov@gmail.com>
+---
+
+Clang 18.1.3 and 23.1.4 are the same in both.
+
+1. `struct S { int m; }; struct __attribute__((unavailable)) S;` (`enum`, `union`; also `struct __attribute__((unavailable)) S *p;`): `attribute declaration must precede definition` with the note `previous definition is here`, as for `deprecated`. subc drops the attribute without a word: attrsAfterDefinition() in SemaAttrTag.c has the condition, on TAG_ATTR_UNAVAILABLE, that keeps it silent.
+
+2. A reference to a structure or union with attributes, `struct S; struct __attribute__((unavailable("ref"))) S *p;`, is a declaration of the scope it is in in Clang, a RecordDecl of its own that has the attributes and that later uses in the scope find; after the end of the block the earlier one is found again:
+
+    struct C;
+    void f(void) { struct __attribute__((unavailable("inner"))) C *p; struct C *q; }  // 'C' is unavailable: inner, at both
+    struct C *pc;                                                                    // nothing
+
+   Sema_actOnTag() gives the earlier declaration back, and the attributes are lost once they are checked. The dump of the trees has no node for it either. An enumeration ignores them, as in Clang.
+
+## Log
+
+- 2026-12-31T04:43:19.785Z  Tzvetan Mikov <tmikov@gmail.com>  created

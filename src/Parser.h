@@ -155,6 +155,9 @@ typedef struct Parser {
   /// An identifier after attributes in a block that is declared, and no type: as in Clang, it is
   /// neither an unknown type nor a declarator's name. NULL if there is none.
   SMLoc notName_;
+  /// AttrArg[]: the arguments of the attributes being parsed, the innermost attribute's last
+  /// (ParseAttr.c).
+  GrowableBuffer attrArgs_;
   /// Expr *[]: the arguments of the calls and the expressions in the parentheses after a cast
   /// being parsed, the innermost last (ParsePostfix.c).
   GrowableBuffer callArgs_;

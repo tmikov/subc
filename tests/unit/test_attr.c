@@ -114,10 +114,14 @@ static void testParse(void) {
   }
   TEST_ASSERT(n == 7, "seven attributes");
   const Attr *mode = list.first->next->next;
-  TEST_ASSERT(strcmp(mode->arg.ident->name->str.data, "QI") == 0, "the mode");
+  TEST_ASSERT(strcmp(Attr_firstArg(mode)->ident->name->str.data, "QI") == 0, "the mode");
   const Attr *dep = mode->next->next;
-  TEST_ASSERT(StringRef_equals(dep->arg.string, StringRef_fromCString("mn")), "joined message");
-  TEST_ASSERT(list.first->next->arg.expr != NULL, "the operand of aligned");
+  TEST_ASSERT(StringRef_equals(dep->args[0].string, StringRef_fromCString("mn")), "joined message");
+  TEST_ASSERT(Attr_firstArg(list.first->next)->expr != NULL, "the operand of aligned");
+  const AttrArg *none = Attr_firstArg(list.last);
+  TEST_ASSERT(
+      !none->ident && !none->string.data && !none->expr && !none->range.start,
+      "an empty one for the first argument of `aligned` alone");
   TEST_ASSERT(Parser_keyword(&f.parser) == KW_int, "the attributes end before int");
   ParserFixture_done(&f);
 
@@ -135,6 +139,93 @@ static void testParse(void) {
           list.first->next->kind == ATTR_OTHER && !list.first->next->next,
       "unused and cold are kept");
   TEST_ASSERT(Parser_kind(&f.parser) == TOK_SEMI, "the list is consumed");
+  ParserFixture_done(&f);
+}
+
+/// Append the arguments of an attribute, `ident:x`, `string:"x"`, or an expression as
+/// ParserFixture_describeExpr() writes it, with the text of the source each is.
+///
+/// \param a The attribute.
+/// \param out Receives the text.
+static void describeArgs(const Attr *a, StringBuffer *out) {
+  for (unsigned i = 0; i < a->argCount; ++i) {
+    const AttrArg *arg = &a->args[i];
+    StringBuffer_append(out, i ? ", " : "");
+    TEST_ASSERT(
+        (arg->ident != NULL) + (arg->string.data != NULL) + (arg->expr != NULL) == 1,
+        "an argument is one thing");
+    if (arg->ident)
+      StringBuffer_appendSprintf(out, "ident:%s", arg->ident->name->str.data);
+    else if (arg->string.data)
+      StringBuffer_appendSprintf(out, "string:\"%s\"", arg->string.data);
+    else
+      ParserFixture_describeExpr(arg->expr, false, out);
+    StringBuffer_append(out, " @");
+    StringBuffer_appendSequence(out, arg->range.start, arg->range.end);
+  }
+}
+
+/// Every argument of an attribute is kept, whatever it is, also around attributes in one of them,
+/// and those of an attribute given up are not among those of the one around it.
+static void testArguments(void) {
+  static const struct {
+    const char *src;
+    const char *args;
+    const char *diags;
+  } kRows[] = {
+      {"__attribute__((nonnull(1, 1 + 2)))", "1 @1, (+ 1 2) @1 + 2", ""},
+      {"__attribute__((sentinel(0, 1)))", "0 @0, 1 @1", ""},
+      {"__attribute__((format(printf, 2, 3)))", "ident:printf @printf, 2 @2, 3 @3", ""},
+      {"__attribute__((deprecated(\"old\", (\"n\" \"ew\"))))",
+       "string:\"old\" @\"old\", string:\"new\" @(\"n\" \"ew\")",
+       ""},
+      {"__attribute__((annotate(\"a\", 1, 2)))", "string:\"a\" @\"a\", 1 @1, 2 @2", ""},
+      {"__attribute__((unavailable(\"\")))", "string:\"\" @\"\"", ""},
+      {"__attribute__((unavailable()))", "", ""},
+      {"__attribute__((nonnull(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)))",
+       "1 @1, 2 @2, 3 @3, 4 @4, 5 @5, 6 @6, 7 @7, 8 @8, 9 @9, 10 @10",
+       ""},
+      {"__attribute__((nonnull(1, sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8, 9, "
+       "6))); }), 3)))",
+       "1 @1, (sizeof struct S) @sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8, 9, "
+       "6))); }), 3 @3",
+       ""},
+      {"__attribute__((nonnull(1, sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8 +))); "
+       "}), 3)))",
+       "1 @1, (sizeof struct S) @sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8 +))); "
+       "}), 3 @3",
+       "error 1:86 expected expression"},
+  };
+  for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
+    printf("  row: %s\n", kRows[i].src);
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", kRows[i].src);
+    AttrList list;
+    AttrList_init(&list);
+    Parser_parseAttributes(&f.parser, &list, 0);
+    ParserFixture_expectDiags(&f, kRows[i].diags);
+    TEST_ASSERT(list.first && !list.first->next, "one attribute");
+    StringBuffer text;
+    StringBuffer_init(&text);
+    describeArgs(list.first, &text);
+    if (strcmp(text.data, kRows[i].args))
+      printf("  found: %s\n", text.data);
+    TEST_ASSERT(strcmp(text.data, kRows[i].args) == 0, "the arguments");
+    StringBuffer_done(&text);
+    ParserFixture_done(&f);
+  }
+
+  // Skipped ones are one that is nothing.
+  ParserFixture f;
+  ParserFixture_init(
+      &f, "x86_64-linux-gnu", "__attribute__((availability(macos, introduced=10.4)))\n");
+  AttrList list;
+  AttrList_init(&list);
+  Parser_parseAttributes(&f.parser, &list, 0);
+  ParserFixture_expectDiags(&f, "");
+  const Attr *a = list.first;
+  TEST_ASSERT(a->argCount == 1 && a->args == Attr_firstArg(a), "one argument");
+  TEST_ASSERT(!a->args->ident && !a->args->string.data && !a->args->expr, "an empty one");
   ParserFixture_done(&f);
 }
 
@@ -183,7 +274,8 @@ static void testDeclarations(void) {
       "noreturn in the type of the redeclaration, which has no `_Noreturn`");
   TEST_ASSERT(
       g->deprecated &&
-          StringRef_equals(Decl_extra(g)->deprecatedMessage, StringRef_fromCString("use h")),
+          StringRef_equals(
+              Attr_firstArg(Decl_extra(g)->deprecated)->string, StringRef_fromCString("use h")),
       "deprecated with its message");
   TEST_ASSERT(ParserFixture_lookup(&f, "x")->alignedAttr == 16, "an object takes the largest");
   TEST_ASSERT(ParserFixture_lookup(&f, "y")->alignedAttr == 1, "lowering");
@@ -196,6 +288,152 @@ static void testDeclarations(void) {
   Decl *z = ParserFixture_lookup(&f, "z");
   TEST_ASSERT(z->alignAs == 16 && z->hasAlignAs && z->alignedAttr == 4, "_Alignas and aligned");
   TEST_ASSERT(Decl_extra(z)->attrCount == 3, "three attributes kept on z");
+  ParserFixture_done(&f);
+}
+
+/// Check an attribute that counts for the uses of a declaration.
+///
+/// \param src The source.
+/// \param isThere Whether the declaration is said to have it.
+/// \param a The attribute, or NULL.
+/// \param name Its name.
+/// \param message Its message as written, "" for none; NULL if the declaration must not have it.
+static void expectAvailability(
+    const char *src,
+    bool isThere,
+    const Attr *a,
+    const char *name,
+    const char *message) {
+  TEST_ASSERT(isThere == (message != NULL) && isThere == (a != NULL), src);
+  if (!a)
+    return;
+  TEST_ASSERT(StringRef_equals(Attr_firstArg(a)->string, StringRef_fromCString(message)), src);
+  StringBuffer text;
+  StringBuffer_init(&text);
+  StringBuffer_append(&text, name);
+  if (*message)
+    StringBuffer_appendSprintf(&text, "(\"%s\"", message);
+  TEST_ASSERT(strncmp(a->loc, text.data, text.length) == 0, "where it is written");
+  StringBuffer_done(&text);
+}
+
+/// `deprecated` and `unavailable` with their messages and places, on each kind of declaration, of
+/// several the first one; a later declaration has its own or that of an earlier one, and one after
+/// a definition neither. Clang 18 and 23 have these messages where the last declaration of `d` is
+/// used.
+static void testAvailability(void) {
+  static const struct {
+    const char *src;
+    NameSpace ns;
+    const char *deprecated;
+    const char *unavailable;
+  } kRows[] = {
+      {"void d(void) __attribute__((unavailable));", NS_ORDINARY, NULL, ""},
+      {"void d(void) __attribute__((unavailable(\"a\")));", NS_ORDINARY, NULL, "a"},
+      {"int d __attribute__((unavailable(\"a\"), deprecated(\"b\", \"c\")));",
+       NS_ORDINARY,
+       "b",
+       "a"},
+      {"typedef int d __attribute__((unavailable(\"a\")));", NS_ORDINARY, NULL, "a"},
+      {"enum E { c, d __attribute__((unavailable(\"a\"))) };", NS_ORDINARY, NULL, "a"},
+      {"struct d { int m; } __attribute__((unavailable(\"a\")));", NS_TAG, NULL, "a"},
+      {"enum __attribute__((unavailable(\"a\"))) d { c };", NS_TAG, NULL, "a"},
+      {"enum d { c } __attribute__((deprecated(\"a\")));", NS_TAG, "a", NULL},
+      // Several on one declaration.
+      {"int d __attribute__((unavailable(\"a\"), unavailable(\"b\")));", NS_ORDINARY, NULL, "a"},
+      {"int d __attribute__((deprecated(\"a\"), deprecated(\"b\")));", NS_ORDINARY, "a", NULL},
+      {"struct __attribute__((unavailable(\"a\"))) d { int m; } __attribute__((unavailable(\"b\")));",
+       NS_TAG,
+       NULL,
+       "a"},
+      // Several declarations.
+      {"void d(void) __attribute__((unavailable(\"a\"))); void d(void);", NS_ORDINARY, NULL, "a"},
+      {"void d(void); void d(void) __attribute__((unavailable(\"a\"))); void d(void);",
+       NS_ORDINARY,
+       NULL,
+       "a"},
+      {"int d __attribute__((unavailable(\"a\"))); extern int d __attribute__((unavailable(\"b\")));",
+       NS_ORDINARY,
+       NULL,
+       "b"},
+      {"int d __attribute__((unavailable(\"a\"))); extern int d __attribute__((deprecated(\"b\")));",
+       NS_ORDINARY,
+       "b",
+       "a"},
+      {"typedef int d __attribute__((unavailable(\"a\"))); typedef int d;", NS_ORDINARY, NULL, "a"},
+      {"struct __attribute__((unavailable(\"a\"))) d; struct d { int m; };", NS_TAG, NULL, "a"},
+      {"struct __attribute__((unavailable(\"a\"))) d; "
+       "struct __attribute__((unavailable(\"b\"))) d { int m; };",
+       NS_TAG,
+       NULL,
+       "b"},
+      {"struct __attribute__((unavailable(\"a\"))) d; "
+       "struct d { int m; } __attribute__((unavailable(\"b\")));",
+       NS_TAG,
+       NULL,
+       "a"},
+      {"struct d { int m; } __attribute__((unavailable(\"a\"))); struct d;", NS_TAG, NULL, "a"},
+      {"struct d { int m; } __attribute__((unavailable(\"a\"))); "
+       "struct __attribute__((unavailable(\"b\"))) d;",
+       NS_TAG,
+       NULL,
+       "b"},
+      {"enum __attribute__((deprecated(\"a\"))) d : int; enum d : int { c };", NS_TAG, "a", NULL},
+      {"enum __attribute__((deprecated(\"a\"))) d : int; "
+       "enum d : int { c } __attribute__((unavailable));",
+       NS_TAG,
+       "a",
+       ""},
+      // After a definition.
+      {"int d = 1; extern int d __attribute__((unavailable(\"a\"), deprecated)); extern int d;",
+       NS_ORDINARY,
+       NULL,
+       NULL},
+      {"struct d { int m; }; struct __attribute__((unavailable(\"a\"))) d; struct d;",
+       NS_TAG,
+       NULL,
+       NULL},
+      // With an error in it.
+      {"int d __attribute__((unavailable(\"a\", \"b\")));", NS_ORDINARY, NULL, NULL},
+      {"int d __attribute__((unavailable(1)));", NS_ORDINARY, NULL, NULL},
+  };
+  for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", kRows[i].src);
+    ParserFixture_parse(&f);
+    const Ident *id = IdentTable_get(
+        f.sema.idents, StringTable_getString(f.sema.strings, StringRef_fromCString("d")));
+    const Decl *d = Scope_lookup(id, kRows[i].ns);
+    TEST_ASSERT(d != NULL, kRows[i].src);
+    const DeclExtra *extra = Decl_extra(d);
+    expectAvailability(
+        kRows[i].src, d->deprecated, extra->deprecated, "deprecated", kRows[i].deprecated);
+    expectAvailability(
+        kRows[i].src, d->unavailable, extra->unavailable, "unavailable", kRows[i].unavailable);
+    ParserFixture_done(&f);
+  }
+
+  // A parameter and members, which no name leads to; one in the arguments of another attribute.
+  static const char kParts[] =
+      "void f(int p __attribute__((unavailable(\"a\"))));\n"
+      "struct S { int m __attribute__((unavailable(\"b\"))); };\n"
+      "int o __attribute__((annotate(\"o\", 1, sizeof(struct T {\n"
+      "  int m __attribute__((unavailable(\"c\")));\n"
+      "}))));\n";
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", kParts);
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(&f, "");
+  const Decl *p = ParserFixture_lookup(&f, "f")->u.function.params[0];
+  expectAvailability(kParts, p->unavailable, Decl_extra(p)->unavailable, "unavailable", "a");
+  static const char *const kTags[][2] = {{"S", "b"}, {"T", "c"}};
+  for (size_t i = 0; i < 2; ++i) {
+    const Ident *id = IdentTable_get(
+        f.sema.idents, StringTable_getString(f.sema.strings, StringRef_fromCString(kTags[i][0])));
+    const Decl *m = Scope_lookup(id, NS_TAG)->u.tag.children[0];
+    expectAvailability(
+        kParts, m->unavailable, Decl_extra(m)->unavailable, "unavailable", kTags[i][1]);
+  }
   ParserFixture_done(&f);
 }
 
@@ -295,7 +533,7 @@ static void testTagAlignment(void) {
 ///   { int a; };` and its union and enumeration forms).
 /// \param message The message of `deprecated` they must give, checked while the arena that holds
 ///   it is alive; NULL for none.
-/// \param out Receives what they give; its message, which points into the arena, is cleared.
+/// \param out Receives what they give; its attributes, in the arena, must not be read.
 static void
 tagRow(const char *src, TypeKind kind, const char *diags, const char *message, DeclAttrs *out) {
   ParserFixture f;
@@ -310,9 +548,9 @@ tagRow(const char *src, TypeKind kind, const char *diags, const char *message, D
   ParserFixture_expectDiags(&f, diags);
   if (message) {
     TEST_ASSERT(
-        StringRef_equals(out->deprecatedMessage, StringRef_fromCString(message)), "the message");
+        StringRef_equals(Attr_firstArg(out->deprecated)->string, StringRef_fromCString(message)),
+        "the message");
   }
-  out->deprecatedMessage = StringRef_empty();
   ParserFixture_done(&f);
 }
 
@@ -396,7 +634,9 @@ static void testManyAttrs(void) {
 int test_attr_main(void) {
   testTable();
   testParse();
+  testArguments();
   testDeclarations();
+  testAvailability();
   testInheritedAligned();
   testOverloadEnum();
   testManyAttrs();

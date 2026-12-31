@@ -29,10 +29,10 @@ typedef struct DeclAttrs {
   /// 0, or the largest value of those with an error in them, for
   /// Sema_checkAlignasUnderalignment().
   unsigned errorAlign;
-  /// Whether it has `deprecated`.
-  bool deprecated;
-  /// The message of `deprecated`; {NULL, 0} for none.
-  StringRef deprecatedMessage;
+  /// The first `deprecated`; NULL for none.
+  const Attr *deprecated;
+  /// The first `unavailable`; NULL for none.
+  const Attr *unavailable;
   /// Whether it has `unused`.
   bool unused;
   /// Whether it has `may_alias`.
@@ -145,6 +145,14 @@ void Sema_processDeclAttrs(
 /// \param d Its declarator (must not be NULL).
 void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarator *d);
 
+/// Give a declaration the `deprecated` and `unavailable` of the earlier declaration of its entity
+/// (Decl::deprecated, Decl::unavailable), each unless it has one of its own.
+///
+/// \param s The state (must not be NULL).
+/// \param decl The new declaration (must not be NULL).
+/// \param old The earlier one (must not be NULL).
+void Sema_inheritAvailability(Sema *s, Decl *decl, const Decl *old);
+
 /// \param d A declaration (must not be NULL).
 /// \param kind A kind of attribute.
 /// \return the first attribute of that kind Clang keeps on it, written on it or inherited from an
@@ -219,7 +227,7 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
 /// closing brace, in one list in that order), each checked as Clang checks it on a tag
 /// declaration, with the diagnostics of Sema_processDeclAttrs() but where a tag differs:
 /// `packed` (DeclAttrs::packed); `aligned` combined as the target combines them (see
-/// TypeTable_typeAligned()); `transparent_union` on a union; `deprecated`, `unused`,
+/// TypeTable_typeAligned()); `transparent_union` on a union; `deprecated`, `unavailable`, `unused`,
 /// `may_alias`; `mode` on an enumeration recorded (DeclAttrs::mode), on a record Clang's error;
 /// `noreturn` is `'noreturn' attribute only applies to functions and methods`; `ms_struct` on a
 /// structure or union is subc's error `'ms_struct' attribute is not supported` (invalid), on an
@@ -231,7 +239,8 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
 /// \param s The state (must not be NULL).
 /// \param attrs The attributes, in the order written (must not be NULL).
 /// \param tag The structure, union or enumeration type.
-/// \param out Receives what they give (must not be NULL); DeclAttrs::kept is not set.
+/// \param out Receives what they give (must not be NULL); DeclAttrs::kept has `deprecated` and
+///   `unavailable` alone (see Sema_applyTagAttrs()).
 void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttrs *out);
 
 /// Where the attributes of a structure, union or enumeration are written.
@@ -258,7 +267,8 @@ typedef enum TagAttrPlace {
 /// \param place Where they are written.
 /// \param members For TAG_ATTRS_AFTER_BRACE, the members of the record; NULL otherwise.
 /// \param count The number of \p members.
-/// \param out Receives what they give (must not be NULL); DeclAttrs::kept is not set.
+/// \param out Receives what they give (must not be NULL); DeclAttrs::kept as in
+///   Sema_processTagAttrs().
 void Sema_processTagAttrsAt(
     Sema *s,
     const AttrList *attrs,
@@ -335,6 +345,8 @@ enum {
   TAG_ATTR_MS_STRUCT = 64,
   /// `warn_unused_result`.
   TAG_ATTR_WARN_UNUSED_RESULT = 128,
+  /// `unavailable`, which such a declaration loses without a word.
+  TAG_ATTR_UNAVAILABLE = 256,
 };
 
 /// Record on the first declaration of a tag the attributes that its definition has: their
@@ -361,7 +373,25 @@ void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a);
 /// \param attrs The attributes after the keyword (must not be NULL).
 /// \param type The tag's type.
 /// \param forward Whether the tag is not defined yet (and the declaration valid).
-void Sema_processTagDeclarationAttrs(Sema *s, const AttrList *attrs, QualType type, bool forward);
+/// \param out Receives, in DeclAttrs::kept, what the declaration keeps (see Sema_applyTagAttrs());
+///   nothing else of it is to be read (must not be NULL).
+void Sema_processTagDeclarationAttrs(
+    Sema *s,
+    const AttrList *attrs,
+    QualType type,
+    bool forward,
+    DeclAttrs *out);
+
+/// Record on a declaration of a tag the attributes `deprecated` and `unavailable` written on it
+/// (DeclExtra::attrs). The first one of each counts for its uses (Decl::deprecated,
+/// Decl::unavailable), but one that the declaration has already, from an earlier call or inherited
+/// (see Sema_inheritAvailability()), stays: as in Clang one after the brace of a definition comes
+/// after those inherited, one after the keyword before them.
+///
+/// \param s The state (must not be NULL).
+/// \param tag The declaration (must not be NULL).
+/// \param a What its attributes give (must not be NULL).
+void Sema_applyTagAttrs(Sema *s, Decl *tag, const DeclAttrs *a);
 
 /// Add to what the attributes after the keyword of a definition give those its earlier
 /// declarations recorded (see Sema_actOnTag()): `packed`, and the largest `aligned`.

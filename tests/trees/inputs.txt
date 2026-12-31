@@ -5,6 +5,7 @@
 
 inputs/anonymous-records.c
 inputs/atomics.c
+inputs/availability.c
 inputs/attributes.c
 inputs/bit-field-promotions.c
 inputs/bit-fields.c

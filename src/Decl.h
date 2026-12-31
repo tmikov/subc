@@ -178,8 +178,13 @@ typedef enum VarConstStatus {
 /// The data of the attributes that few declarations have, kept out of Decl (see Decl::extra) to
 /// keep it small; in the compilation's arena.
 typedef struct DeclExtra {
-  /// The message of the `deprecated` attribute, in the compilation's arena; {NULL, 0} for none.
-  StringRef deprecatedMessage;
+  /// The attribute `deprecated` of the declaration (see Decl::deprecated), its own or that of an
+  /// earlier declaration of the same entity: the message is its first argument (a string without
+  /// bytes for none, see Attr_firstArg()), and Attr::loc where it is written. Of several of its own
+  /// it is the first one, as in Clang. NULL for none.
+  const struct Attr *deprecated;
+  /// The same for `unavailable` (see Decl::unavailable).
+  const struct Attr *unavailable;
   /// The asm label (`__asm__("name")`), in the compilation's arena, written on the declaration or
   /// inherited from an earlier declaration of the same entity; {NULL, 0} for none.
   StringRef asmLabel;
@@ -192,10 +197,11 @@ typedef struct DeclExtra {
   /// (see Decl::alignHasError), which the merge with another declaration's `_Alignas` counts.
   unsigned errorAlign;
   /// The attributes written on the declaration that Clang keeps on it (`_Alignas`, `aligned`,
-  /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
-  /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,
-  /// in the compilation's arena; NULL if none. A redeclaration after a definition reports those
-  /// the definition does not have.
+  /// `deprecated`, `unavailable`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops
+  /// that Clang keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema
+  /// took them, in the compilation's arena; NULL if none. A redeclaration after a definition
+  /// reports those the definition does not have. Of a tag `deprecated` and `unavailable` alone (for
+  /// the others see Decl::u.tag.attrBits).
   const struct Attr *const *attrs;
   /// The number of \c attrs.
   size_t attrCount;
@@ -264,8 +270,12 @@ typedef struct Decl {
   bool noreturn : 1;
   /// Whether it has the `inline` specifier.
   bool isInline : 1;
-  /// Whether it has the `deprecated` attribute: Clang warns where the name is used.
+  /// Whether it has the `deprecated` attribute (DeclExtra::deprecated), written on it or on an
+  /// earlier declaration of the same entity: Clang warns where the name is used.
   bool deprecated : 1;
+  /// Whether it has the `unavailable` attribute (DeclExtra::unavailable), in the same way: to use
+  /// the name is an error in Clang.
+  bool unavailable : 1;
   /// Whether its asm label (see DeclExtra::asmLabel) is written on it.
   bool ownAsmLabel : 1;
   /// Whether a function has the `gnu_inline` attribute (written on an `inline` declaration, or

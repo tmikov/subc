@@ -398,9 +398,12 @@ void Sema_declSpecAlignAs(
   memset(a, 0, sizeof(*a));
   a->kind = ATTR_ALIGNAS;
   a->loc = range.start;
+  AttrArg *arg = BumpAlloc_alloc(s->alloc, sizeof(*arg));
+  memset(arg, 0, sizeof(*arg));
+  arg->expr = expr;
+  a->args = arg;
   a->argCount = 1;
   a->beforeTypeSpec = !DeclSpec_hasTypeSpecifier(ds);
-  a->arg.expr = expr;
   a->isType = isType;
   a->typeAlign = typeAlign;
   AttrList_append(&ds->attrs, a);

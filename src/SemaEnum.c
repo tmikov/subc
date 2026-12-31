@@ -25,6 +25,9 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head) {
   f.invalid = tag->invalid;
   Sema_processTagAttrs(s, &head->attrs, tag->type, &f.keywordAttrs);
   Sema_takeForwardAttrs(s, tag->type, &f.keywordAttrs);
+  Sema_applyTagAttrs(s, tag, &f.keywordAttrs);
+  if (tag->prev)
+    Sema_inheritAvailability(s, tag, tag->prev);
   QualType modeType;
   if (EnumType_isFixed(f.type)) {
     f.headType = EnumType_fixedType(f.type);
@@ -235,16 +238,12 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     for (const Attr *a = attrs->first; a; a = a->next) {
       if (a->batch + 1 > dc.attrBatches)
         dc.attrBatches = a->batch + 1;
-      // Clang's AR_Unavailable; nothing else of the attribute is kept.
-      if (a->info && !strcmp(a->info->name, "unavailable"))
-        d->u.enumConst.mayBeMissing = true;
     }
     QualType t = type;
     DeclAttrs da;
     Sema_processDeclAttrs(s, DECL_ENUM_CONST, &ds, &dc, 0, &t, &da);
     Sema_applyDeclAttrs(s, d, &da, &dc);
-    if (d->deprecated || d->unused)
-      d->u.enumConst.mayBeMissing = true;
+    d->u.enumConst.mayBeMissing = d->deprecated || d->unavailable || d->unused;
   }
   GrowableBuffer_append(&s->tags_.enumConsts_, &d, sizeof(d));
   f->lastConst = d;
@@ -258,6 +257,7 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   size_t count = tags->enumConsts_.used / sizeof(Decl *) - f->memberStart;
   DeclAttrs after;
   Sema_processTagAttrs(s, attrs, tag->type, &after);
+  Sema_applyTagAttrs(s, tag, &after);
   if (EnumType_isFixed(f->type)) {
     // A deviation from Clang, which fixes the alignment of an enumeration with a fixed underlying
     // type when it is first asked for: after `enum __attribute__((aligned(8))) K : char { A =

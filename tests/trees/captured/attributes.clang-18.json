@@ -634,6 +634,49 @@
           "message": "text"
         }
       ]
+    },
+    {
+      "id": "0x4c",
+      "kind": "RecordDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "kept_on_tag",
+      "tagUsed": "struct",
+      "inner": [
+        {
+          "id": "0x4d",
+          "kind": "UnavailableAttr",
+          "message": "text"
+        }
+      ]
+    },
+    {
+      "id": "0x4e",
+      "kind": "EnumDecl",
+      "loc": {
+        "offset": 1
+      },
+      "name": "kept_on_definition",
+      "inner": [
+        {
+          "id": "0x4f",
+          "kind": "DeprecatedAttr",
+          "message": "text"
+        },
+        {
+          "id": "0x50",
+          "kind": "UnavailableAttr"
+        },
+        {
+          "id": "0x51",
+          "kind": "EnumConstantDecl",
+          "name": "KEPT",
+          "type": {
+            "qualType": "int"
+          }
+        }
+      ]
     }
   ]
 }

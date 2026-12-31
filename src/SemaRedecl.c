@@ -83,10 +83,7 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
     extra->asmLabel = oldExtra->asmLabel;
     extra->asmLabelLoc = oldExtra->asmLabelLoc;
   }
-  if (!d->deprecated && old->deprecated) {
-    d->deprecated = true;
-    Decl_extraForWrite(d, s->alloc)->deprecatedMessage = oldExtra->deprecatedMessage;
-  }
+  Sema_inheritAvailability(s, d, old);
   // The larger alignment wins, as in Clang's mergeAlignedAttrs(), which merges none if one is not
   // known because of an error.
   if (!old->alignUnknown && !d->alignUnknown && old->alignedAttr > d->alignedAttr)
@@ -287,8 +284,11 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
     break;
   case ATTR_DEPRECATED:
     d->deprecated = false;
-    if (d->extra)
-      d->extra->deprecatedMessage = StringRef_empty();
+    d->extra->deprecated = NULL;
+    break;
+  case ATTR_UNAVAILABLE:
+    d->unavailable = false;
+    d->extra->unavailable = NULL;
     break;
   case ATTR_UNUSED:
     d->unused = false;

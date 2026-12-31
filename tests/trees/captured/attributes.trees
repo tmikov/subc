@@ -55,4 +55,10 @@ trees
 1	Attr	name=section	argument=text
 1	Attr	name=aligned	value=8
 1	Attr	name=deprecated	argument=text
-end	functions=4	declarations=10	nodes=56
+0	RecordDecl	name=kept_on_tag	file=attributes.c	decl=19	tag=struct
+1	Attr	name=unavailable	argument=text
+0	EnumDecl	name=kept_on_definition	file=attributes.c	decl=20	complete=1
+1	Attr	name=deprecated	argument=text
+1	Attr	name=unavailable
+1	EnumConstantDecl	name=KEPT	type=int	decl=21	value=0
+end	functions=4	declarations=12	nodes=62

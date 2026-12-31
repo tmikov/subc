@@ -547,10 +547,10 @@ bool Parser_isAttributeStart(Parser *p);
 
 /// Parse GNU attribute lists, `__attribute__((...))`, as many as follow one another (Clang's
 /// ParseGNUAttributes()), and append their attributes to \p list, in order. Each attribute is
-/// an identifier or a keyword, with or without arguments; commas may be repeated. Those subc acts
-/// on have their arguments parsed: `mode` an identifier, then expressions; `deprecated` string
-/// literals; the others expressions (a string literal alone is not parsed as one); the
-/// arguments of the others are skipped as balanced tokens. One that subc rejects is reported
+/// an identifier or a keyword, with or without arguments; commas may be repeated. The arguments are
+/// parsed and kept, all of them, each as what the table has it (see AttrInfo): an identifier, as
+/// that of `mode`; a string literal, as those of `deprecated`; an expression. Those of a few are
+/// skipped as balanced tokens (ATTR_FLAG_SKIP_ARGS). One that subc rejects is reported
 /// here (see ATTR_REJECT). Clang's syntax errors: `expected '(' after 'attribute'` and `expected
 /// '(' after '('` at the end of the previous token, after which the rest is skipped to the next
 /// `)` (not past a `;`) and no more attributes are parsed; `expected ')'` at the end of the

@@ -453,7 +453,8 @@ static void testKeptSection(void) {
     TEST_ASSERT((a != NULL) == (kCases[i].section != NULL), kCases[i].src);
     if (a)
       TEST_ASSERT(
-          StringRef_equals(a->arg.string, StringRef_fromCString(kCases[i].section)), kCases[i].src);
+          StringRef_equals(Attr_firstArg(a)->string, StringRef_fromCString(kCases[i].section)),
+          kCases[i].src);
     ParserFixture_done(&f);
   }
   TEST_PASS();
