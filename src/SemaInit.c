@@ -434,6 +434,8 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   decl->u.var.init = result;
   if (decl->duration == STORAGE_AUTOMATIC && !isConst)
     GrowableBuffer_append(&s->bodyInits_, &decl, sizeof(decl));
+  if (decl->duration == STORAGE_AUTOMATIC && isConst)
+    Sema_findInitAddresses(s, decl);
   Decl_recordDefinition(decl);
   if (hasValue)
     Sema_cacheConstantObject(s, decl);

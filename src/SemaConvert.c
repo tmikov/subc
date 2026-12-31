@@ -86,7 +86,13 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
 // ---------------------------------------------------------------------------------------------
 // The default conversions
 
-Expr *Sema_defaultConversion(Sema *s, Expr *e) {
+/// Sema_defaultConversion().
+///
+/// \param s The state.
+/// \param e An expression, or NULL.
+/// \param isRead Whether an lvalue is read, and not only its type looked at.
+/// \return the converted expression, or NULL.
+static Expr *defaultConversion(Sema *s, Expr *e, bool isRead) {
   if (!e || QualType_kind(e->type) == TY_UNKNOWN)
     return e;
   const Expr *ovl = Sema_overloadPlaceholder(e);
@@ -113,8 +119,11 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   QualType value = QualType_valueType(e->type);
   if (k == TY_ATOMIC && QualType_kind(value) == TY_VOID)
     return Sema_implicitCast(s, e, value, CAST_TO_VOID);
-  if (e->category == VALUE_LVALUE && k != TY_VOID)
+  if (e->category == VALUE_LVALUE && k != TY_VOID) {
+    if (isRead)
+      Sema_warnNullDereference(s, e);
     e = Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+  }
   // An atomic value that was not read from an lvalue, `(ai = bad)`: as Clang, which has no
   // conversion for it, one that is not checked stays so.
   if (k == TY_ATOMIC && !Expr_isUnchecked(e))
@@ -122,12 +131,23 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   return e;
 }
 
+Expr *Sema_defaultConversion(Sema *s, Expr *e) {
+  return defaultConversion(s, e, true);
+}
+
+Expr *Sema_unreadConversion(Sema *s, Expr *e) {
+  return defaultConversion(s, e, false);
+}
+
 Expr *Sema_readIfAtomic(Sema *s, Expr *e) {
   return QualType_kind(e->type) == TY_ATOMIC ? Sema_defaultConversion(s, e) : e;
 }
 
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
-  e = Sema_defaultConversion(s, e);
+  return Sema_promoteOperand(s, Sema_defaultConversion(s, e));
+}
+
+Expr *Sema_promoteOperand(Sema *s, Expr *e) {
   if (!e || !QualType_isIntegerType(e->type))
     return e;
   const RecordMember *bf = Expr_sourceBitField(e);
@@ -441,6 +461,9 @@ Expr *Sema_unusedValue(Sema *s, Expr *e) {
   if (kind == TY_ENUM && !QualType_isComplete(e->type))
     return Sema_implicitCast(s, e, Sema_builtinType(s, TY_VOID), CAST_TO_VOID);
   Expr *value = Sema_defaultConversion(s, e);
+  // The name of a register array, whose address is an error, stays as it is in Clang.
+  if (!value && kind == TY_ARRAY)
+    return e;
   if (value && QualType_kind(value->type) != TY_VOID && !QualType_isComplete(value->type)) {
     Sema_errorIncomplete(
         s,

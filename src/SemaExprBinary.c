@@ -650,8 +650,10 @@ checkOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr **rhsp, bool co
     if (!arith)
       break;
     type = Sema_usualArithmetic(s, &lhs, &rhs);
-    if (op == EXPR_OP_DIV)
+    if (op == EXPR_OP_DIV) {
       warnDivisionByZero(s, opLoc, rhs, true);
+      Sema_warnSizeofDivision(s, opLoc, lhs, rhs);
+    }
     break;
   case EXPR_OP_ADD:
   case EXPR_OP_SUB:
@@ -717,11 +719,15 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
 static Expr *
 convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   if (op == EXPR_OP_COMMA) {
+    if (!Sema_checkUnevaluatedOperand(s, lhs) || !Sema_checkUnevaluatedOperand(s, rhs))
+      return NULL;
     lhs = Sema_unusedValue(s, lhs);
-    rhs = Sema_defaultConversion(s, rhs);
-    if (!lhs || !rhs)
+    if (!lhs)
       return NULL;
     Sema_warnUnusedLeft(s, lhs, isCorrected);
+    rhs = Sema_defaultConversion(s, rhs);
+    if (!rhs)
+      return NULL;
     if (QualType_kind(rhs->type) != TY_VOID && !QualType_isComplete(rhs->type)) {
       Sema_errorIncomplete(
           s, opLoc, rhs->type, "incomplete type %T where a complete type is required", rhs->type);

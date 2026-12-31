@@ -1,6 +1,6 @@
-// Null pointers that a call passes where the attribute `nonnull` of the function or of its parameter
-// forbids them, a null pointer returned from a function with `returns_nonnull`, and the warnings
-// about comparing what is never null because of these: Clang's.
+// Null pointers that a call passes where the attribute `nonnull` of the function or of its
+// parameter forbids them, a null pointer returned from a function with `returns_nonnull`, and the
+// warnings about comparing what is never null because of these: Clang's.
 //
 // RUN: { %subc --target=x86_64-linux-gnu -ferror-limit=0 -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro' | %filecheck %s
 // RUN: { %subc --target=arm64-apple-macos -ferror-limit=0 -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro' | %filecheck %s
@@ -63,19 +63,26 @@ void someForms(void) {
   some(0, 0, G);
   some(G, 0, 0);
   some(1 ? 0 : G, 0, (n, (int *)0));
+  some(1 - 1, 0, (int *)0 + 0);
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-1]]:10: warning: expression which evaluates to zero treated as a null pointer constant of type 'int *'{{$}}
+  some(&((int *)0)[0], 0, 1 ? (int *)0 : G);
   some((int *)ZERO, 0, +0);
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-1]]:24: warning: expression which evaluates to zero treated as a null pointer constant of type 'int *'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-7]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-8]]:14: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-8]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-9]]:16: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-9]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-9]]:14: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-9]]:23: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-10]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-11]]:22: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-11]]:14: warning: null passed to a callee that requires a non-null argument{{$}}
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-11]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-12]]:24: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-12]]:16: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-12]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-12]]:14: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-12]]:23: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-13]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-14]]:22: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-14]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-15]]:27: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-14]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-15]]:27: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-15]]:8: warning: null passed to a callee that requires a non-null argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-16]]:24: warning: null passed to a callee that requires a non-null argument{{$}}
   param(0, 0, 0);
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-1]]:9: warning: null passed to a callee that requires a non-null argument{{$}}
   param(G, 0, 0);
@@ -183,6 +190,7 @@ void reached(int v) {
 void again(int v) {
   sink(sizeof(int[all(0, 0) + v]));
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-1]]:27: warning: null passed to a callee that requires a non-null argument{{$}}
+  sink(sizeof(int[(transparent(0), v)]));
   sink(sizeof(*(int(*)[some(0, 0, 0) + v])0));
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-1]]:29: warning: null passed to a callee that requires a non-null argument{{$}}
 // CHECK-NEXT: {{^}}{{.*}}nonnull.check.c:[[@LINE-2]]:35: warning: null passed to a callee that requires a non-null argument{{$}}

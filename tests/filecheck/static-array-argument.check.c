@@ -1,5 +1,5 @@
-// An argument for a parameter `T p[static N]`: a null pointer, and an array with fewer elements, are
-// Clang's warnings, given at once.
+// An argument for a parameter `T p[static N]`: a null pointer, and an array with fewer elements,
+// are Clang's warnings, given at once.
 //
 // RUN: { %subc --target=x86_64-linux-gnu -ferror-limit=0 -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro' | %filecheck %s
 // RUN: { %subc --target=arm64-apple-macos -ferror-limit=0 -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro' | %filecheck %s
@@ -248,7 +248,20 @@ void declaredCalledLast(void) {
 }
 int listed(p) int p[static 3]; { return *p; }
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int listedAfter(int p[static 3]);
+int listedAfter(p) int p[static 3]; { return *p; }
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int listedBefore(int *p);
+int listedBefore(p) int p[static 3]; { return *p; } int listedBefore(int p[static 3]);
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-2]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-3]]:57: note: conflicting prototype is here{{$}}
 void listedCalled(void) {
+  listedAfter(two);
+  listedAfter(0);
+  listedBefore(two);
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:3: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-9]]:74: note: callee declares array parameter as static here{{$}}
   listed(two);
   listed(0);
 }
@@ -292,34 +305,34 @@ void again(int v) {
   if (0)
     take(two);
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:5: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-275]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-288]]:14: note: callee declares array parameter as static here{{$}}
   sink(sizeof(take(two)));
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:15: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-278]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-291]]:14: note: callee declares array parameter as static here{{$}}
   sink(sizeof(int[take(0) + v]));
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:19: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-281]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-294]]:14: note: callee declares array parameter as static here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-3]]:19: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-283]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-296]]:14: note: callee declares array parameter as static here{{$}}
   sink(sizeof(int[take(two) + v]));
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:19: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-286]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-299]]:14: note: callee declares array parameter as static here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-3]]:19: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-288]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-301]]:14: note: callee declares array parameter as static here{{$}}
   __typeof__(int[take(two) + v]) x;
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:18: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-291]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-304]]:14: note: callee declares array parameter as static here{{$}}
   int y[] = {[0 ... 3] = take(0)};
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:26: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-294]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-307]]:14: note: callee declares array parameter as static here{{$}}
   sink(_Generic(1, int: 1, default: take(two)));
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:37: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-297]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-310]]:14: note: callee declares array parameter as static here{{$}}
   take(two + take(two));
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:14: warning: array argument is too small; contains 2 elements, callee requires at least 3{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-300]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-313]]:14: note: callee declares array parameter as static here{{$}}
 }
 int object[] = {[0 ... 3] = sizeof(take(0))};
 // CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-1]]:36: warning: null passed to a callee that requires a non-null argument{{$}}
-// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-304]]:14: note: callee declares array parameter as static here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}static-array-argument.check.c:[[@LINE-317]]:14: note: callee declares array parameter as static here{{$}}
 // CHECK-NEXT: END

@@ -1,6 +1,6 @@
-// What the attributes `nonnull` and `returns_nonnull` say in the function itself and of the value of
-// a call: it is not null, and so Clang warns about a comparison, or a use as a truth value; and a
-// null pointer returned all the same.
+// What the attributes `nonnull` and `returns_nonnull` say in the function itself and of the value
+// of a call: it is not null, and so Clang warns about a comparison, or a use as a truth value; and
+// a null pointer returned all the same.
 //
 // RUN: { %subc --target=x86_64-linux-gnu -ferror-limit=0 -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro' | %filecheck %s
 // RUN: { %subc --target=arm64-apple-macos -ferror-limit=0 -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro' | %filecheck %s
@@ -10,6 +10,9 @@
 #define RETURNS __attribute__((returns_nonnull))
 #define IS_NULL(x) ((x) == 0)
 #define ID(x) x
+#define SAME(x) ID(x)
+#define IS_NULL_TOO(x) ID((x) == 0)
+#define P ID(p)
 int n;
 void sink(int, ...);
 void take(int **);
@@ -128,6 +131,13 @@ int macros(int *p NONNULL) {
 // CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-5]]:19: note: declared 'nonnull' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-5]]:36: warning: nonnull parameter 'p' will evaluate to 'true' on first encounter{{$}}
 // CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-7]]:19: note: declared 'nonnull' here{{$}}
+  sink(ID(IS_NULL(p)), ID(ID(p == 0)), IS_NULL(ID(p)), ID(ID(IS_NULL(p))));
+// CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-1]]:30: warning: comparison of nonnull parameter 'p' equal to a null pointer is 'false' on first encounter{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-10]]:19: note: declared 'nonnull' here{{$}}
+  sink(IS_NULL_TOO(p), SAME(p == 0), SAME(IS_NULL(p)), ID(IS_NULL_TOO(p)));
+// CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-1]]:29: warning: comparison of nonnull parameter 'p' equal to a null pointer is 'false' on first encounter{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-13]]:19: note: declared 'nonnull' here{{$}}
+  sink(P == 0, SAME(P) == 0, ID(!P), ID(P) ? 1 : 2);
   return 0;
 }
 

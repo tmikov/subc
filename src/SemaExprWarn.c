@@ -403,3 +403,24 @@ void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc) {
         "expression with side effects has no effect in an unevaluated context");
   }
 }
+
+void Sema_warnNullDereference(Sema *s, const Expr *e) {
+  // Clang looks for the `*` through casts, but what is read or assigned to is an lvalue, and in C
+  // no cast is one.
+  e = Expr_ignoreParensAndSelections(e);
+  if (e->kind != EXPR_UNARY || e->u.unary.op != EXPR_OP_DEREF ||
+      QualType_hasElementQual(e->type, QUAL_VOLATILE))
+    return;
+  const Expr *pointer = e->u.unary.operand;
+  if (!Sema_mayRun(s) || QualType_kind(pointer->type) != TY_POINTER ||
+      !Sema_isNullPointerConstant(s, Sema_ignoreParenCasts(pointer)))
+    return;
+  Sema_warnWhenRun(
+      s,
+      e,
+      e->loc,
+      WARN_NULL_DEREFERENCE,
+      "indirection of non-volatile null pointer will be deleted, not trap");
+  Sema_noteWaiting(
+      s, e->loc, "consider using __builtin_trap() or qualifying pointer with 'volatile'");
+}

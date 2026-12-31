@@ -176,6 +176,18 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   return false;
 }
 
+/// \param s The state.
+/// \param cond The condition of a `?:`, converted.
+/// \param questionLoc The `?`.
+/// \return whether it is a scalar; else it is an error.
+static bool checkCondition(Sema *s, const Expr *cond, SMLoc questionLoc) {
+  if (Sema_isScalarType(cond->type))
+    return true;
+  Sema_error(
+      s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
+  return false;
+}
+
 /// Sema_actOnConditional() for three operands.
 ///
 /// \param s The state.
@@ -189,16 +201,15 @@ static Expr *
 checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs) {
   if (Expr_isUnchecked(cond) || Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
+  if (!Sema_checkUnevaluatedOperand(s, lhs) || !Sema_checkUnevaluatedOperand(s, rhs))
+    return NULL;
   cond = Sema_usualUnaryConversion(s, cond);
+  if (!cond || !checkCondition(s, cond, questionLoc))
+    return NULL;
   lhs = Sema_usualUnaryConversion(s, lhs);
   rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!cond || !lhs || !rhs)
+  if (!lhs || !rhs)
     return NULL;
-  if (!Sema_isScalarType(cond->type)) {
-    Sema_error(
-        s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
-    return NULL;
-  }
   QualType type;
   if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))
     return NULL;
@@ -250,14 +261,11 @@ checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Ex
     return NULL;
   if (Expr_isUnchecked(cond) || Expr_isUnchecked(rhs))
     return Sema_uncheckedConditional(s, cond, questionLoc, NULL, colonLoc, rhs);
+  if (!Sema_checkUnevaluatedOperand(s, rhs) || !checkCondition(s, cond, questionLoc))
+    return NULL;
   rhs = Sema_usualUnaryConversion(s, rhs);
   if (!rhs)
     return NULL;
-  if (!Sema_isScalarType(cond->type)) {
-    Sema_error(
-        s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
-    return NULL;
-  }
   Expr *lhs = Sema_opaqueValue(s, cond);
   QualType type;
   if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))

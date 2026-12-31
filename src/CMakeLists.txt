@@ -127,6 +127,7 @@ add_library(c99core STATIC
     SemaSequence.c
     SemaRedecl.c
     SemaRedeclFunction.c
+    SemaReturnAddress.c
     SemaTypo.c
     SemaUse.c
     SemaUnused.c

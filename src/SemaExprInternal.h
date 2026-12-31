@@ -58,6 +58,14 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind);
 /// \return the converted expression, or NULL (for NULL, or after the error).
 Expr *Sema_defaultConversion(Sema *s, Expr *e);
 
+/// Sema_defaultConversion() of an expression whose type alone is of interest: nothing is said about
+/// what the read of an lvalue does when it runs.
+///
+/// \param s The state.
+/// \param e An expression, or NULL.
+/// \return the converted expression, or NULL.
+Expr *Sema_unreadConversion(Sema *s, Expr *e);
+
 /// Convert the value of an expression that nothing uses, as Clang's IgnoredValueConversions() does
 /// in C: a function designator decays, an lvalue is read (one of an incomplete enumeration type
 /// becomes `void`), its type must be complete; any other value stays as it is.
@@ -75,6 +83,13 @@ Expr *Sema_unusedValue(Sema *s, Expr *e);
 /// \param e An expression, or NULL.
 /// \return the converted expression, or NULL.
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e);
+
+/// The integer promotions of Sema_usualUnaryConversion().
+///
+/// \param s The state.
+/// \param e What Sema_defaultConversion() or Sema_unreadConversion() gave.
+/// \return the converted expression, or NULL for NULL.
+Expr *Sema_promoteOperand(Sema *s, Expr *e);
 
 /// The usual arithmetic conversions of two operands converted by Sema_usualUnaryConversion()
 /// (C11 6.3.1.8): each converted to the common type, but a real floating operand whose other
@@ -402,6 +417,12 @@ bool Sema_isBuiltinAlone(Sema *s, const Decl *d);
 /// \param format The format.
 /// \param ap The arguments.
 void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
+
+/// Sema_formatText() for the arguments that follow (Sema.c).
+///
+/// \param out Receives the text.
+/// \param format The format.
+void Sema_format(StringBuffer *out, const char *format, ...);
 
 /// Give a warning about what \p e does when it runs (Clang's DiagRuntimeBehavior() and
 /// DiagIfReachable()), or about an unused value. In a function body it waits for
@@ -1236,6 +1257,24 @@ void Sema_warnCondition(Sema *s, const Expr *cond);
 /// \param rhs The promoted right operand.
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 
+/// Clang's CheckForNullPointerDereference(), for an lvalue that is read or assigned to: `*` of a
+/// null pointer constant, casts looked through, `indirection of non-volatile null pointer will be
+/// deleted, not trap`, which waits (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param e The lvalue.
+void Sema_warnNullDereference(Sema *s, const Expr *e);
+
+/// Clang's DiagnoseDivisionSizeofPointerOrArray(): the `sizeof` of an array divided by that of
+/// something of another size than its elements, or the `sizeof` of a pointer divided by that of
+/// what it points to (SemaExprTrait.c).
+///
+/// \param s The state.
+/// \param opLoc The `/`.
+/// \param lhs The left operand, converted.
+/// \param rhs The right operand, converted.
+void Sema_warnSizeofDivision(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+
 /// Clang's warning for an unevaluated operand (of `sizeof`, `_Alignof`, the controlling expression
 /// of `_Generic`) that has side effects, without the possible ones (calls): `expression with side
 /// effects has no effect in an unevaluated context` (SemaExprWarn.c).
@@ -1588,5 +1627,25 @@ void Sema_checkNonNullArguments(
 /// \param loc The `return`.
 /// \param value The value, converted.
 void Sema_checkReturnedNull(Sema *s, SMLoc loc, const Expr *value);
+
+// ---------------------------------------------------------------------------------------------
+// The addresses of local objects that a function returns (SemaReturnAddress.c)
+
+/// Find the addresses of local objects that the initializer of a constant object leads to, for the
+/// `return`s that read the object, and keep them in Decl::u.var.addresses. The work is linear in
+/// the initializer.
+///
+/// \param s The state.
+/// \param decl The object: with automatic storage duration, of a constant type, its initializer
+///   set.
+void Sema_findInitAddresses(Sema *s, Decl *decl);
+
+/// Clang's warning `address of stack memory associated with local variable 'x' returned`, for each
+/// such address that the value of a `return` leads to, with a note for each constant object whose
+/// initializer is on the way. The work is linear in the expression and in what is reported.
+///
+/// \param s The state.
+/// \param value The value, converted to the type of the function's result.
+void Sema_checkReturnedAddress(Sema *s, const Expr *value);
 
 #endif // SEMAEXPRINTERNAL_H

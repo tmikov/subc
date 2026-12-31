@@ -442,6 +442,10 @@ typedef struct Decl {
       bool isGuessed;
       /// For VAR_CONST_VALUE: the value, in the compilation's arena.
       const ConstValue *constValue;
+      /// For an object of a constant type with automatic storage duration: the addresses of local
+      /// objects that its initializer leads to, in the compilation's arena; NULL if there is none
+      /// (see Sema_findInitAddresses()).
+      const struct StackAddresses *addresses;
     } var;
     /// DECL_FUNCTION.
     struct {

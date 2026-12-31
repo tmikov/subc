@@ -187,6 +187,13 @@ void Sema_formatText(StringBuffer *out, const char *format, va_list ap) {
   }
 }
 
+void Sema_format(StringBuffer *out, const char *format, ...) {
+  va_list ap;
+  va_start(ap, format);
+  Sema_formatText(out, format, ap);
+  va_end(ap);
+}
+
 /// Sema_error() with the arguments of \p format in \p ap.
 ///
 /// \param s The state.

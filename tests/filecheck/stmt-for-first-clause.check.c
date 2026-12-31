@@ -6,8 +6,10 @@
 void f1(int b) { register int a[2]; for (a b; b++) { } }
 // CHECK: {{^}}{{.*}}:[[@LINE-1]]:42: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: error: expected ';' in 'for' statement specifier{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:42: warning: expression result unused{{$}}
 void f2(int b) { register int a[2]; for (a; b; b++) { } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:42: error: address of register variable requested{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: warning: expression result unused{{$}}
 void f3(int b) { for (nope b; b; b++) { } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: use of undeclared identifier 'nope'{{$}}
 // After an error in the initializer of an object the `)` of the `for` is not skipped.

@@ -537,7 +537,7 @@ Expr *Sema_actOnGeneric(
   if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
     const Expr *written = control;
-    control = Sema_defaultConversion(s, control);
+    control = Sema_unreadConversion(s, control);
     if (!control)
       return NULL;
     matched = control->type;

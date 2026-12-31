@@ -245,7 +245,8 @@ void q1(void) { register int a[3]; a[1]; int *p = a; &a[0]; *a; sizeof a; a; a =
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:75: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:78: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:65: warning: expression result unused{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:91: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:75: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:91: warning: expression result unused{{$}}
 void q2(void) { register struct { int a[3]; } s; s.a[1]; int *p = s.a; &s; &s.a; &s.a[1]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:76: error: address of register variable requested{{$}}
@@ -266,7 +267,7 @@ void q6(void) { static int a = 1, b = a, *c = &a, d = i; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: initializer element is not a compile-time constant{{$}}
 void q7(void) { int a, *b, c[2], d(void), (*e)(void) = d, g = 2; b = &g; a = c[0]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: redefinition of 'd' as different kind of symbol{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-263]]:58: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-264]]:58: note: previous definition is here{{$}}
 void q8(void) { int a = zz, b = a, c[] = zz; static int d = zz, e = d; a = b; sizeof c; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: use of undeclared identifier 'zz'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: use of undeclared identifier 'zz'{{$}}

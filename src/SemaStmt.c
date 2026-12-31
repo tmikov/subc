@@ -106,8 +106,10 @@ Stmt *Sema_actOnReturn(Sema *s, SMRange range, UndeclaredMark open, Expr *value)
     AssignSite site = {ASSIGN_RETURNING, value->range.start, NULL, NULL};
     Expr *converted = Sema_checkAssignment(s, result, value, &site);
     value = converted ? converted : Sema_recoveryOver(s, &value, 1);
-    if (!Expr_isUnchecked(value))
+    if (!Expr_isUnchecked(value)) {
+      Sema_checkReturnedAddress(s, value);
       Sema_checkReturnedNull(s, range.start, value);
+    }
   }
   Stmt *ret = Stmt_create(s->cur, STMT_RETURN, range);
   ret->u.ret.value = Sema_finishFullExpr(s, open, value, range.start);

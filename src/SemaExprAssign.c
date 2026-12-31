@@ -790,8 +790,10 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   } else {
     // The value of the left operand, converted as the binary operator converts it, gives the
     // type of the operation; the node keeps the left operand itself. The operands are checked
-    // before the left one is found modifiable, as in Clang.
-    Expr *value = Sema_usualUnaryConversion(s, lhs);
+    // before the left one is found modifiable, as in Clang, which reads it for a shift alone.
+    bool isShift = op == EXPR_OP_SHL_ASSIGN || op == EXPR_OP_SHR_ASSIGN;
+    Expr *value = isShift ? Sema_usualUnaryConversion(s, lhs)
+                          : Sema_promoteOperand(s, Sema_unreadConversion(s, lhs));
     rhs = Sema_usualUnaryConversion(s, rhs);
     if (!value || !rhs)
       return NULL;
@@ -803,6 +805,7 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     if (!diagnoseAssignment(s, result, &site, lhs->type, computeType, rhs, false, NULL, 0))
       return NULL;
   }
+  Sema_warnNullDereference(s, lhs);
   Expr *e = Expr_create(s->cur, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
   e->u.assign.op = op;
   e->u.assign.lhs = lhs;
