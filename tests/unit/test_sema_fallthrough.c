@@ -241,8 +241,7 @@ static void testPlaces(void) {
   StringBuffer_done(&r.text);
   ParserFixture_done(&f);
   checkText("void f(int x) { while (x) { " ANNOTATION " } }", "error 1:44 " OUTSIDE);
-  checkText(
-      "void f(int x) { switch (x) { case 1: ; } " ANNOTATION " }", "error 1:57 " OUTSIDE);
+  checkText("void f(int x) { switch (x) { case 1: ; } " ANNOTATION " }", "error 1:57 " OUTSIDE);
   checkText(
       "void f(int x) { { __attribute__((fallthrough, __fallthrough__)); } }",
       "error 1:34 " OUTSIDE " / error 1:47 " OUTSIDE);
@@ -253,18 +252,21 @@ static void testPlaces(void) {
       "error 1:38 " MISPLACED);
   // Another attribute that stays, before it.
   checkText(
-      "void f(int x) { switch (x) { case 0: __attribute__((suppress(\"a\"), fallthrough)); x++; } }",
+      "void f(int x) { switch (x) { case 0: __attribute__((suppress(\"a\"), fallthrough)); "
+      "x++; } }",
       "error 1:38 " MISPLACED);
   // After what waited and the end of the function; the next function comes after an error.
   checkText(
-      "int f(int x) { switch (x) { case 0: " ANNOTATION " } x = x << 40; }"
+      "int f(int x) { switch (x) { case 0: " ANNOTATION
+      " } x = x << 40; }"
       " int h(int x) { return x; x = x << 40; }",
       "warning 1:75 shift count >= width of type / "
       "warning 1:82 non-void function does not return a value / "
       "error 1:37 " MISPLACED " / warning 1:115 shift count >= width of type");
   // Not in a function with an error, nor after one.
   checkText(
-      "void f(int x) { x = y; switch (x) { case 0: " ANNOTATION " } }"
+      "void f(int x) { x = y; switch (x) { case 0: " ANNOTATION
+      " } }"
       " void h(int x) { switch (x) { case 0: " ANNOTATION " } }",
       "error 1:21 use of undeclared identifier 'y'");
   TEST_PASS();

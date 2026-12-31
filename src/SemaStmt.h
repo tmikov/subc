@@ -368,10 +368,11 @@ Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body, const Stmt *target);
 /// Report the annotations `__attribute__((fallthrough));` of a function body that are not right
 /// before a label of a `switch` (SemaFallthrough.c): the error `fallthrough annotation does not
 /// directly precede switch label` at each one from which no way leads to a `case` or a `default`
-/// over nothing but `;`, blocks, the ends of `if`s, labels with a name and declarations of no
-/// object. They are in the order of the source, Clang 18's up to eight of them. One
-/// that control never comes to, even if it comes to each label of a `switch`, is not reported
-/// (Clang does, of some).
+/// over nothing but `;`, blocks, `do`, the ends of `if`s and `switch`es, declarations of no object
+/// and labels with a name, but for a label right on that `case` or `default` (`L: case 1:`), as in
+/// Clang. They are in the order of the source, Clang 18's up to eight of them. One that control
+/// never comes to, even if it comes to each label of a `switch`, is not reported (Clang does, of
+/// some).
 ///
 /// \param s The state (must not be NULL).
 /// \param body The statements of the function, complete and without an error (must not be NULL).

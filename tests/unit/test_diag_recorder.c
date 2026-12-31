@@ -301,11 +301,12 @@ static void test_items(void) {
 static void test_visit_items(void) {
   Fixture f;
   initFixture(&f);
-  DiagRecorder_begin(&f.r, &f.alloc);
-  DiagRecorder_addItem(&f.r, "a");
+  // Ended outside of another record: it is in the next one only as replayed.
   DiagRecorder_begin(&f.r, &f.alloc);
   DiagRecorder_addItem(&f.r, "b");
   const DiagRecord *record = DiagRecorder_end(&f.r);
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, "a");
   DiagRecorder_replay(&f.r, record, UINT64_MAX);
   DiagRecorder_addItem(&f.r, "c");
   record = DiagRecorder_end(&f.r);
@@ -316,7 +317,8 @@ static void test_visit_items(void) {
     DiagRecorder_replay(&f.r, record, 2);
     record = DiagRecorder_end(&f.r);
   }
-  ItemReader reader = {.f = &f};
+  // A visit that repeats an item is stopped after 100 of them.
+  ItemReader reader = {.f = &f, .silenceAfter = 100};
   StringBuffer_init(&reader.text);
   DiagRecorder_visitItems(&f.r, record, appendItem, &reader);
   TEST_ASSERT(strcmp(reader.text.data, "abcdddddddddd") == 0, "each item once, in order");

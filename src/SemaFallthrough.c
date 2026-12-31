@@ -5,10 +5,12 @@
 /// Clang goes back from each `case` and `default` through the blocks of its graph that hold
 /// nothing, and an annotation that it never comes to is an error. Here the walk goes over the
 /// statements in the order of the source, with the annotations that are *open*: nothing has run
-/// since them on the way that comes here. A `case` accepts all of them. Whatever runs closes them,
-/// conditions, jumps and another annotation too. `;`, `{ }`, `do`, the end of a block, of an `if` or
-/// of a `switch`, a label and what declares nothing that exists when the program runs leave them
-/// open. What conditions are known to be does not matter: `if (0) x++;` closes them.
+/// since them on the way that comes here. A `case` or a `default` accepts all of them. Whatever
+/// runs closes them, conditions, jumps and another annotation too, and so does a label with a name
+/// that is right on a `case` or a `default` (`L: case 1:`). `;`, `{ }`, `do`, the end of a block,
+/// of an `if` or of a `switch`, any other label with a name and what declares nothing that exists
+/// when the program runs leave them open. What conditions are known to be does not matter:
+/// `if (0) x++;` closes them.
 ///
 /// The statements alone are walked: without statement expressions there is none in an expression.
 
@@ -245,9 +247,7 @@ static void reportMisplaced(Sema *s, FallthroughCheck *c, const Stmt *body) {
     const UintptrVoidTableEntry *entry = UintptrVoidTable_find(&marks, (uintptr_t)st);
     if (entry && (uintptr_t)entry->value == FLOW_REACHED) {
       SourceMgr_reportError(
-          s->sm,
-          st->range.start,
-          "fallthrough annotation does not directly precede switch label");
+          s->sm, st->range.start, "fallthrough annotation does not directly precede switch label");
     }
   }
   UintptrVoidTable_done(&marks);
