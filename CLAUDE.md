@@ -9,8 +9,8 @@ definitions, arrays of variable length), statements and the whole expression gra
 leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
 of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
 `not supported yet` (an error); of Clang's warnings that are on by default, those about comparisons,
-modifications that are not sequenced, enumerations in a `switch`, uses of deprecated declarations
-and `nonnull` are missing. No code is generated.
+modifications that are not sequenced, uses of deprecated declarations and `nonnull` are missing. No
+code is generated.
 
 ## Working directory
 
@@ -296,7 +296,8 @@ cmake --build cmake-build-debug --target gen-templates
   (`alias`, `section`, `weak`, `cleanup`, `pure`), `SemaAttrTag.c` those of structures, unions and
   enumerations, `SemaAttrStmt.c` those of statements, `SemaAttrInternal.h` what they share,
   `SemaTag.c` tags, `SemaField.c` the members of structures and unions and their
-  layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
+  layout at the closing brace, `SemaEnum.c` enumeration constants and their types, and the bits of
+  one with `flag_enum`,
   `SemaTagInternal.h` the frame of a definition that the parts of sema share,
   `SemaStaticAssert.c` `_Static_assert`; the statements: `Stmt` (`Stmt.h`, `Stmt.c`: the statements
   of a body, nodes sized by kind in the arena of expressions, and the walk over them without
@@ -304,15 +305,18 @@ cmake --build cmake-build-debug --target gen-templates
   `return`, `break` and `continue`, `SemaStmtWarn.c` Clang's warnings about how a statement is
   written: an assignment as a condition, `==` in extra parentheses, a `;` as a body on the line of
   the `)`, a dangling `else`, a `switch` on a truth value (all given at once), `SemaSwitch.c` what a
-  `switch` selects by, the constants of its `case`s and those there twice, `SemaLabel.c` the labels
-  of a function body, which are in no scope (`Ident::label`), `SemaJump.c` the jumps of a body into
-  the scope of an object or a typedef name of variably modified type, or of an object with `cleanup`
-  (each new kind of statement needs its place there), `SemaFlow.c` (`SemaFlow.h`) what control comes
-  to in a body, as Clang's graph of it (its CFG) has it, in one walk in the order of execution (each
-  new kind of statement or expression needs its place there too), `SemaFlowCond.c` what a condition
-  is known to be before it runs (Clang's tryEvaluateBool()), `SemaFallthrough.c` whether a label of
-  a `switch` follows each annotation `fallthrough` (each new kind of statement needs its place there
-  too); the expressions, as typed
+  `switch` selects by, the constants of its `case`s, those there twice, and Clang's warnings about
+  those that do not go with it and the constants of an enumeration without one (all given at once),
+  `SemaLabel.c` the labels of a function body, which are in no scope (`Ident::label`), `SemaJump.c`
+  the jumps of a body into the scope of an object or a typedef name of variably modified type, or of
+  an object with `cleanup` (each new kind of statement needs its place there), `SemaFlow.c`
+  (`SemaFlow.h`) what control comes to in a body, as Clang's graph of it (its CFG) has it, in one
+  walk in the order of execution (each new kind of statement or expression needs its place there
+  too; behind one way out of a condition that is a constant subc does not know nothing counts as
+  reached), `FlowPoints.c` (`FlowPoints.h`) the points of that graph and the ways between them,
+  `SemaFlowCond.c` what a condition is known to be before it runs (Clang's tryEvaluateBool()),
+  `SemaFallthrough.c` whether a label of a `switch` follows each annotation `fallthrough` (each new
+  kind of statement needs its place there too); the expressions, as typed
   trees of `Expr` (`Expr.h`, `Expr.c`, nodes sized by kind in the arena, implicit conversions as
   nodes; `ExprPrint.c` prints them as Clang's StmtPrinter, for diagnostics and type spellings):
   `SemaExpr.c` (declared in `SemaExpr.h`) literals and unary operators, `SemaExprTrait.c` `sizeof`
@@ -347,12 +351,13 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaConstBuiltin.c` the builtin calls the evaluator folds (bit operations, `fabs`, `fmax`, the
   classifications, `strcmp`, `memcmp`, the alignment builtins of addresses, the lock-free builtins),
   `SemaConstObjectSize.c` `__builtin_object_size` (Clang's tryEvaluateBuiltinObjectSize()), and the
-  table of the builtin functions that Clang folds and subc does not: one that is folded from now on
-  is to leave it,
+  table of the functions that Clang folds and subc does not, with the arguments it folds each with:
+  one that is folded from now on is to leave it,
   `SemaConstMemo.c` what the evaluations for warnings remember of the nodes, until the arena of
   expressions is reset, `SemaConstCheck.c` each declaration context, the values warnings go by
   (Sema_foldForWarning(), Sema_evaluateForWarning(): a new warning about a value asks these, not
-  Sema_foldConstant(), which is for where a constant is required) and the overflow warnings,
+  Sema_foldConstant(), which is for where a constant is required; one about what is no constant
+  asks Sema_hasUnknownValue() too) and the overflow warnings,
   `SemaConstStatic.c` static
   initializers (Clang's isConstantInitializer()) and the values of constant objects,
   `SemaConstInit.c` the values of the nodes of an initializer, and what is left of an expression
