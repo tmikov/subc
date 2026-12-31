@@ -793,8 +793,8 @@ SMLoc Sema_firstUpdate(const Init *init);
 
 /// Set the marks of a brace-enclosed initializer, InitList::errorMarks, once its items are there:
 /// those of its values, its nested lists included; all three if an index of a designator has no
-/// value because of an error, so that what the list initializes is not known (as in Clang)
-/// (SemaRecovery.c).
+/// value because of an error, so that what the list initializes is not known (as in Clang). Set
+/// InitList::modifies too (SemaRecovery.c).
 ///
 /// \param list The list (must not be NULL).
 void Sema_finishInitList(InitList *list);

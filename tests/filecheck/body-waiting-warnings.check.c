@@ -156,6 +156,7 @@ void e03(int i, double d) {
   i = 1 + (i = 2147483647 + 1); d = 2147483647 + 2; i += d + (2147483647 + 3);
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: warning: overflow in expression; result is -2147483648 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:14: warning: multiple unsequenced modifications to 'i'{{$}}
 
 // A constant converted in braces, to a character type and to another.
 void g01(int i) {
@@ -222,7 +223,7 @@ void h07(int i) {
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-217]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-218]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:83: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:89: warning: division by zero is undefined{{$}}
 void h08(int i) {
@@ -267,7 +268,7 @@ void i01(int i, int n, int (*v)[n]) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:43: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:73: warning: remainder by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:74: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-262]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-263]]:1: note: array 'arr' declared here{{$}}
 void i02(int i, int n, int (*v)[n]) {
   (void)sizeof(v[f2(arr[6], 1 << 40)]); (void)sizeof(v[-1 << 2]); (void)sizeof(v[1 << 31]);
   (void)sizeof((v[i / 0], 0)); (void)_Alignof(v[i / 0]); (void)_Alignof(v[i++]);
@@ -276,7 +277,7 @@ void i02(int i, int n, int (*v)[n]) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:64: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:31: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:21: warning: array index 6 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-271]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-272]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:59: warning: shifting a negative signed value is undefined{{$}}
 void i03(int i, int n, int (*v)[n]) {
   (void)sizeof(v[sizeof(i / 0)]); (void)sizeof(v[_Generic(1, int: i / 0)]);
@@ -289,7 +290,7 @@ void i03(int i, int n, int (*v)[n]) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:9: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:26: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:50: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-284]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-285]]:1: note: array 'arr' declared here{{$}}
 void i04(int i, int n, int (*v)[3][n], int (*(*w)[3])[n], int (*x)[n][3], int (*(*y)[n])[3]) {
   (void)sizeof(v[i / 0]); (void)sizeof(v[i++]); (void)sizeof(w[i / 0]); (void)sizeof(w[i++]);
   (void)sizeof(*w[i / 0][0]); (void)sizeof(x[i / 0]); (void)sizeof(x[i / 0][0]);
@@ -320,7 +321,7 @@ void k02(int i) { i = i << 40; i = nope; i = arr[5]; i = 1.5; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:58: warning: implicit conversion from 'double' to 'int' changes value from 1.5 to 1{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:25: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:46: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-315]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-316]]:1: note: array 'arr' declared here{{$}}
 void k03(int i) { i = i / 0 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: division by zero is undefined{{$}}

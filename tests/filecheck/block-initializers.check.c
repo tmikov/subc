@@ -142,6 +142,7 @@ void f547(void) { s = s, i = j; }
 void f548(void) { ai = ai; }
 void f549(void) { (void)(i = i); }
 void f550(void) { i = i = 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: multiple unsequenced modifications to 'i'{{$}}
 void f551(void) { k = arr == p; }
 void f552(void) { int a[2], b5252[2]; k = a == b5252; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: warning: array comparison always evaluates to false{{$}}
@@ -180,6 +181,7 @@ void ini9(void) { double d = 1e400; float fl = 1e40; char c = 300; unsigned char
 void ini10(int n) { int a[3] = {n, n + 1, n = 2}; int b[2] = {1, 2, 3}; struct S x = {n}, y = x, z = {x, 1}; struct S *pz = &y, w = *pz; int k[] = {}; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:69: warning: excess elements in array initializer{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:103: error: initializing 'int' with an expression of incompatible type 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:45: warning: unsequenced modification and access to 'n'{{$}}
 void ini11(void) { const int a = 1 / 0; static int b = a; static int c = 1 / 0; int d = 1 / 0; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:56: error: initializer element is not a compile-time constant{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:76: error: initializer element is not a compile-time constant{{$}}

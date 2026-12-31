@@ -324,6 +324,10 @@ enum {
   /// With EXPR_FLAG_NO_WARNED_VALUE: it has none only because subc does not compute what Clang does
   /// (see NodeResult::notComputed).
   EXPR_FLAG_NOT_COMPUTED = 1024,
+  /// It, or a part of it, modifies an object that it names directly: `=`, a compound assignment,
+  /// `++` or `--` of an EXPR_DECL_REF, in parentheses perhaps. The part may be one that is never
+  /// evaluated. An expression without it needs no Sema_checkSequence().
+  EXPR_FLAG_MODIFIES = 2048,
   /// The three marks of an expression with an error.
   EXPR_ERROR_MARKS = EXPR_FLAG_UNCHECKED | EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR,
 };

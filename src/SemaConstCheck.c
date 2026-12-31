@@ -483,6 +483,17 @@ bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue
   return knownValue(s, e, allow, out) && out->kind != CONST_VALUE_ADDRESS;
 }
 
+bool Sema_truthForWarning(Sema *s, const Expr *e, bool *truth) {
+  NodeResult r;
+  if (warnedValue(s, e, FOLD_SIDE_EFFECTS, &r.value) != WARNED_KNOWN)
+    return false;
+  // As in Sema_foldTruth().
+  if (r.value.kind == CONST_VALUE_ADDRESS && !ConstAddress_isGlobal(&r.value.u.a))
+    return false;
+  r.hasValue = true;
+  return SemaConst_truth(&r, truth);
+}
+
 bool Sema_hasUnknownValue(Sema *s, const Expr *e, FoldAllow allow) {
   ConstValue v;
   return warnedValue(s, e, allow, &v) == WARNED_UNKNOWN;

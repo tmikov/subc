@@ -19,6 +19,7 @@ void a01(int i) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:3: warning: expression result unused{{$}}
 int a02(int i, struct S t) { s = t; t = *ps; i += t.a; i = (i, i++), f1(i); return i && f1(i); }
 // CHECK: {{^}}{{.*}}:[[@LINE-1]]:61: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:65: warning: multiple unsequenced modifications to 'i'{{$}}
 
 // The objects and enumeration constants that a constant expression reads, read here too.
 void b01(int i) {
@@ -26,28 +27,28 @@ void b01(int i) {
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:9: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 8 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-20]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-21]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:21: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:12: warning: array index 10 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-23]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-24]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:32: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:24: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-26]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-27]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:46: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:35: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-29]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-30]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:55: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:49: warning: array index -2 is before the beginning of the array{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-32]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-33]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:64: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-18]]:58: warning: array index 40 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-36]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-20]]:78: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-21]]:67: warning: array index 11 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-38]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-39]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-23]]:89: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-24]]:81: warning: array index 8 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-41]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-42]]:1: note: array 'arr' declared here{{$}}
 void b02(int i) { i << EB; i / cs.b[2]; i % (cn + 2); i << cn; cn << 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:21: warning: expression result unused{{$}}
@@ -71,22 +72,22 @@ void c01(int i) {
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:8: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 3 is past the end of the array (that has type 'int[3]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-67]]:19: note: array 'b' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-68]]:19: note: array 'b' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:19: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:11: warning: array index -1 is before the beginning of the array{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-70]]:19: note: array 'b' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-71]]:19: note: array 'b' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:27: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:30: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:39: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:40: warning: array index 4 is past the end of the array (that has type 'int[3]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-75]]:19: note: array 'b' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-76]]:19: note: array 'b' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-13]]:48: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:59: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:61: warning: array index 3 is past the end of the array (that has type 'int[3]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-79]]:19: note: array 'b' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-80]]:19: note: array 'b' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:74: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-18]]:71: warning: array index 4 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-80]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-81]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-20]]:84: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-21]]:77: warning: array index 4 is past the end of the array (that has type 'char[4]'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-22]]:94: warning: expression result unused{{$}}
@@ -103,9 +104,9 @@ void d01(int i) { (i << 40) + s; arr[5] + s; f1(i / 0, 1); f1(); arr[4] = s; s.n
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: error: too many arguments to function call, expected 1, have 2{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-95]]:5: note: 'f1' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-96]]:5: note: 'f1' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:63: error: too few arguments to function call, expected 1, have 0{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-97]]:5: note: 'f1' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-98]]:5: note: 'f1' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:73: error: assigning to 'int' from incompatible type 'struct S'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:80: error: no member named 'nope' in 'struct S'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:22: warning: shift count >= width of type{{$}}
@@ -114,7 +115,7 @@ void d01(int i) { (i << 40) + s; arr[5] + s; f1(i / 0, 1); f1(); arr[4] = s; s.n
 void d02(int i) { nope(i / 0); f1(nope, i / 0); (nope, i / 0); -s; i = i << 40 +; i = i / 0; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: call to undeclared function 'nope'; ISO C99 and later do not support implicit function declarations{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: too many arguments to function call, expected 1, have 2{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-106]]:5: note: 'f1' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-107]]:5: note: 'f1' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:64: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:81: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:26: warning: division by zero is undefined{{$}}
@@ -163,9 +164,9 @@ void e04(int i) {
 void m01(int i) { i = SHIFT(i, 40); i = SHIFT(i, nope); INDEX; i = i << 40; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:50: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: warning: shift count >= width of type{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-154]]:26: note: expanded from macro 'SHIFT'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-155]]:26: note: expanded from macro 'SHIFT'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:57: warning: array index 12 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-155]]:15: note: expanded from macro 'INDEX'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-160]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-156]]:15: note: expanded from macro 'INDEX'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-161]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:70: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

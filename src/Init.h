@@ -112,6 +112,8 @@ typedef struct InitList {
   /// (see Sema_finishInitList()); once it is checked, those of the values it sets: an excess one
   /// and the designators have none.
   unsigned char errorMarks;
+  /// Whether an item has a part with EXPR_FLAG_MODIFIES (see Sema_finishInitList()).
+  bool modifies;
 } InitList;
 
 /// \param item An item.

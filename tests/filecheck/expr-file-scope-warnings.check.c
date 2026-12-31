@@ -311,9 +311,10 @@ int m05 = sizeof(struct { _Static_assert(1 ? 1 : 1 % 0, ""); int m; });
 int m06 = __builtin_offsetof(struct T, h) + (1 ? 1 : 1 / 0);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:56: warning: division by zero is undefined{{$}}
 int m07[2] = {[0 ... 1] = sizeof(int[1 ? 2 : 1 / 0]) + (i = 2147483647 + 8)};
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:59: warning: multiple unsequenced modifications to 'i'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:72: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:27: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:72: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:27: error: initializer element is not a compile-time constant{{$}}
 int m08[2] = {[0 ... 1] = sizeof(int[(i, i / 0)])};
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: warning: division by zero is undefined{{$}}

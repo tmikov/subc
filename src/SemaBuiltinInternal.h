@@ -173,6 +173,11 @@ bool Sema_isLibraryBuiltin(const Decl *d);
 bool Sema_builtinMustBeCalled(const Decl *d);
 
 /// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin of the table that evaluates none of its arguments (attribute
+///   `u`): `__builtin_constant_p`, `__builtin_object_size` (SemaBuiltinTable.c).
+bool Sema_isUnevaluatedBuiltin(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
 /// \return whether it is a builtin of the table whose type Clang checks apart (attribute `t`),
 ///   rather than against the type its type string gives (SemaBuiltinTable.c).
 bool Sema_builtinChecksItsType(const Decl *d);

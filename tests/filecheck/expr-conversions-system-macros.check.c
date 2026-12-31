@@ -37,7 +37,8 @@ void literals(void) {
 // CHECK: {{^}}{{.*}}:[[@LINE-5]]:19: warning: implicit conversion from 'double' to 'int' changes value from 1.5 to 1{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:20: warning: implicit conversion from 'int' to 'char' changes value from 301 to 45{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:14: warning: implicit conversion from 'int' to 'char' changes value from 302 to 46{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:18: warning: implicit conversion from 'int' to 'char' changes value from 304 to 48{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:17: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:18: warning: implicit conversion from 'int' to 'char' changes value from 304 to 48{{$}}
 
 void operators(void) {
   c = ITSELF(300);

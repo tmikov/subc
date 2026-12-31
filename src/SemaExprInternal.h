@@ -496,7 +496,7 @@ void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx);
 /// narrower type or to a floating type, a constant assigned to a bit-field), between
 /// enumeration types, and of an address to a truth value; the selected association of `_Generic`
 /// and the chosen operand of `__builtin_choose_expr` only, not the operands of `sizeof` and
-/// `_Alignof`.
+/// `_Alignof`. Then the modifications that are not sequenced (see Sema_checkSequence()).
 ///
 /// \param s The state.
 /// \param e The expression, or NULL.
@@ -518,12 +518,33 @@ void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, 
 /// of the semantic list), unless it is not evaluated: the implicit conversions of each
 /// expression, as Sema_checkCompletedExpr() checks them (without the indexes out of bounds), in
 /// Clang's order, the last element first (an element of a GNU range once for each of its
-/// elements), then the overflows (see Sema_checkIntOverflowInit()) (SemaExprConv.c).
+/// elements), then the modifications that are not sequenced (see Sema_checkSequenceInit()) and the
+/// overflows (see Sema_checkIntOverflowInit()) (SemaExprConv.c).
 ///
 /// \param s The state.
 /// \param init The tree.
-/// \param ctx Where its context is (its `{`).
-void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx);
+/// \param list The list as written.
+void Sema_checkCompletedInit(Sema *s, const Init *init, const InitList *list);
+
+/// Clang's SequenceChecker: warn of each object that a full expression modifies twice, or modifies
+/// and uses, with no sequence point between (C11 6.5p2), once: `multiple unsequenced modifications
+/// to 'i'` or `unsequenced modification and access to 'i'`, at the modification. The warnings are
+/// given if both places run (Sema_warnWhenBothRun()). The value of the first operand of `&&`, `||`
+/// and `?:` says which other operands are looked at; if it is a constant that subc does not know,
+/// nothing is said that depends on it. Nothing is said of an expression with an error, and one
+/// without EXPR_FLAG_MODIFIES is not looked at (SemaSequence.c).
+///
+/// \param s The state.
+/// \param e The expression, or NULL.
+void Sema_checkSequence(Sema *s, const Expr *e);
+
+/// Sema_checkSequence() of an initializer that is a brace-enclosed list: its elements are not
+/// sequenced, and one of a GNU range is there for each of its elements (SemaSequence.c).
+///
+/// \param s The state.
+/// \param init The tree.
+/// \param list The list as written.
+void Sema_checkSequenceInit(Sema *s, const Init *init, const InitList *list);
 
 /// An initializer: its assignment conversion (see Sema_checkAssignment()), then the checks of a
 /// complete expression (see Sema_checkCompletedExpr()).
@@ -1326,6 +1347,16 @@ bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *ou
 /// \param out Receives the value, no address.
 /// \return whether \p e has a value.
 bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
+
+/// Clang's EvaluateAsBooleanCondition() there: what Sema_foldTruth() finds, for a warning that asks
+/// for the operands of each operator in a tree.
+///
+/// \param s The state.
+/// \param e An expression of scalar type.
+/// \param truth Receives whether it is true.
+/// \return whether that is known; if not, Sema_hasUnknownValue() with FOLD_SIDE_EFFECTS says
+///   whether it is for Clang.
+bool Sema_truthForWarning(Sema *s, const Expr *e, bool *truth);
 
 /// \param call A call.
 /// \return whether it is one of a function that Clang computes and subc does not, as

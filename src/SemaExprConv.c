@@ -1010,6 +1010,7 @@ void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
   push(&st, e, ctx, (QualType){NULL, 0});
   runStack(s, &st);
+  Sema_checkSequence(s, e);
 }
 
 void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc) {
@@ -1017,12 +1018,13 @@ void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, 
     checkBitFieldAssignment(s, bf, value, loc);
 }
 
-void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx) {
+void Sema_checkCompletedInit(Sema *s, const Init *init, const InitList *list) {
   if (s->context.kind == EVAL_UNEVALUATED)
     return;
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
-  pushInit(&st, init, ctx, 1);
+  pushInit(&st, init, list->lbrace, 1);
   runStack(s, &st);
+  Sema_checkSequenceInit(s, init, list);
   Sema_checkIntOverflowInit(s, init);
 }
 

@@ -208,6 +208,9 @@ struct Sema {
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;
+  /// What the walk over an expression with modifications works with, kept from one for the next,
+  /// empty between them (SemaSequence.c).
+  GrowableBuffer sequence_[4];
   /// The structures, unions and enumerations being defined.
   SemaTags tags_;
   /// By entry of the table of builtins (see SemaBuiltinTable.c): the declarations of the builtin

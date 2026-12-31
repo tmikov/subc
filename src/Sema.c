@@ -59,6 +59,8 @@ void Sema_init(
   GrowableBuffer_init(&s->evalSaved_, 64);
   UintptrVoidTable_initWithCapacity(&s->warnedValues_, 8);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
+  for (int i = 0; i < 4; ++i)
+    s->sequence_[i] = (GrowableBuffer){NULL, 0, 0};
   DiagRecorder_init(&s->recorder, sm);
   GrowableBuffer_init(&s->waiting_, 64);
   GrowableBuffer_init(&s->again_, 64);
@@ -86,6 +88,8 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalSaved_);
   UintptrVoidTable_done(&s->warnedValues_);
   GrowableBuffer_done(&s->evalOverflows_);
+  for (int i = 0; i < 4; ++i)
+    GrowableBuffer_done(&s->sequence_[i]);
   DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->bodyInits_);
   GrowableBuffer_done(&s->bodyLabels_);

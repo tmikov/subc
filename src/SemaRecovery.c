@@ -242,14 +242,17 @@ static unsigned designatorMarks(const Expr *index) {
 
 void Sema_finishInitList(InitList *list) {
   unsigned marks = 0;
+  bool modifies = false;
   for (size_t i = 0; i < list->count; ++i) {
     const InitItem *item = &list->items[i];
     marks |= item->list ? item->list->errorMarks : item->expr->flags & EXPR_ERROR_MARKS;
+    modifies |= item->list ? item->list->modifies : Expr_hasFlag(item->expr, EXPR_FLAG_MODIFIES);
     for (unsigned j = 0; j < item->desigCount; ++j)
       marks |=
           designatorMarks(item->desigs[j].firstExpr) | designatorMarks(item->desigs[j].lastExpr);
   }
   list->errorMarks = (unsigned char)marks;
+  list->modifies = modifies;
 }
 
 Expr *Sema_uncheckedInitList(Sema *s, const InitList *list) {

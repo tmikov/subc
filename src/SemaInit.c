@@ -397,7 +397,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
         marks = list->errorMarks;
         // Clang's checks of the complete initializer.
         if (!(marks & EXPR_FLAG_VALUE_UNKNOWN))
-          Sema_checkCompletedInit(s, result, list->lbrace);
+          Sema_checkCompletedInit(s, result, list);
       }
     }
   } else if (QualType_kind(decl->type) == TY_ARRAY) {

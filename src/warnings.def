@@ -389,6 +389,8 @@ WARNING_KIND(WARN_SWITCH, WARNING)
 WARNING_KIND(WARN_ENUM_COMPARE_SWITCH, WARNING)
 /// `comparison of different enumeration types ('enum E' and 'enum F')`.
 WARNING_KIND(WARN_ENUM_COMPARE, WARNING)
+/// `multiple unsequenced modifications to 'i'` and `unsequenced modification and access to 'i'`.
+WARNING_KIND(WARN_UNSEQUENCED, WARNING)
 /// `self-comparison always evaluates to true` and `array comparison always evaluates to false`.
 WARNING_KIND(WARN_TAUTOLOGICAL_COMPARE, WARNING)
 /// `result of comparison against a string literal is unspecified (use an explicit string comparison

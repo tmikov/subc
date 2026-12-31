@@ -289,11 +289,8 @@ static IntRange constantRange(Sema *s, const ConstValue *v, unsigned maxWidth) {
 /// \param e A conditional operator with a second operand of its own.
 /// \return the operand that it chooses if the condition has a value, else NULL.
 static const Expr *chosenArm(Sema *s, const Expr *e) {
-  ConstValue v;
-  ConstDetail detail;
   bool truth;
-  if (!Sema_evaluateForWarning(s, e->u.conditional.cond, FOLD_SIDE_EFFECTS, &v) ||
-      ConstValue_isTrue(&v, &truth, &detail) != CONST_PROBLEM_NONE)
+  if (!Sema_truthForWarning(s, e->u.conditional.cond, &truth))
     return NULL;
   return truth ? e->u.conditional.lhs : e->u.conditional.rhs;
 }
