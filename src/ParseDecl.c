@@ -342,6 +342,9 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
       case KW_union:
       case KW_enum:
         Parser_parseTagSpecifier(p, ds, context);
+        // The name of a statement without the keyword was used before.
+        if (ds->usedLoc && ds->usedLoc == p->usedTypeName_)
+          ds->isUsedLater = true;
         continue;
       case KW___attribute__: {
         AttrList attrs;

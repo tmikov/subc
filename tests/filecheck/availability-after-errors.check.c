@@ -101,16 +101,50 @@ void starts(void) {
   1 + wrong[0];
 wrong:;
 }
+typedef int WrongName[-1] __attribute__((unavailable));
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:23: error: 'WrongName' declared as an array with a negative size{{$}}
+void startsWithName(void) {
+  WrongName a;
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:3: error: 'WrongName' is unavailable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-5]]:13: note: 'WrongName' has been explicitly marked unavailable here{{$}}
+  WrongName *b, c;
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:3: error: 'WrongName' is unavailable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-8]]:13: note: 'WrongName' has been explicitly marked unavailable here{{$}}
+WrongName:;
+}
+struct OLD Keyless { int m; };
+void keyless(void) {
+  Keyless = 1;
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:3: error: must use 'struct' tag to refer to type 'Keyless'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:3: warning: 'Keyless' is deprecated{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-5]]:8: note: 'Keyless' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:11: error: expected identifier or '('{{$}}
+  Keyless;
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:3: error: must use 'struct' tag to refer to type 'Keyless'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:3: warning: 'Keyless' is deprecated{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-10]]:8: note: 'Keyless' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:3: warning: declaration does not declare anything{{$}}
+  Keyless a, b;
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:3: error: must use 'struct' tag to refer to type 'Keyless'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:3: warning: 'Keyless' is deprecated{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-15]]:8: note: 'Keyless' has been explicitly marked deprecated here{{$}}
+L:
+  Keyless.m = 1;
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:3: error: must use 'struct' tag to refer to type 'Keyless'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:3: warning: 'Keyless' is deprecated{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-20]]:8: note: 'Keyless' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:10: error: expected identifier or '('{{$}}
+}
 int comma(int i) { return (i, Name); }
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:31: warning: 'Name' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-99]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-133]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-3]]:29: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:27: note: to match this '('{{$}}
 int identifiers(a, Name) int a; { return a; }
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:20: error: unexpected type name 'Name': expected identifier{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:20: error: parameter 'Name' was not declared, defaults to 'int'; ISO C99 and later do not support implicit int{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-3]]:20: warning: 'Name' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-106]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-140]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-5]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 int missing Name missed;
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:12: error: expected ';' after top level declarator{{$}}
@@ -118,7 +152,7 @@ int malformed = sizeof(struct Record[1 +]) + sizeof(struct Record *[*]);
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:41: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:68: error: star modifier used outside of function prototype{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-3]]:60: warning: 'Record' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-113]]:8: note: 'Record' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-147]]:8: note: 'Record' has been explicitly marked deprecated here{{$}}
 void missingInBlock(void) {
   int first Name second;
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:12: error: expected ';' at end of declaration{{$}}
@@ -127,17 +161,17 @@ int separate2;
 enum { INVALID = unknownThing + CONSTANT, NEXT = CONSTANT };
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:18: error: use of undeclared identifier 'unknownThing'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-2]]:33: warning: 'CONSTANT' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-121]]:17: note: 'CONSTANT' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-155]]:17: note: 'CONSTANT' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:50: warning: 'CONSTANT' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-123]]:17: note: 'CONSTANT' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-157]]:17: note: 'CONSTANT' has been explicitly marked deprecated here{{$}}
 _Static_assert(CONSTANT == 2, "");
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:16: warning: 'CONSTANT' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-126]]:17: note: 'CONSTANT' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-160]]:17: note: 'CONSTANT' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-3]]:16: error: static assertion failed due to requirement 'CONSTANT == 2': {{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:25: note: expression evaluates to '1 == 2'{{$}}
 _Static_assert(sizeof(Name) == unknownThing, "");
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:23: warning: 'Name' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-133]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-167]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-3]]:32: error: use of undeclared identifier 'unknownThing'{{$}}
 int parameters(Name a, unknownThing b, Name c);
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:24: error: unknown type name 'unknownThing'{{$}}
@@ -146,5 +180,5 @@ int last;
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-1]]:1: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-3]]:13: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-4]]:14: warning: 'Name' is deprecated{{$}}
-// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-142]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}availability-after-errors.check.c:[[@LINE-176]]:18: note: 'Name' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: END

@@ -324,6 +324,8 @@ StatementNameFix Sema_correctStatementName(
   }
   const char *keyword = Sema_reportMissingTag(s, id, range.start);
   if (keyword) {
+    const Decl *tag = Scope_lookup(id, NS_TAG);
+    Sema_checkAvailability(s, Sema_tagOfType(s, tag->type), range.start);
     *replacement = keyword;
     if (ctx->next != TOK_SEMI || !ctx->blockItem)
       return STATEMENT_NAME_TAG;

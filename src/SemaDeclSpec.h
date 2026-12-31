@@ -132,7 +132,8 @@ typedef struct DeclSpec {
   /// Whether TST_TYPEOF is of an expression: Clang asks for its type once more if the operand it is
   /// in is built again.
   bool isTypeofExpr;
-  /// Whether Sema_declSpecToType() leaves that use to its caller (see Sema_specifiedTag()).
+  /// Whether Sema_declSpecToType() does not report that use: its caller does (see
+  /// Sema_specifiedTag()), or it was reported before.
   bool isUsedLater;
   /// The declaration of the tag of TST_STRUCT, TST_UNION and TST_ENUM.
   struct Decl *tagDecl;

@@ -152,8 +152,12 @@ COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, StmtPlace place) {
   // The name of a declaration with an error makes no reference, but as the first of a statement
   // Clang has looked at it before.
   const Decl *d = Scope_lookup(id, NS_ORDINARY);
-  if (d && d->invalid && Parser_peekNext(p)->kind != TOK_COLON)
-    Sema_checkAvailability(p->sema_, d, Parser_tokLoc(p));
+  if (d && d->invalid && Parser_peekNext(p)->kind != TOK_COLON) {
+    if (d->kind == DECL_TYPEDEF)
+      Parser_useTypeName(p, Parser_tok(p));
+    else
+      Sema_checkAvailability(p->sema_, d, Parser_tokLoc(p));
+  }
   if (!Sema_isUndeclared(id) && !Scope_lookup(id, NS_TAG))
     return;
   StatementNameContext ctx = {
@@ -177,6 +181,7 @@ COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, StmtPlace place) {
       Parser_correctFirstName(p, place);
     return;
   case STATEMENT_NAME_TAG:
+    p->usedTypeName_ = range.start;
     Parser_synthesizeWord(p, word, range);
     return;
   case STATEMENT_NAME_DROPPED:

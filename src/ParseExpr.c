@@ -91,6 +91,14 @@ typedef enum PendingPrefixKind {
   PREFIX_UNSUPPORTED,
 } PendingPrefixKind;
 
+/// The use of a structure, union or enumeration by a cast, which waits for the operand.
+typedef struct TagUse {
+  /// Its declaration; NULL if there is none.
+  const Decl *decl;
+  /// Where it is used.
+  SMLoc loc;
+} TagUse;
+
 /// A prefix operator or a cast waiting for its operand.
 typedef struct PendingPrefix {
   /// What it is.
@@ -107,11 +115,8 @@ typedef struct PendingPrefix {
   QualType type;
   /// What the type name of PREFIX_CAST gave.
   TypeNameResult typeResult;
-  /// The structure, union or enumeration that PREFIX_CAST uses, once its operand is parsed; NULL if
-  /// none.
-  const Decl *usedTag;
-  /// Where.
-  SMLoc usedLoc;
+  /// What PREFIX_CAST uses once its operand is parsed.
+  TagUse used;
   /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST or PREFIX_TRAIT.
   UndeclaredMark open;
   /// The context around the operand of PREFIX_TRAIT.
@@ -347,11 +352,10 @@ Expr *Parser_blockLiteral(Parser *p) {
 /// \param type Receives the type.
 /// \param openLoc Receives the `(`.
 /// \param compound Receives whether a `{` follows: the type name is that of a compound literal.
-/// \param cast For a cast, receives the use of a structure, union or enumeration that waits for the
-///   operand; NULL otherwise.
+/// \param used For a cast, receives the use that waits for the operand; NULL otherwise.
 /// \return what the type name gives; \p type is NULL but for TYPE_NAME_VALID.
 static COMPILER_NEVER_INLINE TypeNameResult
-parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound, PendingPrefix *cast) {
+parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound, TagUse *used) {
   *type = (QualType){NULL, 0};
   *compound = false;
   ParserBracket br;
@@ -366,10 +370,9 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound, Pe
   Parser_setColonTaken(p, colonTaken);
   Parser_closeBracket(p, &br);
   *compound = Parser_kind(p) == TOK_LBRACE;
-  if (cast && !*compound) {
+  if (used && !*compound) {
     tn->ds.isUsedLater = true;
-    cast->usedTag = Sema_specifiedTag(p->sema_, &tn->ds);
-    cast->usedLoc = tn->ds.usedLoc;
+    *used = (TagUse){Sema_specifiedTag(p->sema_, &tn->ds), tn->ds.usedLoc};
   }
   TypeNameResult result = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
@@ -496,7 +499,7 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   QualType type;
   SMLoc loc;
   bool compound;
-  PendingPrefix used;
+  TagUse used = {NULL, NULL};
   TypeNameResult result = parseParenTypeName(p, &type, &loc, &compound, &used);
   if (p->cutOff_)
     return false;
@@ -510,8 +513,7 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   PendingPrefix *pp = pushPrefix(p, PREFIX_CAST, loc);
   pp->type = type;
   pp->typeResult = result;
-  pp->usedTag = used.usedTag;
-  pp->usedLoc = used.usedLoc;
+  pp->used = used;
   pp->open = Sema_openUndeclared(p->sema_);
   return true;
 }
@@ -657,8 +659,8 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
     case PREFIX_CAST:
       // As in Clang, which makes the type of a cast now: also with an undeclared identifier in the
       // operand, but not where nothing is left of that for another reason.
-      if (pp->usedTag && e)
-        Sema_checkAvailability(p->sema_, pp->usedTag, pp->usedLoc);
+      if (pp->used.decl && e)
+        Sema_checkAvailability(p->sema_, pp->used.decl, pp->used.loc);
       e = Sema_closeUndeclared(p->sema_, pp->open, e);
       if (pp->typeResult == TYPE_NAME_VALID)
         e = Sema_actOnCast(p->sema_, pp->loc, pp->type, e);

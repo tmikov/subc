@@ -218,7 +218,10 @@ void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t tim
     append(r, (DiagRecordEntry){NULL, NULL, DIAG_ITEM_WARNING, record, times});
   bool replaying = r->replaying_;
   r->replaying_ = true;
+  // What was reported in a header of the system is reported again.
+  bool wasReported = SourceMgr_setSystemHeaderWarnings(r->sm_, true);
   walk(r, record, DIAG_ITEM_WARNING, times, false, NULL, NULL);
+  SourceMgr_setSystemHeaderWarnings(r->sm_, wasReported);
   r->replaying_ = replaying;
 }
 

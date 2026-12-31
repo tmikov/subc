@@ -57,7 +57,11 @@ bool Sema_isUseReported(const Sema *s, const Decl *d);
 
 /// \param s The state.
 /// \return whether the use of an unavailable declaration where the parser is is an error: not in
-///   one that is unavailable itself, the object being initialized included.
+///   one that is unavailable itself, the object being initialized included. An initializer list
+///   with such a use is kept there, which Clang loses: it looks at the innermost declaration alone,
+///   and takes the list for one with an error, also in a structure or an enumeration in an
+///   unavailable function. What needs its value or its size then has another one there, or none,
+///   without a word.
 bool Sema_isUnavailableRefused(Sema *s);
 
 /// \param s The state.

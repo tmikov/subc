@@ -90,7 +90,7 @@ typedef enum StatementNameFix {
   STATEMENT_NAME_KEPT,
   /// Another word takes its place.
   STATEMENT_NAME_REPLACED,
-  /// It is a tag, written without its keyword.
+  /// It is a tag, written without its keyword; its use was reported (Sema_checkAvailability()).
   STATEMENT_NAME_TAG,
   /// It is a tag, written without its keyword, and alone: nothing is left of it but the `;`.
   STATEMENT_NAME_DROPPED,
