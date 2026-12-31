@@ -65,6 +65,7 @@ x86_64-linux-gnu clang-18 not-in-subc 16 the list of another element of a GNU ra
 x86_64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
+x86_64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
 aarch64-linux-gnu clang-18 inputs=34 functions=229 declarations=797 nodes=15981
 aarch64-linux-gnu clang-18 rule array-literal 7
@@ -130,7 +131,7 @@ aarch64-linux-gnu clang-18 not-in-subc 16 the list of another element of a GNU r
 aarch64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
-aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal, not computed on this host
+aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
 arm64-apple-macos clang-18 inputs=32 functions=226 declarations=787 nodes=15916
 arm64-apple-macos clang-18 rule array-literal 7
@@ -260,6 +261,7 @@ x86_64-apple-macos clang-18 not-in-subc 16 the list of another element of a GNU 
 x86_64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-18 not-in-subc 17 the value of a ConstantExpr
+x86_64-apple-macos clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
 x86_64-linux-gnu clang-23 inputs=34 functions=229 declarations=795 nodes=15968
 x86_64-linux-gnu clang-23 rule array-literal 6
@@ -330,6 +332,7 @@ x86_64-linux-gnu clang-23 not-in-subc 16 the list of another element of a GNU ra
 x86_64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
+x86_64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
 aarch64-linux-gnu clang-23 inputs=34 functions=229 declarations=795 nodes=15947
 aarch64-linux-gnu clang-23 rule array-literal 6
@@ -401,7 +404,7 @@ aarch64-linux-gnu clang-23 not-in-subc 16 the list of another element of a GNU r
 aarch64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
-aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal, not computed on this host
+aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
 arm64-apple-macos clang-23 inputs=32 functions=226 declarations=785 nodes=15882
 arm64-apple-macos clang-23 rule array-literal 6
@@ -543,4 +546,5 @@ x86_64-apple-macos clang-23 not-in-subc 16 the list of another element of a GNU 
 x86_64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-23 not-in-subc 22 the value of a ConstantExpr
+x86_64-apple-macos clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-apple-macos clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items

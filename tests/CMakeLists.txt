@@ -158,8 +158,10 @@ endif()
 
 # The trees that subc makes of the inputs of tests/trees/inputs.txt, compared with Clang's, and
 # whether those have each kind of node. They are for each version of Clang among these whose
-# differences from subc are known, and are skipped without one. Those of macOS are for its own Clang
-# there; on Linux subc then gets an SDK that is there, though the inputs include nothing.
+# differences from subc are known, and are skipped without one. On a Mac that is Apple's, `cc`, for
+# the two targets of macOS: of what is recorded only the lines of the compilers and targets that run
+# are judged, and one without a line fails. On Linux subc gets an SDK for these targets that is
+# there, though the inputs include nothing.
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/trees/inputs.txt)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     if(APPLE)
