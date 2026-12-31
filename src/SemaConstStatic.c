@@ -57,6 +57,7 @@ static bool evaluateRvalue(InitCheck *c, const Expr *e, ConstValue *out) {
     SemaConst_recordState(found, &ev.state, ev.noteLoc);
     found->usesConstantP = found->usesConstantP || ev.usesConstantP;
     found->sideEffects = ev.sideEffects;
+    found->passedNotComputed = found->passedNotComputed || ev.passedNotComputed;
   }
   if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects))
     return false;
@@ -479,6 +480,7 @@ evaluateInit(Sema *s, Init *init, ConstMode mode, bool cacheValues, Evaluation *
       .failed = found->state.failed,
       .undefined = found->state.undefined,
       .sideEffects = found->sideEffects,
+      .passedNotComputed = found->passedNotComputed,
       .notComputed = !hasValues && c.notComputed,
       .values = (unsigned char)mode};
 }

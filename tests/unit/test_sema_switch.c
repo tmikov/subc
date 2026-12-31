@@ -340,6 +340,47 @@ static void testManySwitches(void) {
   TEST_PASS();
 }
 
+/// Parse a `switch` over an enumeration, one of whose constants has a value that subc does not
+/// know.
+///
+/// \param value The value.
+/// \param diags The expected diagnostics.
+static void checkUnknownConstant(const char *value, const char *diags) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_appendSprintf(
+      &src,
+      "enum __attribute__((flag_enum)) E { A = 1, B =\n%s, C, D = 9 };\n"
+      "void f(enum E e) { switch (e) { case 3: ; case 4: ; } }\n",
+      value);
+  printf("  row: %s\n", value);
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parseFor(&f, UNKNOWN_LONG_DOUBLE_TARGET, src.data, &r, NULL);
+  ParserFixture_expectDiags(&f, diags);
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// After the error about a constant whose value is not known, nothing is said of the values of the
+/// enumeration. After that about one that has none the others are, as in Clang.
+static void testUnknownConstants(void) {
+  checkUnknownConstant(
+      "(int)3.5L",
+      "error 2:1 constant expression cannot be evaluated on this host / note 2:1 cannot compute a "
+      "value of type 'long double' on this host, whose format for it differs from the target's");
+  checkUnknownConstant(
+      "__builtin_bitreverse8(64)", "error 2:1 expression is not an integer constant expression");
+  checkUnknownConstant(
+      "1 / 0",
+      "error 2:1 expression is not an integer constant expression / note 2:3 division by zero / "
+      "warning 2:11 enumeration value 'D' is out of range of flags in enumeration type 'E' / "
+      "warning 3:48 case value not in enumerated type 'enum E' / "
+      "warning 3:28 enumeration values 'A', 'B', and 'D' not handled in switch");
+  TEST_PASS();
+}
+
 // ---------------------------------------------------------------------------------------------
 // Labels and `goto`
 
@@ -455,6 +496,7 @@ int test_sema_switch_main(void) {
   testLabelLists();
   testManyLabels();
   testDumpManyLabels();
+  testUnknownConstants();
   testManyConstants();
   testManySwitches();
   testManyGotos();

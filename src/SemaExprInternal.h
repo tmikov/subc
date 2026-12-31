@@ -1207,6 +1207,20 @@ bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *ou
 /// \return whether \p e has a value.
 bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
 
+/// Tell the two reasons apart for which the two above fail: Clang has no value of \p e either, or
+/// it may have one that subc does not know. A warning about what is no constant is for the first
+/// alone. In the second the value of \p e, or with FOLD_STRICT whether it has one, depends on a
+/// call to a function that Clang folds and subc does not, on a value of a floating format that this
+/// host lacks, or on an error. What is found is kept for the other evaluations for warnings and
+/// taken from them, so that this costs linear time too.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \return whether \p e may have a value that is not known; false if it has a known one. With
+///   FOLD_STRICT it is true of `(i, __builtin_bitreverse8(1))` too, which has none.
+bool Sema_hasUnknownValue(Sema *s, const Expr *e, FoldAllow allow);
+
 /// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
 /// a call, the last first (but not those of an atomic operation, see Sema_isAtomicOperation()),

@@ -301,20 +301,22 @@ static void testMany(void) {
   TEST_PASS();
 }
 
-/// Check the warnings about an empty body whose `)` is in macros in each other.
+/// Check the warnings about an empty body where a part of the source is in macros in each other.
 ///
-/// \param head The macro that has the `)`.
-/// \param depth The number of expansions around the `)`.
+/// \param before What is before the outermost macro in the body.
+/// \param head What the innermost one is.
+/// \param depth The number of expansions around it.
 /// \param rest What follows the outermost macro in the body.
 /// \param warns Whether the body is warned of.
-static void checkDepth(const char *head, int depth, const char *rest, bool warns) {
+static void
+checkDepth(const char *before, const char *head, int depth, const char *rest, bool warns) {
   StringBuffer src;
   StringBuffer_init(&src);
   StringBuffer_appendSprintf(&src, "#define M1 %s\n", head);
   for (int k = 2; k <= depth; ++k)
     StringBuffer_appendSprintf(&src, "#define M%d M%d\n", k, k - 1);
-  StringBuffer_appendSprintf(&src, "void f(int i) { M%d %s }\n", depth, rest);
-  printf("  row: %s in %d macros\n", head, depth);
+  StringBuffer_appendSprintf(&src, "void f(int i) { %sM%d %s }\n", before, depth, rest);
+  printf("  row: %s%s in %d macros\n", before, head, depth);
   ParserFixture f;
   BodyReader r;
   BodyReader_parse(&f, src.data, &r, NULL);
@@ -326,14 +328,27 @@ static void checkDepth(const char *head, int depth, const char *rest, bool warns
   StringBuffer_done(&src);
 }
 
-/// The `)` before an empty body is looked for through 100 expansions, not through more.
+/// White space that puts a statement to the right of one on the line before it.
+#define FAR "                                "
+
+/// The `)` before an empty body, and the columns a loop and the next statement start in, are looked
+/// for through 100 expansions, not through more.
 static void testDepth(void) {
-  checkDepth("if (i)", 100, ";", true);
-  checkDepth("if (i)", 101, ";", false);
-  checkDepth("switch (i)", 100, ";", true);
-  checkDepth("switch (i)", 101, ";", false);
-  checkDepth("while (i)", 100, "; { }", true);
-  checkDepth("while (i)", 101, "; { }", false);
+  checkDepth("", "if (i)", 100, ";", true);
+  checkDepth("", "if (i)", 101, ";", false);
+  checkDepth("", "switch (i)", 100, ";", true);
+  checkDepth("", "switch (i)", 101, ";", false);
+  checkDepth("", "while (i)", 100, "; { }", true);
+  checkDepth("", "while (i)", 101, "; { }", false);
+  checkDepth("", "for (; i;)", 100, "; { }", true);
+  checkDepth("", "for (; i;)", 101, "; { }", false);
+  // The start of the loop, and that of the next statement, which stands more to the right.
+  checkDepth("", "while", 100, "(i);\n" FAR "i++;", true);
+  checkDepth("", "while", 101, "(i);\n" FAR "i++;", false);
+  checkDepth("while (i);\n" FAR, "i++", 100, ";", true);
+  checkDepth("while (i);\n" FAR, "i++", 101, ";", false);
+  checkDepth("for (; i;);\n" FAR, "i++", 100, ";", true);
+  checkDepth("for (; i;);\n" FAR, "i++", 101, ";", false);
   TEST_PASS();
 }
 

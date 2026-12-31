@@ -17,6 +17,7 @@ inputs/composite-types.c
 inputs/compound-literals.c
 inputs/declarations.c
 inputs/elvis.c
+inputs/enum-attributes.c
 inputs/explicit-casts.c
 inputs/extensions.c
 inputs/implicit-casts.c

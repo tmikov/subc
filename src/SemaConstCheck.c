@@ -403,6 +403,8 @@ static bool isPlainlyUnknown(const Expr *e) {
       operand = Expr_hasFlag(e->u.binary.lhs, never) ? e->u.binary.lhs : e->u.binary.rhs;
       break;
     case EXPR_CALL:
+      // Clang folds calls to some functions of the C library by their names.
+      return !SemaConst_isCallNotComputed(e);
     case EXPR_ASSIGN:
       return true;
     default:
@@ -416,40 +418,74 @@ static bool isPlainlyUnknown(const Expr *e) {
   return false;
 }
 
-/// Sema_foldForWarning() and Sema_evaluateForWarning().
+/// What an evaluation for a warning finds.
+typedef enum WarnedValue {
+  /// No value, for Clang either.
+  WARNED_NONE,
+  /// Clang may have a value, which subc does not know (see Sema_hasUnknownValue()).
+  WARNED_UNKNOWN,
+  /// A value.
+  WARNED_KNOWN,
+} WarnedValue;
+
+/// Evaluate an expression for a warning.
 ///
 /// \param s The state.
 /// \param e An expression.
 /// \param allow What is passed over.
-/// \param out Receives the value.
-/// \return whether \p e has a value that this host can compute.
-static bool warnedValue(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
-  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_NO_WARNED_VALUE) ||
-      (allow == FOLD_STRICT && Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT)) || isPlainlyUnknown(e))
-    return false;
+/// \param out Receives a known value.
+/// \return what is found.
+static WarnedValue warnedValue(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return WARNED_UNKNOWN;
+  if (isPlainlyUnknown(e))
+    return WARNED_NONE;
+  if (Expr_hasFlag(e, EXPR_FLAG_NO_WARNED_VALUE))
+    return Expr_hasFlag(e, EXPR_FLAG_NOT_COMPUTED) ? WARNED_UNKNOWN : WARNED_NONE;
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
   ev.ignoreSideEffects = ev.forWarning = ev.keeps = true;
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
-  if (!r.hasValue || !ConstValue_isKnown(&r.value))
-    return false;
-  assert((!ev.state.failed || ev.sideEffects) && "what failed was passed over");
+  if (!r.hasValue)
+    return r.notComputed ? WARNED_UNKNOWN : WARNED_NONE;
   // Clang's hasUnacceptableSideEffect(), once the whole is evaluated.
-  if (allow == FOLD_STRICT && (ev.sideEffects || ev.state.undefined))
-    return false;
+  if (allow == FOLD_STRICT && ev.state.undefined)
+    return WARNED_NONE;
+  if (allow == FOLD_STRICT && ev.sideEffects)
+    return ev.passedNotComputed ? WARNED_UNKNOWN : WARNED_NONE;
+  if (!ConstValue_isKnown(&r.value))
+    return WARNED_UNKNOWN;
+  assert((!ev.state.failed || ev.sideEffects) && "what failed was passed over");
   *out = r.value;
-  return true;
+  return WARNED_KNOWN;
+}
+
+/// Sema_foldForWarning() and Sema_evaluateForWarning().
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives the value.
+/// \return whether \p e has a value that is known.
+static bool knownValue(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
+  return !(allow == FOLD_STRICT && Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT)) &&
+      warnedValue(s, e, allow, out) == WARNED_KNOWN;
 }
 
 bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
-  return QualType_isIntegerType(QualType_valueType(e->type)) && warnedValue(s, e, allow, out) &&
+  return QualType_isIntegerType(QualType_valueType(e->type)) && knownValue(s, e, allow, out) &&
       out->kind == CONST_VALUE_INT;
 }
 
 bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
-  return warnedValue(s, e, allow, out) && out->kind != CONST_VALUE_ADDRESS;
+  return knownValue(s, e, allow, out) && out->kind != CONST_VALUE_ADDRESS;
+}
+
+bool Sema_hasUnknownValue(Sema *s, const Expr *e, FoldAllow allow) {
+  ConstValue v;
+  return warnedValue(s, e, allow, &v) == WARNED_UNKNOWN;
 }
 
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {

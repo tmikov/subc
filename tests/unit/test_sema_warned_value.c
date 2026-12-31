@@ -1,6 +1,7 @@
 /// \file test_sema_warned_value.c
 /// Unit tests of what a warning takes for the value of an expression (Sema_foldForWarning(),
-/// Sema_evaluateForWarning()): apart from what the other evaluations make of it, whichever is asked
+/// Sema_evaluateForWarning()), and of whether there may be one that is not known
+/// (Sema_hasUnknownValue()): apart from what the other evaluations make of it, whichever is asked
 /// first, and in linear time.
 
 #include "BodyReader.h"
@@ -374,6 +375,173 @@ static void testOtherValues(void) {
   TEST_PASS();
 }
 
+/// A call that Clang folds and subc does not.
+#define NOT_FOLDED "__builtin_bitreverse8(1)"
+
+/// An expression, and whether it may have a value that is not known.
+typedef struct Unknown {
+  /// The expression.
+  const char *text;
+  /// With FOLD_STRICT.
+  bool strict;
+  /// With FOLD_SIDE_EFFECTS.
+  bool effects;
+} Unknown;
+
+static const Unknown kUnknown[] = {
+    // Neither computed, nor a value of another format; and beside them what has a value, or none.
+    {NOT_FOLDED, true, true},
+    {"__builtin_bitreverse8(n)", false, false},
+    {"__builtin_popcount(3)", false, false},
+    {"strlen(\"ab\")", true, true},
+    {"(long)strlen(\"ab\") + 1", true, true},
+    {"strlen(\"ab\") + n", false, false},
+    {"strlen(s)", false, false},
+    {"n", false, false},
+    {"h()", false, false},
+    {"1 / 0", false, false},
+    {"5", false, false},
+    {"(int)4.0L", true, true},
+    {"(int)4.0", false, false},
+    {"(int)d", false, false},
+    {"(int)(d + 4.0L)", false, false},
+    // Under casts and operators.
+    {"(enum E)(long)(" NOT_FOLDED ")", true, true},
+    {"(enum E)(long)n", false, false},
+    {"-(3 + " NOT_FOLDED ")", true, true},
+    {"n + " NOT_FOLDED, false, false},
+    {NOT_FOLDED " + 1 / 0", false, false},
+    {"1 / (int)4.0L", true, true},
+    {"1 / " NOT_FOLDED, true, true},
+    {"4.0L > 3", true, true},
+    {"d > 3", false, false},
+    {"__extension__ (" NOT_FOLDED ")", true, true},
+    {"_Generic(n, int: " NOT_FOLDED ")", true, true},
+    {"(int){" NOT_FOLDED "}", true, true},
+    {"(int){n}", false, false},
+    {"k", true, true},
+    {"kn", false, false},
+    // In a comma: what is passed over matters to a warning that passes over nothing, if there is a
+    // value.
+    {"(0, " NOT_FOLDED ")", true, true},
+    {"(n, " NOT_FOLDED ")", true, true},
+    {"(n, (int)4.0L)", false, true},
+    {"(n, n)", false, false},
+    {"(" NOT_FOLDED ", 3)", true, false},
+    {"((void)" NOT_FOLDED ", 3)", true, false},
+    {"((int)4.0L, 3)", false, false},
+    {"((1 / 0), 3)", false, false},
+    {"((int){(" NOT_FOLDED ", 3)} + 0 + 0 + 0 + 0 + 0 + 0)", true, false},
+    {"((int){((1 / 0), 3)} + 0 + 0 + 0 + 0 + 0 + 0)", false, false},
+    {"(" NOT_FOLDED ", __builtin_constant_p(1))", true, true},
+    {"((1 / 0), __builtin_constant_p(1))", false, false},
+    // Only what is selected matters.
+    {"1 ? 2 : " NOT_FOLDED, false, false},
+    {"0 ? 2 : " NOT_FOLDED, true, true},
+    {"1 ? n : " NOT_FOLDED, false, false},
+    {"1 ? 2 : (int)4.0L", false, false},
+    {"0 ? 2 : (int)4.0L", true, true},
+    {NOT_FOLDED " ? 1 : 2", true, true},
+    {"4.0L ? 1 : n", true, true},
+    {"n ? 1 : " NOT_FOLDED, false, false},
+    {"0 && " NOT_FOLDED, false, false},
+    {"1 && " NOT_FOLDED, true, true},
+    {NOT_FOLDED " && n", true, true},
+    // Its value depends on an error.
+    {"h(1) + 1", true, true},
+};
+
+/// The row being checked.
+static const Unknown *gUnknown;
+/// Whether a value is asked for before.
+static bool gFoldFirst;
+
+/// A BodyReader::read: ask whether the value is unknown, in both ways, twice.
+static void askUnknown(BodyReader *r, Stmt *body) {
+  const Expr *e = body->u.compound.items[body->u.compound.count - 1]->u.expr.expr;
+  if (gFoldFirst) {
+    ask(r->sema, e, ASK_EFFECTS);
+    ask(r->sema, e, ASK_STRICT);
+  }
+  for (int i = 0; i < 2; ++i) {
+    bool effects = Sema_hasUnknownValue(r->sema, e, FOLD_SIDE_EFFECTS);
+    bool strict = Sema_hasUnknownValue(r->sema, e, FOLD_STRICT);
+    if (strict == gUnknown->strict && effects == gUnknown->effects)
+      continue;
+    printf("  %s: strict %d, side effects %d\n", gUnknown->text, strict, effects);
+    gRight = false;
+  }
+}
+
+/// Whether there may be a value that is not known, for both causes, whatever is asked before.
+static void testUnknown(void) {
+  gRight = true;
+  for (size_t i = 0; i < 2 * sizeof(kUnknown) / sizeof(kUnknown[0]); ++i) {
+    gUnknown = &kUnknown[i / 2];
+    gFoldFirst = i % 2;
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(
+        &src,
+        "enum E { A }; int h(void); unsigned long strlen(const char *);\n"
+        "void f(int n, double d, char *s) {\nconst int k = " NOT_FOLDED ", kn = n;\n%s;\n}\n",
+        gUnknown->text);
+    ParserFixture f;
+    BodyReader r;
+    BodyReader_parseFor(&f, UNKNOWN_LONG_DOUBLE_TARGET, src.data, &r, askUnknown);
+    TEST_ASSERT(r.bodies == 1, "it was read");
+    StringBuffer_done(&r.text);
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+  TEST_ASSERT(gRight, "what is not known is told from what is none");
+  TEST_PASS();
+}
+
+/// A BodyReader::read: ask about each node of the first expression.
+static void askEach(BodyReader *r, Stmt *body) {
+  TreeWalk w;
+  TreeWalk_init(&w, (TreeRef){.sort = TREE_EXPR, .node = body->u.compound.items[0]->u.expr.expr});
+  TreeStep step;
+  size_t unknown = 0;
+  while (TreeWalk_next(&w, &step)) {
+    if (step.ref.sort == TREE_EXPR && step.ref.node)
+      unknown += Sema_hasUnknownValue(r->sema, step.ref.node, FOLD_STRICT);
+  }
+  TreeWalk_done(&w);
+  TEST_ASSERT(unknown >= 100000, "each operator");
+}
+
+/// Ask about each of 100,000 operators in each other whether its value is unknown.
+///
+/// \param first The innermost operand, whose value is not known.
+static void checkLongUnknown(const char *first) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_appendSprintf(&src, "void f(void) { %s", first);
+  for (int i = 0; i < 100000; ++i)
+    StringBuffer_append(&src, " + 1");
+  StringBuffer_append(&src, "; }\n");
+  clock_t start = clock();
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parseFor(&f, UNKNOWN_LONG_DOUBLE_TARGET, src.data, &r, askEach);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  printf("  %s + 1...: %.3f s\n", first, seconds);
+  TEST_ASSERT(seconds < MAX_SECONDS, "the time is linear");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// Each operator of a chain asked about, for both causes.
+static void testLongUnknown(void) {
+  checkLongUnknown(NOT_FOLDED);
+  checkLongUnknown("(int)4.0L");
+  checkLongUnknown("(" NOT_FOLDED ", 3)");
+  TEST_PASS();
+}
+
 /// The expressions asked about by askAgain().
 static const Expr *gAsked[2];
 
@@ -492,6 +660,8 @@ static void testDeep(void) {
 int test_sema_warned_value_main(void) {
   testQuestions();
   testOtherValues();
+  testUnknown();
+  testLongUnknown();
   testNextDeclaration();
   testLong();
   testDeep();

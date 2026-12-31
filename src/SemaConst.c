@@ -658,7 +658,7 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
   if (k == CAST_TO_VOID && !a->hasValue && evaluated && ev->ignoreSideEffects) {
     // Clang evaluates the operand to ignore it, wherever that is: the cast has what value `void`
     // has.
-    ev->sideEffects = true;
+    SemaConst_passOver(ev, a);
     r->ice = ICE_NO;
     r->hasValue = true;
     ConstValue_initInt(&r->value, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
@@ -819,8 +819,8 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
 
 /// `__builtin_constant_p` that is evaluated, or in the operand of another one. For a warning, not
 /// where a constant is required, it is as in Clang 0 only if the operand may have side effects, and
-/// has no value otherwise; and it is never 1 after side effects that were ignored. That it was
-/// there is noted (Evaluation::usesConstantP).
+/// has no value otherwise; and it is never 1 after side effects that were ignored, nor known after
+/// what Clang may not have ignored. That it was there is noted (Evaluation::usesConstantP).
 ///
 /// \param ev The evaluation.
 /// \param e The call.
@@ -833,6 +833,12 @@ static void evaluatedConstantP(Evaluation *ev, const Expr *e, NodeResult *r) {
     return;
   if (isOne ? !ev->sideEffects : !ev->forWarning)
     return;
+  if (isOne && ev->passedNotComputed) {
+    // It is 1 if Clang passed over nothing.
+    SemaConst_noValue(r);
+    r->notComputed = true;
+    return;
+  }
   TreeRef arg = {.sort = TREE_EXPR, .node = e->u.call.argCount ? e->u.call.args[0] : NULL};
   if (!ev->forWarning || (arg.node && Sema_hasSideEffects(ev->s, arg, SIDE_EFFECTS_POSSIBLE)))
     ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(0));
@@ -1094,7 +1100,7 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       // records is forgotten.
       bool sized = f->next == 1 && SemaConst_calledBuiltin(e) == BUILTIN_OBJECT_SIZE;
       if (goesOnAfterFailure(ev, (const EvalFrame *)frames->data, f, done))
-        ev->sideEffects = true;
+        SemaConst_passOver(ev, f->next ? &done[0] : NULL);
       EvalFrame child = {
           .e = sub,
           .evaluated = sized || isChildEvaluated(ev, f, f->next, done),
@@ -1202,6 +1208,7 @@ void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->forWarning = false;
   ev->keeps = false;
   ev->sideEffects = false;
+  ev->passedNotComputed = false;
   ev->foldsOnly = false;
   ev->goesOn = false;
   ev->usesConstantP = false;

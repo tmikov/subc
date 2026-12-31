@@ -27,6 +27,8 @@ typedef struct KeptValue {
   bool undefined;
   /// Whether a side effect was passed over in it or before it (Evaluation::sideEffects).
   bool sideEffects;
+  /// Evaluation::passedNotComputed, likewise.
+  bool passedNotComputed;
 } KeptValue;
 
 /// \param e A node.
@@ -65,6 +67,7 @@ bool SemaConst_takeKept(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
   *r = kept->result;
   ev->state.undefined = ev->state.undefined || kept->undefined;
   ev->sideEffects = kept->sideEffects;
+  ev->passedNotComputed = ev->passedNotComputed || kept->passedNotComputed;
   return true;
 }
 
@@ -81,7 +84,7 @@ void SemaConst_keep(const Evaluation *ev, const EvalFrame *f, const NodeResult *
   if (ev->s->evaluatedNodes - f->nodesBefore < KEPT_NODES)
     return;
   KeptValue *kept = BumpAlloc_alloc(ev->s->cur, sizeof(*kept));
-  *kept = (KeptValue){*r, ev->state.undefined, ev->sideEffects};
+  *kept = (KeptValue){*r, ev->state.undefined, ev->sideEffects, ev->passedNotComputed};
   UintptrVoidTable_set(&ev->s->warnedValues_, keyOf(e, f->effectsBefore), kept);
   e->flags |= EXPR_FLAG_HAS_KEPT_VALUE;
 }

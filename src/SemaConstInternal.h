@@ -123,6 +123,9 @@ typedef struct Evaluation {
   /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
   /// `__builtin_constant_p` after that is never 1.
   bool sideEffects;
+  /// Whether an operand passed over has no value only because subc does not compute it
+  /// (NodeResult::notComputed): Clang may have passed over nothing.
+  bool passedNotComputed;
   /// EvalFrame::foldsOnly of the root, set before the evaluation; during it, that of the node whose
   /// result is computed.
   bool foldsOnly;
@@ -136,6 +139,15 @@ typedef struct Evaluation {
   /// may be another one in another mode.
   bool usesConstantP;
 } Evaluation;
+
+/// Go on after an evaluated operand without a value (Evaluation::sideEffects).
+///
+/// \param ev The evaluation.
+/// \param operand Its result; NULL if none was evaluated, before the operands of an assignment.
+static inline void SemaConst_passOver(Evaluation *ev, const NodeResult *operand) {
+  ev->sideEffects = true;
+  ev->passedNotComputed = ev->passedNotComputed || (operand && operand->notComputed);
+}
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
 ///

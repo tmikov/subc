@@ -342,10 +342,11 @@ bool Sema_actOnDefault(Sema *s, Stmt *label, Stmt *target);
 /// last label back: `overflow converting case value to switch condition type (256 to 0)`, then
 /// `comparison of different enumeration types in switch statement ('enum E' and 'enum F')`. After
 /// the values, if none is there twice and no `case` was lost to an error: without a `default`, `no
-/// case matching constant switch condition '3'`, and then nothing about an enumeration; over an
-/// enumeration, `case value not in enumerated type 'enum E'` for each such `case`, by value, then,
-/// without a `default`, the constants that have none, by value: `enumeration value 'A' not handled
-/// in switch`, or two or three of them, or their number and the first three. This is where
+/// case matching constant switch condition '3'`, and then nothing about an enumeration, nor
+/// anything at all where the constant may be one that is not known (Sema_hasUnknownValue()); over
+/// an enumeration, `case value not in enumerated type 'enum E'` for each such `case`, by value,
+/// then, without a `default`, the constants that have none, by value: `enumeration value 'A' not
+/// handled in switch`, or two or three of them, or their number and the first three. This is where
 /// Stmt::u.switchOn.coversEnum is set. The constants are sorted once, in memory of the heap that is
 /// freed here.
 ///

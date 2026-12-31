@@ -482,7 +482,7 @@ static void warnLeftOut(Sema *s, SMLoc loc, const Decl *const first[3], size_t c
 /// \param cases Its `case`s, sorted.
 /// \param caseCount Their number.
 /// \return whether each constant that needs a `case` has one; false for no enumeration, or one
-///   without constants.
+///   without constants or with one whose value is not known.
 static bool checkEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t caseCount) {
   const Expr *promoted = stmt->u.switchOn.cond;
   const Expr *cond = beforeConversion(promoted);
@@ -490,7 +490,7 @@ static bool checkEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t
     return false;
   const Decl *tag = TagType_decl(cond->type);
   tag = tag ? tag->u.tag.definition : NULL;
-  if (!tag || !tag->u.tag.childCount)
+  if (!tag || !tag->u.tag.childCount || tag->first->u.tag.hasUnknownConst)
     return false;
   size_t constCount;
   SortedConst *consts = sortConsts(s, tag, promoted->type, &constCount);
@@ -537,8 +537,12 @@ static bool checkEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t
 static bool checkSelection(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t count) {
   const Expr *cond = stmt->u.switchOn.cond;
   ConstValue v;
-  if (stmt->u.switchOn.defaultLabel || !Sema_foldForWarning(s, cond, FOLD_SIDE_EFFECTS, &v))
+  if (stmt->u.switchOn.defaultLabel)
     return checkEnum(s, stmt, cases, count);
+  if (!Sema_foldForWarning(s, cond, FOLD_SIDE_EFFECTS, &v)) {
+    // If it may be a constant, any `case` may have its value, or none.
+    return !Sema_hasUnknownValue(s, cond, FOLD_SIDE_EFFECTS) && checkEnum(s, stmt, cases, count);
+  }
   for (size_t i = 0; i < count; ++i) {
     if (!Int128_ucmp(cases[i].value, ConstValue_int(&v)))
       return false;

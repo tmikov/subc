@@ -474,6 +474,10 @@ typedef struct Decl {
       /// On the first declaration of an enumeration: whether its definition has
       /// `enum_extensibility(open)`: values that none of its constants has are values of it.
       bool isOpenEnum;
+      /// On the first declaration of an enumeration: whether one of its constants has an error only
+      /// because subc does not know its value (see Sema_hasUnknownValue()): nothing is said of the
+      /// values of the enumeration then.
+      bool hasUnknownConst;
       /// On the first declaration of a tag: the declaration that defines it, once its body is
       /// complete; NULL before.
       struct Decl *definition;

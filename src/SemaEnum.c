@@ -5,6 +5,7 @@
 /// Clang 18's diagnostics. The final types are not Clang 18's but C23's (see
 /// TypeTable_completeEnum()).
 
+#include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
@@ -204,6 +205,9 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     value = Sema_readIfAtomic(s, value);
     ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;
+    Decl *tag = TagType_decl(f->type);
+    if (!hasValue && tag && Sema_hasUnknownValue(s, value, FOLD_STRICT))
+      tag->u.tag.hasUnknownConst = true;
   }
   if (hasValue)
     v = valueOf(s, loc, &cv, headType, &type);
@@ -416,7 +420,7 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
     Sema_recordTagAttrs(first, &after);
     first->u.tag.definition = tag;
   }
-  if (Sema_isFlagEnum(tag))
+  if (Sema_isFlagEnum(tag) && !tag->first->u.tag.hasUnknownConst)
     warnFlagEnum(s, tag);
   tags->enumConsts_.used = f->memberStart * sizeof(Decl *);
   Sema_popTagFrame(s);

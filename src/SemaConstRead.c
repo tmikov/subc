@@ -473,6 +473,7 @@ static bool recordInit(
       SemaConst_recordFailure(ev, true, NULL);
     ev->state.undefined = ev->state.undefined || o->undefined;
     ev->sideEffects = ev->sideEffects || o->sideEffects;
+    ev->passedNotComputed = ev->passedNotComputed || o->passedNotComputed;
   }
   r->notComputed = o->notComputed;
   *mode = (ConstMode)o->values;

@@ -83,7 +83,7 @@ typedef struct FlowFrame {
 
 /// A `switch` whose body is walked.
 typedef struct FlowSwitch {
-  /// Where it selects.
+  /// Where it selects; POINT_NOWHERE also if it may select by a constant that is not known.
   FlowPoint from;
   /// Whether it selects by a constant: control goes to \c match alone, if there is one.
   bool isConstant;
@@ -837,8 +837,9 @@ static bool stepIf(Walk *w, FlowFrame *f) {
 /// \param st The `switch`.
 static void enterSwitch(Walk *w, const Stmt *st) {
   FlowSwitch sw = {w->at, false, NULL, POINT_NOWHERE};
+  const Expr *cond = st->u.switchOn.cond;
   ConstValue v;
-  if (w->at != POINT_NOWHERE && Sema_foldIgnoringEffects(w->s, st->u.switchOn.cond, &v)) {
+  if (w->at != POINT_NOWHERE && Sema_foldIgnoringEffects(w->s, cond, &v)) {
     sw.isConstant = true;
     const Stmt *l = st->u.switchOn.firstLabel;
     for (; l && !sw.match; l = l->u.caseLabel.next) {
@@ -847,8 +848,14 @@ static void enterSwitch(Walk *w, const Stmt *st) {
         sw.match = l;
     }
   }
-  if (!sw.match && !st->u.switchOn.coversEnum)
+  if (w->at != POINT_NOWHERE && !sw.isConstant &&
+      Sema_hasUnknownValue(w->s, cond, FOLD_SIDE_EFFECTS)) {
+    // Control comes to one label, or to what is after the `switch`; as nobody knows to which,
+    // none of them is said to be reached.
+    sw.from = POINT_NOWHERE;
+  } else if (!sw.match && !st->u.switchOn.coversEnum) {
     sw.toDefault = w->at;
+  }
   GrowableBuffer_append(&w->switches, &sw, sizeof(sw));
   w->at = POINT_NOWHERE;
 }

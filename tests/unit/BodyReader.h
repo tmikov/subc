@@ -8,8 +8,17 @@
 #include "ParserFixture.h"
 #include "Stmt.h"
 
+#include <float.h>
 #include <stdbool.h>
 #include <stddef.h>
+
+/// A target whose `long double` this host has no type of, whatever host it is: subc knows no value
+/// of it.
+#if LDBL_MANT_DIG == 113
+#define UNKNOWN_LONG_DOUBLE_TARGET "x86_64-linux-gnu"
+#else
+#define UNKNOWN_LONG_DOUBLE_TARGET "aarch64-linux-gnu"
+#endif
 
 /// The reader of the bodies of a source: the observer of a parse.
 typedef struct BodyReader {
@@ -26,6 +35,20 @@ typedef struct BodyReader {
   /// What the reader writes.
   StringBuffer text;
 } BodyReader;
+
+/// Parse a source and read the bodies of its functions.
+///
+/// \param f The fixture to initialize; the caller frees it.
+/// \param target The name of the target.
+/// \param src The source.
+/// \param r The reader to initialize; the caller frees its text.
+/// \param read Called with each body, or NULL.
+void BodyReader_parseFor(
+    ParserFixture *f,
+    const char *target,
+    const char *src,
+    BodyReader *r,
+    void (*read)(BodyReader *r, Stmt *body));
 
 /// Parse a source for x86-64 Linux and read the bodies of its functions.
 ///

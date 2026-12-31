@@ -424,6 +424,8 @@ typedef struct ConstInitOutcome {
   bool undefined;
   /// Whether it passes over side effects, or some were passed over before it.
   bool sideEffects;
+  /// Whether one of them is a value that subc does not compute, and Clang may have.
+  bool passedNotComputed;
   /// Without values: whether that is only because subc does not compute what Clang does (see
   /// NodeResult::notComputed).
   bool notComputed;
