@@ -8,7 +8,7 @@ definitions, arrays of variable length), statements and the whole expression gra
 (Clang's builtins, constant expressions, static initializers), with Clang's diagnostics and what it
 leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
 of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
-`not supported yet` (an error); Clang's warnings about unused values and empty bodies are missing.
+`not supported yet` (an error); Clang's warnings about empty bodies are missing.
 No code is generated.
 
 ## Working directory
@@ -299,9 +299,9 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaTagInternal.h` the frame of a definition that the parts of sema share,
   `SemaStaticAssert.c` `_Static_assert`; the statements: `Stmt` (`Stmt.h`, `Stmt.c`: the statements
   of a body, nodes sized by kind in the arena of expressions, and the walk over them without
-  recursion), `SemaStmt.c` (`SemaStmt.h`) the end of a full expression, conditions, `return`,
-  `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its `case`s
-  and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
+  recursion), `SemaStmt.c` (`SemaStmt.h`) the end of a full expression, used or not, conditions,
+  `return`, `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its
+  `case`s and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
   (`Ident::label`), `SemaJump.c` the jumps of a body into the scope of an object or a typedef name
   of variably modified type, or of an object with `cleanup` (each new kind of statement needs its
   place there), `SemaFlow.c` (`SemaFlow.h`) what control comes to in a body, as Clang's graph of it
@@ -320,6 +320,9 @@ cmake --build cmake-build-debug --target gen-templates
   assignment conversion of `=`, initializers and arguments, `SemaExprLvalue.c` modifiable lvalues,
   `SemaConvert.c` casts and the conversions of operands, `SemaExprConv.c` Clang's warnings about
   converted values and array bounds, `SemaExprWarn.c` Clang's warnings about operators,
+  `SemaUnused.c` Clang's warnings about a value that nothing uses, of a statement or of the left
+  operand of a comma (whether an expression is worth one is a flag of its node,
+  `EXPR_FLAG_UNUSED_QUIET`: a new kind of expression needs its place there),
   `SemaSideEffects.c` the search for side effects (Clang's HasSideEffects()), `SemaWaiting.c`
   (`SemaContext.h`) how the expression being parsed is evaluated, as Clang's evaluation contexts,
   the warnings about what a function does when it runs, which wait for the closing brace of its body
