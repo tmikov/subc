@@ -15,6 +15,7 @@ void f126(int n) { n = (imt)1; zz = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: error: assigning to 'int' from incompatible type '<overloaded function type>'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:32: error: use of undeclared identifier 'zz'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:29: warning: expression result unused{{$}}
 void f127(int n) { n = (imt 1) + zz; zz = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: use of undeclared identifier 'imt'; did you mean 'int'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: error: expected expression{{$}}

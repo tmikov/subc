@@ -38,9 +38,13 @@ void compared(float x, double d, int i, _Complex float cf, void *p, _Atomic floa
   __builtin_isunordered(af, i);
   __builtin_isunordered(c, 1.0L);
 }
+// CHECK-NEXT: {{.*}}.c:[[@LINE-4]]:3: warning: ignoring return value of function declared with const attribute{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-4]]:3: warning: ignoring return value of function declared with const attribute{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-4]]:3: warning: ignoring return value of function declared with const attribute{{$}}
 void rounded(void) {
   __builtin_isless(2147483647, 1.0f);
-// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:20: warning: implicit conversion from 'int' to 'float' changes value from 2147483647 to 2147483648{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:3: warning: ignoring return value of function declared with const attribute{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-2]]:20: warning: implicit conversion from 'int' to 'float' changes value from 2147483647 to 2147483648{{$}}
 }
 void overflowed(float x, void *p, char c, _Bool b, _Atomic int ai, enum E e, const int *cp, double *dp,
                 _Atomic int *ap, volatile int *vp) {

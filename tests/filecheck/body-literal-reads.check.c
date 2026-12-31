@@ -138,10 +138,13 @@ void r42(void) { (void)__builtin_choose_expr((const struct T){1 / 0, .b = {1, 2}
 void r43(void) { arr[(const int){1 / 0}]; arr[(const int){2147483647 + 8}]; arr[(const int){9}]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:70: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: warning: division by zero is undefined{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:43: warning: array index -2147483641 is before the beginning of the array{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-136]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:77: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:40: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:74: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:43: warning: array index -2147483641 is before the beginning of the array{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-138]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:95: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:77: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-141]]:1: note: array 'arr' declared here{{$}}
 void r44(void) { i = 1 / (const int){0}; i = 1 / (const int){0 * i}; i = i << (const int){1 << 33}; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:93: warning: shift count >= width of type{{$}}

@@ -44,6 +44,8 @@ typedef struct WaitingWarning {
   const char *text;
   /// Its note; one with no text if it has none.
   WaitingNote note;
+  /// Whether it was reported when it arose, before its note was known.
+  bool isReported;
 } WaitingWarning;
 
 /// What an entry of Sema::waiting_ or Sema::again_ is.
@@ -168,8 +170,8 @@ static const char *keepText(Sema *s, const char *format, va_list ap) {
 /// \param w A warning.
 /// \return whether Clang gives it in a constant expression too: that of an unused value.
 static bool isForConstants(const WaitingWarning *w) {
-  return w->id == WARN_UNUSED_VALUE || w->id == WARN_UNUSED_COMPARISON ||
-      w->id == WARN_UNUSED_VOLATILE_LVALUE;
+  return w->id == WARN_UNUSED_VALUE || w->id == WARN_UNUSED_RESULT ||
+      w->id == WARN_UNUSED_COMPARISON || w->id == WARN_UNUSED_VOLATILE_LVALUE;
 }
 
 /// Report a warning, and its note.
@@ -224,7 +226,7 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
   va_list ap;
   va_start(ap, format);
   WaitingWarning *w = BumpAlloc_alloc(s->cur, sizeof(WaitingWarning));
-  *w = (WaitingWarning){e, id, loc, keepText(s, format, ap), {NULL, NULL}};
+  *w = (WaitingWarning){e, id, loc, keepText(s, format, ap), {NULL, NULL}, false};
   va_end(ap);
   WaitingEntry entry = {WAITING_WARNING, EVAL_AGAIN_NEVER, false, false, 0, {.warning = w}};
   bool again = s->context.again >= EVAL_AGAIN_OPEN;
@@ -236,6 +238,7 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
   if (again)
     pushAgain(s, entry);
   if (waits || again) {
+    w->isReported = now && !waits;
     DiagRecorder_addItem(&s->recorder, w);
     s->lastWaiting_ = w;
   }
@@ -259,6 +262,8 @@ void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
   } else {
     assert(!s->lastWaiting_->note.text && "one note");
     s->lastWaiting_->note = (WaitingNote){loc, keepText(s, format, ap)};
+    if (s->lastWaiting_->isReported)
+      SourceMgr_reportNote(s->sm, loc, "%s", s->lastWaiting_->note.text);
   }
   va_end(ap);
 }

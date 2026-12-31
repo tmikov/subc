@@ -2,9 +2,9 @@
 
 // The marks that attributes and builtins leave on declarations, as the dump shows them: `pure`,
 // `const` and `warn_unused_result`, inherited by later declarations, dropped after a definition
-// without them; that of a tag on its first declaration, those of a pointer to a function on
-// objects, members and parameters too; `cleanup=` of an automatic object. The functions Clang knows
-// to set no `errno` differ by target.
+// without them, both of two declarations; that of a tag on its first declaration, those of a
+// pointer to a function on objects, members and parameters too; `cleanup=` of an automatic object.
+// The functions Clang knows to set no `errno` differ by target.
 // clang-format off
 int f1(void) __attribute__((pure));
 int f1(void);
@@ -52,8 +52,8 @@ void body(void) {
 // CHECK-NEXT: {{^}}function f1 'int (void)' external pure 10:5{{$}}
 // CHECK-NEXT: {{^}}function f2 'int (void)' external const 11:5{{$}}
 // CHECK-NEXT: {{^}}function f3 'int (void)' external pure 12:5{{$}}
-// CHECK-NEXT: {{^}}function f3 'int (void)' external const 13:5{{$}}
-// CHECK-NEXT: {{^}}function f3 'int (void)' external const 14:5{{$}}
+// CHECK-NEXT: {{^}}function f3 'int (void)' external pure const 13:5{{$}}
+// CHECK-NEXT: {{^}}function f3 'int (void)' external pure const 14:5{{$}}
 // CHECK-NEXT: {{^}}function f4 'void (void)' external 15:6{{$}}
 // CHECK-NEXT: {{^}}function f5 'int (void)' external warn_unused_result 16:5{{$}}
 // CHECK-NEXT: {{^}}function f5 'int (void)' external definition warn_unused_result 17:5{{$}}
@@ -99,7 +99,7 @@ void body(void) {
 // CHECK-NEXT: {{^}}  param (unnamed) 'const char *'{{$}}
 // CHECK-NEXT: {{^}}function abs 'int (int)' external const 39:5{{$}}
 // CHECK-NEXT: {{^}}  param (unnamed) 'int'{{$}}
-// CHECK-NEXT: {{^}}function abs 'int (int)' external const 40:5{{$}}
+// CHECK-NEXT: {{^}}function abs 'int (int)' external pure const 40:5{{$}}
 // CHECK-NEXT: {{^}}  param (unnamed) 'int'{{$}}
 // CHECK-NEXT: {{^}}function fabs 'double (double)' static internal 41:15{{$}}
 // CHECK-NEXT: {{^}}  param (unnamed) 'double'{{$}}

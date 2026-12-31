@@ -208,7 +208,7 @@ static void parseForInit(Parser *p, Stmt *s) {
   Expr *e = Sema_closeUndeclared(p->sema_, open, Parser_parseExpression(p));
   bool parsed = e != NULL;
   if (e)
-    e = Sema_finishFullExpr(p->sema_, open, e, e->loc);
+    e = Sema_finishUnusedExpr(p->sema_, open, e);
   if (e) {
     Stmt *init = Stmt_create(p->sema_->cur, STMT_EXPR, (SMRange){start, p->prevEnd_});
     init->u.expr.expr = e;
@@ -275,7 +275,7 @@ static COMPILER_NEVER_INLINE bool parseFor(Parser *p) {
   if (Parser_kind(p) != TOK_RPAREN) {
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     Expr *e = Parser_parseExpression(p);
-    e = Sema_finishFullExpr(p->sema_, open, e, e ? e->loc : NULL);
+    e = Sema_finishUnusedExpr(p->sema_, open, e);
     s->u.forLoop.step = e;
     if (!e)
       s->hasError = true;
@@ -369,7 +369,7 @@ COMPILER_NEVER_INLINE bool Parser_parseExprStatement(Parser *p, StmtPlace place,
     return false;
   }
   Parser_expectSemi(p, "expected ';' after expression");
-  e = Sema_finishFullExpr(p->sema_, open, e, e->loc);
+  e = Sema_finishUnusedExpr(p->sema_, open, e);
   if (!e)
     return true;
   Stmt *s = Stmt_create(p->sema_->cur, STMT_EXPR, (SMRange){start, p->prevEnd_});

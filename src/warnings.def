@@ -106,10 +106,13 @@ WARNING_KIND(WARN_SHIFT_OP_PARENTHESES, WARNING)
 WARNING_KIND(WARN_LOGICAL_NOT_PARENTHESES, WARNING)
 /// `&&` or `||` with a constant right operand other than 0 and 1.
 WARNING_KIND(WARN_CONSTANT_LOGICAL_OPERAND, WARNING)
-/// The left operand of a comma has no effect.
+/// The value of a statement or of the left operand of a comma is unused, also that of a call to a
+/// `pure` or `const` function.
 WARNING_KIND(WARN_UNUSED_VALUE, WARNING)
-/// `expression result unused; assign into a variable to force a volatile load`: the left
-/// operand of a comma is a `volatile` lvalue that is not converted to its value.
+/// The result of a call that has the attribute `warn_unused_result` is unused.
+WARNING_KIND(WARN_UNUSED_RESULT, WARNING)
+/// `expression result unused; assign into a variable to force a volatile load`: an unused
+/// expression is a `volatile` lvalue that is not converted to its value.
 WARNING_KIND(WARN_UNUSED_VOLATILE_LVALUE, WARNING)
 /// A comparison whose result is unused.
 WARNING_KIND(WARN_UNUSED_COMPARISON, WARNING)

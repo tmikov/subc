@@ -350,7 +350,7 @@ void Sema_addBuiltinMarks(Sema *s, Decl *d) {
   if (strchr(attrs, 'c') || strchr(attrs, 'g') || (!isLinux && strchr(attrs, 'e')) ||
       (isLinux && isFma))
     d->isConst = true;
-  d->isPure = !d->isConst && (d->isPure || strchr(attrs, 'U'));
+  d->isPure = d->isPure || strchr(attrs, 'U');
 }
 
 Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {

@@ -16,6 +16,7 @@ void f4(void) { struct Q4 { int a; } x4; struct Q4 { int b; }; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:49: error: redefinition of 'Q4'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: note: previous definition is here{{$}}
 void f5(void) { { struct Q5 *y5; struct Q5 { int b; }; y5->b; } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: warning: expression result unused{{$}}
 void f6(void) { struct Q6 *y6; { struct Q6 { int b; }; y6->b; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: error: incomplete definition of type 'struct Q6'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: note: forward declaration of 'struct Q6'{{$}}
@@ -25,7 +26,7 @@ void f8(void) { struct I { int z8; }; struct I y8; pi = &y8; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: warning: incompatible pointer types assigning to 'struct I *' from 'struct I *'{{$}}
 void f9(void) { { struct I; struct I { int z9; }; } pi->z9; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: error: incomplete definition of type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-22]]:237: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-23]]:237: note: forward declaration of 'struct I'{{$}}
 void f10(void) { struct Q10; { struct Q10 { int a; } x10; } struct Q10 y10; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: error: variable has incomplete type 'struct Q10'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: note: forward declaration of 'struct Q10'{{$}}
@@ -50,13 +51,13 @@ void f19(void) { enum { i219 = 3, j219 = i219 + 1 }; }
 void f20(void) { enum { i = 3 }; int x20[i]; }
 void f22(void) { union S x22; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of 'S' with tag type that does not match previous declaration{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-47]]:169: note: previous use is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-48]]:169: note: previous use is here{{$}}
 void f23(void) { enum S x23; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of 'S' with tag type that does not match previous declaration{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-50]]:169: note: previous use is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-51]]:169: note: previous use is here{{$}}
 void f24(void) { struct E x24; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of 'E' with tag type that does not match previous declaration{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-53]]:280: note: previous use is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-54]]:280: note: previous use is here{{$}}
 void f25(void) { { union S; union S x25; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: variable has incomplete type 'union S'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: note: forward declaration of 'union S'{{$}}
@@ -93,6 +94,7 @@ void f41(void) { typedef struct Q41 { int a; }; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: typedef requires a name{{$}}
 void f42(void) { typedef struct { int a; } T42; T42 x42 = { 1 }; }
 void f43(void) { sizeof(struct Q43 { int a; }); struct Q43 x43; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: expression result unused{{$}}
 void f44(void) { (void)(struct Q44 { int a; } *)0; struct Q44 x44; }
 void f45(void) { if (sizeof(struct Q45 { int a; })) ; struct Q45 x45; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:66: error: variable has incomplete type 'struct Q45'{{$}}
@@ -106,6 +108,7 @@ void f47(void) { while (sizeof(struct Q47 { int a; })) ; struct Q47 y47; }
 void f48(void) { if (i) sizeof(struct Q48 { int a; }); struct Q48 y48; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:67: error: variable has incomplete type 'struct Q48'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: note: forward declaration of 'struct Q48'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:25: warning: expression result unused{{$}}
 void f49(void) { i = ((struct Q49 { int a; }){ 1 }).a; struct Q49 x49; }
 void f50(void) { struct Q50 { int a; } x50 = { 1 }, *y50 = &x50; }
 void f51(void) { _Static_assert(1, "a"); }

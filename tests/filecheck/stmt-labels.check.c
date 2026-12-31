@@ -137,6 +137,7 @@ void a049(void) { goto; 1 = 2; }
 void a050(void) { goto 1; 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expected identifier{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:24: warning: expression result unused{{$}}
 void a051(void) { goto L M; L: M: 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected ';' after goto statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: expression is not assignable{{$}}

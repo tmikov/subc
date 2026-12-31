@@ -77,8 +77,10 @@ int x35(void); void f35(void) { extern int x35; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: previous definition is here{{$}}
 void f36(void) { extern int x36[]; } int x36[3];
 int x37[3]; void f37(void) { extern int x37[]; sizeof x37; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:48: warning: expression result unused{{$}}
 extern int x38[]; void f38(void) { extern int x38[3]; sizeof x38; } int y38 = sizeof x38;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:86: error: invalid application of 'sizeof' to an incomplete type 'int[]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:86: error: invalid application of 'sizeof' to an incomplete type 'int[]'{{$}}
 void f39(void) { extern int x39[3]; } extern int x39[]; int y39 = sizeof x39;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:74: error: invalid application of 'sizeof' to an incomplete type 'int[]'{{$}}
 void f40(void) { extern int x40[3]; } extern int x40[4];
@@ -222,8 +224,10 @@ void lf3(void) { int Lm3(int); } int Lm3(); void lg3(void) { int Lm3(char *); }
 void lf4(void) { extern int La4[]; } void lg4(void) { extern int La4[3]; } void lg5(void) { extern int La4[]; sizeof La4; } void lh4(void) { extern int La4[4]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:118: error: invalid application of 'sizeof' to an incomplete type 'int[]'{{$}}
 extern int La5[]; void lf5(void) { extern int La5[3]; { extern int La5[]; sizeof La5; } sizeof La5; } int La5[4];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:107: error: redefinition of 'La5' with a different type: 'int[4]' vs 'int[3]'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:68: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:75: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:89: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:107: error: redefinition of 'La5' with a different type: 'int[4]' vs 'int[3]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:68: note: previous declaration is here{{$}}
 extern float Lx6; void lf6(void) { extern float Lx6; { extern int Lx6; } } int Lx6;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:67: error: redeclaration of 'Lx6' with a different type: 'int' vs 'float'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:49: note: previous declaration is here{{$}}

@@ -149,6 +149,7 @@ void b25(void) { a25(1.5); a25(); }
 long labs(a) long a; { return a; } long labs();
 void b26(void) { labs(1, 2); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: warning: too many arguments in call to 'labs'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: ignoring return value of function declared with const attribute{{$}}
 int a27(a) int a; { return a; } int a27(); int a27(int); int a27();
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: warning: a function declaration without a prototype is deprecated in all versions of C and is not supported in C23{{$}}

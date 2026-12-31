@@ -137,16 +137,27 @@ StatementNameFix Sema_correctStatementName(
 
 /// What every full expression of a statement ends with, whatever the statement did with it before:
 /// the undeclared identifiers in it are taken (see Sema_closeUndeclared()), the expression kept;
-/// the value of an expression used for nothing more, an lvalue still, is converted (C11 6.3.2.1),
-/// `incomplete type 'T' where a complete type is required` if it has none; then come the warnings
-/// about a completed expression (see Sema_checkCompletedExpr(), Sema_checkIntOverflow()).
+/// then come the warnings about a completed expression (see Sema_checkCompletedExpr(),
+/// Sema_checkIntOverflow()).
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave before the expression.
+/// \param e The expression, a value, or NULL if nothing is left of it.
+/// \param ctx Where its context is: the keyword of its statement, or the expression itself.
+/// \return the expression, or NULL if nothing is left of it.
+Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx);
+
+/// Finish a full expression whose value nothing uses, that of an expression statement or the first
+/// or third clause of a `for`: its value, an lvalue still, is converted (C11 6.3.2.1), `incomplete
+/// type 'T' where a complete type is required` if it has none; Clang warns that it is unused if it
+/// has no effect (see Sema_warnUnusedStmt()); then it is finished as any other (see
+/// Sema_finishFullExpr()).
 ///
 /// \param s The state (must not be NULL).
 /// \param open What Sema_openUndeclared() gave before the expression.
 /// \param e The expression, or NULL if nothing is left of it.
-/// \param ctx Where its context is: the keyword of its statement, or the expression itself.
 /// \return the expression, or NULL if nothing is left of it.
-Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx);
+Expr *Sema_finishUnusedExpr(Sema *s, UndeclaredMark open, Expr *e);
 
 /// Finish the condition of `if` or of a loop (C11 6.8.4.1p1, 6.8.5p2): its value, not converted to
 /// a truth value. One that is not of scalar type is Clang's `statement requires expression of

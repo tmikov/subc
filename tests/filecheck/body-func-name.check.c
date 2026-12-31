@@ -48,20 +48,27 @@ _Complex float a14(long long unsigned x, _Bool b) {
 
 // An array of const char, an lvalue, whose elements are constants.
 void b01(void) { arr[sizeof __func__]; arr[sizeof __FUNCTION__]; arr[sizeof __PRETTY_FUNCTION__]; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: array index 4 is past the end of the array (that has type 'int[1]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-43]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:40: warning: array index 4 is past the end of the array (that has type 'int[1]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-45]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:66: warning: array index 15 is past the end of the array (that has type 'int[1]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: array index 4 is past the end of the array (that has type 'int[1]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-44]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:63: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:40: warning: array index 4 is past the end of the array (that has type 'int[1]'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-47]]:1: note: array 'arr' declared here{{$}}
-void b02(void) { arr[__func__[0]]; arr[__func__[2]]; arr[*__FUNCTION__]; __func__[4]; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: array index 98 is past the end of the array (that has type 'int[1]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:96: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:66: warning: array index 15 is past the end of the array (that has type 'int[1]'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-50]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:36: warning: array index 50 is past the end of the array (that has type 'int[1]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-52]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:54: warning: array index 98 is past the end of the array (that has type 'int[1]'){{$}}
+void b02(void) { arr[__func__[0]]; arr[__func__[2]]; arr[*__FUNCTION__]; __func__[4]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: array index 98 is past the end of the array (that has type 'int[1]'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-54]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:74: warning: array index 4 is past the end of the array (that has type 'const char[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:51: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:36: warning: array index 50 is past the end of the array (that has type 'int[1]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-57]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:71: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:54: warning: array index 98 is past the end of the array (that has type 'int[1]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-60]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:84: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:74: warning: array index 4 is past the end of the array (that has type 'const char[4]'){{$}}
 void b03(void) { __func__ = 0; __func__[0] = 1; &__func__ + 1.0; __PRETTY_FUNCTION__ = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: read-only variable is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: error: read-only variable is not assignable{{$}}
@@ -69,19 +76,27 @@ void b03(void) { __func__ = 0; __func__[0] = 1; &__func__ + 1.0; __PRETTY_FUNCTI
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:86: error: read-only variable is not assignable{{$}}
 void b04(void) { sizeof(struct { int a[sizeof __func__]; char b[sizeof __func__ - 5]; }); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:65: error: array is too large (18446744073709551615 elements){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: expression result unused{{$}}
 void b05(void) { "a" __func__; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: expected ';' after expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:22: warning: expression result unused{{$}}
 void b06(void) { __func__ "a"; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected ';' after expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:27: warning: expression result unused{{$}}
 void b07(void) { (char[4]){__func__}; (const char *){__func__}; i = __func__; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: incompatible pointer to integer conversion initializing 'char' with an expression of type 'const char[4]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:67: error: incompatible pointer to integer conversion assigning to 'int' from 'const char[4]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:39: warning: expression result unused{{$}}
 
 // Outside of a function.
 void c01(int a[sizeof __func__]) { arr[sizeof __func__]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: warning: predefined identifier is only valid inside function{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: warning: array index 4 is past the end of the array (that has type 'int[1]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-75]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:36: warning: array index 4 is past the end of the array (that has type 'int[1]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-90]]:1: note: array 'arr' declared here{{$}}
 int c02(int a[sizeof __PRETTY_FUNCTION__]) { return sizeof __PRETTY_FUNCTION__; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: predefined identifier is only valid inside function{{$}}
 int c03[sizeof __func__ + sizeof __PRETTY_FUNCTION__];

@@ -94,7 +94,7 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
   d->gnuInline = d->gnuInline || old->gnuInline;
   d->transparentUnion = d->transparentUnion || old->transparentUnion;
   d->isConst = d->isConst || old->isConst;
-  d->isPure = !d->isConst && (d->isPure || old->isPure);
+  d->isPure = d->isPure || old->isPure;
   d->warnUnusedResult = d->warnUnusedResult || old->warnUnusedResult;
   d->allocSize = d->allocSize || old->allocSize;
 }
@@ -400,7 +400,8 @@ void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old) {
 }
 
 /// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type, not
-/// variably modified. The new one keeps the earlier one's `aligned` if it is larger than its own.
+/// variably modified. The new one keeps the earlier one's `aligned` if it is larger than its own,
+/// and its `warn_unused_result`.
 ///
 /// \param s The state.
 /// \param d The new typedef.
@@ -433,10 +434,14 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
     Sema_keepConflicting(s, d);
     return;
   }
-  // The larger `aligned` of the two stays, as in Clang (mergeAlignedAttrs()) and GCC.
+  // The larger `aligned` of the two stays, as in Clang (mergeAlignedAttrs()) and GCC; and
+  // `warn_unused_result`.
   QualType type = d->type;
-  if (old->alignedAttr > d->alignedAttr)
-    type = TypeTable_typedef(s->types, d->ident->name, newType, old->alignedAttr);
+  unsigned align = old->alignedAttr > d->alignedAttr ? old->alignedAttr : d->alignedAttr;
+  if (old->warnUnusedResult)
+    type = TypeTable_warnedTypedef(s->types, d->ident->name, newType, align);
+  else if (align != d->alignedAttr)
+    type = TypeTable_typedef(s->types, d->ident->name, newType, align);
   Sema_linkRedeclaration(s, d, old, type);
 }
 

@@ -18,6 +18,7 @@ void a02(int i) {
 void a03(int i, struct S t) {
   t = (struct S){i}; fs((struct S){t.a, t.b}); (union U){.p = (char[2]){i}};
 }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: warning: expression result unused{{$}}
 void a04(int i) {
   (int[]){fv()}; (struct S){1, 2, 3}; (int){}; (struct S){.c = i}; (int[-1]){i}; (int[i]){1};
 }
@@ -26,6 +27,8 @@ void a04(int i) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:60: error: field designator 'c' does not refer to any field in type 'struct S'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:73: error: array size is negative{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:82: error: variable-sized object may not be initialized{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:18: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:39: warning: expression result unused{{$}}
 int *a05(int i) { p = (int *){&i}; p = (int[]){i}; return p; }
 // At file scope still constants.
 int *b01 = (int[]){1, 2}, *b02 = &(int){3};
@@ -38,66 +41,94 @@ struct S *b04 = &(struct S){1, f1(1)};
 void c01(int i) {
   arr[(int){5}]; arr[(struct S){.b = 6}.b]; arr[(const int[]){7, 8}[1]]; arr[(int[]){7, 8}[1]];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:3: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-34]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:18: warning: array index 6 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-36]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:45: warning: array index 8 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:15: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-38]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:42: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:18: warning: array index 6 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-41]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:71: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:45: warning: array index 8 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-44]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:94: warning: expression result unused{{$}}
 void c02(int i) {
   i / (int){0}; i << (struct S){40}.a; i % (const int[2]){1}[1]; c02((long){5000000000});
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: division by zero is undefined{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:19: warning: shift count >= width of type{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:42: warning: remainder by zero is undefined{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:70: warning: implicit conversion from 'long' to 'int' changes value from 5000000000 to 705032704{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:19: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:19: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:42: warning: remainder by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:42: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:70: warning: implicit conversion from 'long' to 'int' changes value from 5000000000 to 705032704{{$}}
 void c03(int i) {
   arr[(struct S){i, 6}.b]; arr[(struct S){6, i}.a]; arr[(const int[]){9, i}[0]]; arr[(int){i}];
 }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:50: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:79: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:94: warning: expression result unused{{$}}
 void c04(int i) {
   arr[(struct S){cs.a, ci}.b]; arr[((struct S){(struct S){8, 9}.b}).a];
   arr[((const struct S[]){cs, {3, 4}})[0].a];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-54]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:32: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-56]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:3: warning: array index 40 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-58]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:3: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-69]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:70: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:32: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-72]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:44: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:3: warning: array index 40 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-75]]:1: note: array 'arr' declared here{{$}}
 void c05(int i) {
   arr[((struct S){(int){10}, (struct S){11, i}.b}).a]; arr[(union U){.a = 12}.a];
   arr[(union U){.p = 0}.a];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: warning: array index 12 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-64]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:53: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:80: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:56: warning: array index 12 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-83]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:26: warning: expression result unused{{$}}
 void c06(int i) {
   arr[*(int *){&(int){13}}]; arr[*&(int){14}]; arr[(struct S){2147483647 + 1, 15}.b];
   arr[(struct S){1 / 0, 15}.b];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 13 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-70]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:30: warning: array index 14 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-72]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:48: warning: array index 15 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-74]]:1: note: array 'arr' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:20: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:27: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:3: warning: array index 13 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-91]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:45: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:30: warning: array index 14 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-94]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:84: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:48: warning: array index 15 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-97]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:20: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:30: warning: expression result unused{{$}}
 void c07(int i) {
   arr[((const int *[]){&ci, &i}[0] == &ci) * 16]; arr[*(const int *const[]){&ci, &i}[0]];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:51: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-80]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:88: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:51: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-106]]:1: note: array 'arr' declared here{{$}}
 void c08(int i) {
   arr[(const int[4]){[0 ... 2] = 17}[2]]; arr[(const int[4]){[0 ... 2] = i, 18}[3]];
   arr[(volatile int){19}];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 17 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-86]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:40: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:3: warning: array index 17 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-113]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:83: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:25: warning: expression result unused{{$}}
 void c09(int i) {
   arr[(const struct S[1]){(const struct S){20, 1}}[0].a];
   arr[(const struct S[1]){(const struct S){21, i}}[0].a];
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: array index 20 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-92]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:3: warning: array index 20 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-122]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:56: warning: expression result unused{{$}}
 
 // Constant expressions: an index that is none, or its value if it is not 0.
 void d01(int i) {
@@ -109,6 +140,7 @@ void d01(int i) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:53: error: expression is not an integer constant expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:53: note: subexpression not valid in a constant expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:53: note: declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:29: warning: expression result unused{{$}}
 void d02(int i) {
   (int[1]){[(int){i}] = 0}; (int[1]){[(struct S){6, i}.a] = 0};
   (int[1]){[&(int){1} == &(int){1}] = 0}; (int[1]){[&(int){1} != 0] = 0};

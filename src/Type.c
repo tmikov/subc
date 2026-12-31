@@ -100,7 +100,8 @@ static bool sameStructure(const Type *a, const Type *b) {
   case TY_TYPEDEF:
     return a->u.typedef_.name == b->u.typedef_.name &&
         QualType_equals(a->u.typedef_.underlying, b->u.typedef_.underlying) &&
-        a->u.typedef_.align == b->u.typedef_.align;
+        a->u.typedef_.align == b->u.typedef_.align &&
+        a->u.typedef_.warnsIfUnused == b->u.typedef_.warnsIfUnused;
   case TY_TYPEOF:
     return QualType_equals(a->u.typeof_.underlying, b->u.typeof_.underlying) &&
         a->u.typeof_.exprText == b->u.typeof_.exprText &&
@@ -577,8 +578,20 @@ static QualType typedefCanonical(TypeTable *tt, QualType underlying, unsigned al
   return (QualType){TypeTable_alignedType(tt, base, align), c.quals};
 }
 
-QualType
-TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, unsigned align) {
+/// TypeTable_typedef() and TypeTable_warnedTypedef().
+///
+/// \param tt The table.
+/// \param name The name.
+/// \param underlying The type it stands for.
+/// \param align 0, or its alignment.
+/// \param warned Whether it has the attribute `warn_unused_result`.
+/// \return the typedef type.
+static QualType makeTypedef(
+    TypeTable *tt,
+    const UniqString *name,
+    QualType underlying,
+    unsigned align,
+    bool warned) {
   assert(name && "a typedef has a name");
   assert((align & (align - 1)) == 0 && "the alignment is a power of two");
   assert(align <= TYPE_MAX_ALIGN && "the alignment is at most TYPE_MAX_ALIGN");
@@ -588,6 +601,7 @@ TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, un
   probe.u.typedef_.name = name;
   probe.u.typedef_.underlying = underlying;
   probe.u.typedef_.align = align;
+  probe.u.typedef_.warnsIfUnused = warned || QualType_warnsIfUnused(underlying);
   uint64_t h = hashQualType(hashMix(hashMix(0, TY_TYPEDEF), (uint64_t)(uintptr_t)name), underlying);
   uintptr_t key = hashKey(tt, hashMix(h, align));
   const Type *found = TypeTable_findUnique(tt, key, &probe);
@@ -597,6 +611,19 @@ TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, un
   probe.error =
       underlying.type->error == TYPE_ERROR_LASTING ? TYPE_ERROR_LASTING : probe.canon.type->error;
   return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
+}
+
+QualType
+TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, unsigned align) {
+  return makeTypedef(tt, name, underlying, align, false);
+}
+
+QualType TypeTable_warnedTypedef(
+    TypeTable *tt,
+    const UniqString *name,
+    QualType underlying,
+    unsigned align) {
+  return makeTypedef(tt, name, underlying, align, true);
 }
 
 QualType TypeTable_typeof(TypeTable *tt, QualType underlying) {
@@ -719,7 +746,7 @@ static QualType withoutTypedefAlign(TypeTable *tt, QualType t) {
     bare.type = bare.type->u.aligned.underlying;
   bare = QualType_withQuals((QualType){bare.type, 0}, bare.quals);
   if (t.type->kind == TY_TYPEDEF)
-    bare = TypeTable_typedef(tt, t.type->u.typedef_.name, bare, 0);
+    bare = makeTypedef(tt, t.type->u.typedef_.name, bare, 0, t.type->u.typedef_.warnsIfUnused);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.exprText)
     bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText, t.type->u.typeof_.operand);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.isErrorMark)
@@ -1023,6 +1050,12 @@ void TagType_setDecl(QualType t, struct Decl *decl) {
 QualType TypedefType_underlying(QualType t) {
   assert(t.type->kind == TY_TYPEDEF && "not a typedef");
   return t.type->u.typedef_.underlying;
+}
+
+bool QualType_warnsIfUnused(QualType t) {
+  while (t.type->kind == TY_TYPEOF)
+    t = t.type->u.typeof_.underlying;
+  return t.type->kind == TY_TYPEDEF && t.type->u.typedef_.warnsIfUnused;
 }
 
 struct Expr *Type_typeofOperand(const struct Type *t) {

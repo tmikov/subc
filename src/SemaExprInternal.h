@@ -427,6 +427,11 @@ void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times);
 ///   (SemaExprConv.c).
 const Expr *Sema_selectedExpr(const Expr *e);
 
+/// \param e An expression.
+/// \return \p e with its parentheses, `__extension__`, selections (see Sema_selectedExpr()) and
+///   implicit conversions looked through (Clang's IgnoreParenImpCasts(); SemaExprConv.c).
+const Expr *Sema_ignoreParenImpCasts(const Expr *e);
+
 /// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
 /// subscript reached through member accesses, `&` and `*` (and both operands of a conditional)
 /// whose index folds out of the bounds of an array of constant size (the index one past the end
@@ -767,8 +772,14 @@ static inline SMRange Sema_spanning(const Expr *a, const Expr *b) {
 
 /// \param e An expression (must not be NULL).
 /// \return where Clang's diagnostics about it as an operand point (its getExprLoc()): Expr::loc,
-///   but for a conditional operator its start rather than its `?`.
+///   but for a conditional operator its start rather than its `?`, and for a subscript the start of
+///   the array or pointer, also if that is what is written in the brackets.
 static inline SMLoc Sema_exprLoc(const Expr *e) {
+  while (e->kind == EXPR_SUBSCRIPT) {
+    e = e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs;
+    if (e->kind == EXPR_IMPLICIT_CAST)
+      return e->range.start;
+  }
   return e->kind == EXPR_CONDITIONAL ? e->range.start : e->loc;
 }
 
@@ -1002,19 +1013,6 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 /// \param cond The condition, before its conversion.
 void Sema_warnCondition(Sema *s, const Expr *cond);
 
-/// Clang's DiagnoseUnusedExprResult() for the left operand of a comma, whose value is unused: a
-/// comparison is `relational comparison result unused` (`equality`, `inequality`) at its
-/// operator; anything else that has no effect is `left operand of comma operator has no
-/// effect`, at the operator (or the `(` of a cast, the keyword of `sizeof`, the literal) of the
-/// part whose value is unused, looked for through parentheses, implicit conversions,
-/// `__extension__`, the right operand of a comma and the third operand of a conditional. Not
-/// in the operand of `sizeof` or `_Alignof`, which is not evaluated, nor for an expression
-/// written in the replacement list of a macro.
-///
-/// \param s The state.
-/// \param lhs The left operand.
-void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
-
 /// Clang's DiagnoseBadShiftValues() for its warning on by default in every context: a `<<`
 /// whose operands both fold (see Sema_foldForWarning()), the right one to a count below the
 /// width of the left one's type, the left one to a value that is signed and not negative, whose
@@ -1043,6 +1041,60 @@ void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
 /// \return whether \p loc is in a macro expansion (Clang's SourceLocation::isMacroID();
 ///   SemaExprWarn.c).
 bool Sema_isInMacro(Sema *s, SMLoc loc);
+
+/// \param s The state.
+/// \param loc A location.
+/// \return whether \p loc comes from the replacement list of a macro, not from one of its arguments
+///   (Clang's isMacroBodyExpansion(); SemaExprWarn.c).
+bool Sema_isInMacroBody(Sema *s, SMLoc loc);
+
+/// \param s The state.
+/// \param loc A location, or NULL.
+/// \return whether \p loc is in a macro expansion and was written in a system header, where Clang
+///   says nothing about most conversions and unused values (its isInSystemMacro()): not so an
+///   argument the user gave a macro of such a header. What `##` made was written where the `##` is
+///   (SemaExprWarn.c).
+bool Sema_isInSystemMacro(Sema *s, SMLoc loc);
+
+// ---------------------------------------------------------------------------------------------
+// Unused values (SemaUnused.c)
+
+/// \param e A node whose children are complete.
+/// \return whether an unused value of it draws no warning (see EXPR_FLAG_UNUSED_QUIET).
+bool Sema_isUnusedQuiet(const Expr *e);
+
+/// Clang's DiagnoseUnusedExprResult() for the left operand of a comma, whose value is unused, if it
+/// has no effect (EXPR_FLAG_UNUSED_QUIET). The part of it that is unused, looked for through
+/// parentheses, implicit conversions, `__extension__`, `_Generic`, `__builtin_choose_expr`, the
+/// right operand of a comma and the third one of a conditional, says which warning and where: at
+/// its operator, the `(` of a cast, the name of a member, the `]` of a subscript, else its start.
+/// - A comparison, if it is the whole operand: `equality comparison result unused` (`inequality`,
+///   `relational`), with the note `use '=' to turn this equality comparison into an assignment`
+///   (`use '|=' to turn this inequality comparison into an or-assignment`) if its left operand is
+///   an lvalue.
+/// - A call, maybe under a cast to its own type, of what has the attribute `warn_unused_result`,
+///   or returns a type that has it: `ignoring return value of function declared with
+///   'warn_unused_result' attribute`; else of what is `pure` or `const`: `... declared with pure
+///   attribute`.
+/// - A cast to `void *`: `expression result unused; should this cast be to 'void'?`.
+/// - A `volatile` lvalue that is not read: `expression result unused; assign into a variable to
+///   force a volatile load`.
+/// - Anything else: `left operand of comma operator has no effect`. This one waits for the end of
+///   the body, and is given only if control comes to the operand; the others are given at once.
+///
+/// Nothing is said in the operand of `sizeof` or `_Alignof`, which is not evaluated, nor of what is
+/// written in the replacement list of a macro or in a system header, but for `warn_unused_result`.
+///
+/// \param s The state.
+/// \param lhs The left operand, its value converted (see Sema_unusedValue()).
+void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
+
+/// The same for an expression that is a statement, or the first or third clause of a `for`. The
+/// last text is `expression result unused`.
+///
+/// \param s The state.
+/// \param e The expression, its value converted (see Sema_unusedValue()).
+void Sema_warnUnusedStmt(Sema *s, const Expr *e);
 
 /// What counts as a side effect: the two ways to ask Clang's HasSideEffects().
 typedef enum SideEffects {

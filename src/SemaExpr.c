@@ -108,68 +108,6 @@ static bool isBooleanValued(const Expr *e) {
   }
 }
 
-/// \param e A node whose children are complete.
-/// \return whether an unused value of it draws no warning (see EXPR_FLAG_UNUSED_QUIET).
-static bool isUnusedQuiet(const Expr *e) {
-  // Clang says nothing of a recovery expression, also of one whose type is known.
-  if (e->kind == EXPR_RECOVERY)
-    return true;
-  // A volatile object is read; a `volatile void` lvalue is not converted to a value, and Clang
-  // says so (see Sema_warnUnusedLeft()).
-  if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
-      !Sema_isVoidObject(e->type))
-    return true;
-  switch (e->kind) {
-  case EXPR_PAREN:
-    return Expr_hasFlag(e->u.paren.sub, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_IMPLICIT_CAST:
-    return Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_CAST:
-    // A cast to void says that the value is discarded; nothing is said of one that is not checked.
-    return e->u.cast.castKind == CAST_TO_VOID ||
-        Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_VALUE_UNKNOWN);
-  case EXPR_UNARY:
-    switch (e->u.unary.op) {
-    case EXPR_OP_PRE_INC:
-    case EXPR_OP_PRE_DEC:
-    case EXPR_OP_POST_INC:
-    case EXPR_OP_POST_DEC:
-      return true;
-    case EXPR_OP_EXTENSION:
-      return Expr_hasFlag(e->u.unary.operand, EXPR_FLAG_UNUSED_QUIET);
-    default:
-      return false;
-    }
-  case EXPR_ASSIGN:
-  case EXPR_CALL:
-  case EXPR_VA_ARG:
-    return true;
-  case EXPR_BINARY:
-    if (e->u.binary.op == EXPR_OP_COMMA) {
-      // `(e, 0)` hides the value of e.
-      const Expr *r = Expr_ignoreParens(e->u.binary.rhs);
-      uint64_t value = 0;
-      if (Sema_literalValue(r, &value) && value == 0)
-        return true;
-      return Expr_hasFlag(e->u.binary.rhs, EXPR_FLAG_UNUSED_QUIET);
-    }
-    if (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR)
-      return Expr_hasFlag(e->u.binary.lhs, EXPR_FLAG_UNUSED_QUIET) ||
-          Expr_hasFlag(e->u.binary.rhs, EXPR_FLAG_UNUSED_QUIET);
-    return false;
-  case EXPR_CONDITIONAL:
-    return Expr_hasFlag(e->u.conditional.lhs, EXPR_FLAG_UNUSED_QUIET) ||
-        Expr_hasFlag(e->u.conditional.rhs, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_GENERIC:
-    return Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_CHOOSE:
-    return Expr_hasFlag(
-        e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs, EXPR_FLAG_UNUSED_QUIET);
-  default:
-    return false;
-  }
-}
-
 /// \param lvalue The operand of an lvalue-to-rvalue conversion.
 /// \return whether its read is never a constant: it is volatile, or the object it designates,
 ///   reached through members, subscripts and `*` of `&` or of an array, is a parameter or a
@@ -529,8 +467,10 @@ static unsigned errorMarks(const Expr *e) {
 Expr *Sema_finishExpr(Expr *e) {
   unsigned marks = errorMarks(e);
   bool never = (marks & EXPR_FLAG_VALUE_UNKNOWN) || isNeverConstant(e);
+  // Sema_isUnusedQuiet() asks for the marks.
+  e->flags = (unsigned short)marks;
   e->flags = (unsigned short)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
-                              (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
+                              (Sema_isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
                               (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
                               (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
   return e;

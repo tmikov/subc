@@ -41,6 +41,7 @@ void a016(void) { switch (s) case 1: und; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of integer type ('struct S' invalid){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: use of undeclared identifier 'und'; did you mean 'un'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-34]]:65: note: 'un' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:38: warning: expression result unused{{$}}
 void a017(void) { switch (s) { case 1: ; case 1: ; default: ; default: ; case 1.0: ; case nope: ; case j: ; } 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of integer type ('struct S' invalid){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:79: error: integer constant expression must have integer type, not 'double'{{$}}
@@ -70,7 +71,7 @@ void a023(void) { switch (1 = 2) { case 1.0: ; case s: ; default: ; default: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: expression is not assignable{{$}}
 void a024(void) { switch (f1(s)) { case 1.0: ; case s: ; default: ; default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: passing 'struct S' to parameter of incompatible type 'int'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-62]]:25: note: passing argument to parameter here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-63]]:25: note: passing argument to parameter here{{$}}
 // The parentheses.
 void a025(void) { switch (i;) { case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: unexpected ';' before ')'{{$}}
@@ -404,26 +405,31 @@ void a121(void) { switch (i) { 2147483647 + 1: ; case -2147483647 - 1: ; } }
 void a122(void) { switch (i) { i + 1: 3 = 4; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:34: warning: expression result unused{{$}}
 void a123(void) { switch (i) { 1.0: 3 = 4; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:32: warning: expression result unused{{$}}
 void a124(void) { switch (i) { __extension__ 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: error: expected ';' after expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: warning: expression result unused{{$}}
 void a125(void) { 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ';' after expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: warning: expression result unused{{$}}
 void a126(void) { while (i) 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expected ';' after expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: warning: expression result unused{{$}}
 // After names that typo correction takes for something.
 void a127(void) { switch (i) { case EAA: ; case EA: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'EAA'; did you mean 'EA'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-410]]:78: note: 'EA' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-416]]:78: note: 'EA' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: duplicate case value 'EA'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: note: previous case defined here{{$}}
 // Clang does not try what is no constant for it.
 void a128(void) { switch (i) { case cii: ; case arrr: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'cii'; did you mean 'ci'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-417]]:11: note: 'ci' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-423]]:11: note: 'ci' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: use of undeclared identifier 'arrr'; did you mean 'arr'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-419]]:56: note: 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-425]]:56: note: 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:49: error: integer constant expression must have integer type, not 'int[3]'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

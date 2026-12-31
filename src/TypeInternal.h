@@ -167,6 +167,8 @@ typedef struct Type {
       QualType underlying;
       /// 0, or the alignment its `aligned` attribute gave it.
       unsigned align;
+      /// Whether an unused result of this type is worth a warning (see QualType_warnsIfUnused()).
+      bool warnsIfUnused;
       /// Whether it is the table's __builtin_va_list, which diagnostics do not look through.
       bool isBuiltinVaList;
     } typedef_;

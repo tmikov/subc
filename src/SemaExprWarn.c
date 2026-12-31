@@ -1,8 +1,8 @@
 /// \file SemaExprWarn.c
 /// Clang's warnings on by default about the operators of expressions: precedence, `!` on the
 /// left of a comparison, a constant operand of `&&` and `||`, `2 ^ N`, the condition of `?:`,
-/// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
-/// fold an operand (Sema_foldForWarning()).
+/// and a signed `<<` of constants that loses bits; some of them fold an operand
+/// (Sema_foldForWarning()).
 
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
@@ -41,13 +41,18 @@ bool Sema_isInMacro(Sema *s, SMLoc loc) {
   return SourceMgr_getExpansionInfo(s->sm, loc, &info);
 }
 
-/// \param s The state.
-/// \param loc A location.
-/// \return whether \p loc comes from the replacement list of a macro, not from one of its
-///   arguments (Clang's isMacroBodyExpansion()).
-static bool inMacroBody(Sema *s, SMLoc loc) {
+bool Sema_isInMacroBody(Sema *s, SMLoc loc) {
   SourceExpansionInfo info;
   return SourceMgr_getExpansionInfo(s->sm, loc, &info) && !info.isArgument;
+}
+
+bool Sema_isInSystemMacro(Sema *s, SMLoc loc) {
+  SourceExpansionInfo info;
+  if (!loc || !SourceMgr_getExpansionInfo(s->sm, loc, &info))
+    return false;
+  SMLoc spelling = SourceMgr_getSpellingLoc(s->sm, loc);
+  SMLoc paste = SourceMgr_getOperatorLoc(s->sm, spelling);
+  return SourceMgr_isInSystemHeader(s->sm, paste ? paste : spelling);
 }
 
 /// \param e An expression.
@@ -374,60 +379,6 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
         "converting the result of '?:' with integer constants to a boolean always evaluates to "
         "'true'");
   }
-}
-
-void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
-  if ((s->context.kind == EVAL_UNEVALUATED && !Sema_mayRun(s)) ||
-      Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
-    return;
-  if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
-      !inMacroBody(s, lhs->loc)) {
-    ExprOp op = lhs->u.binary.op;
-    Sema_warnWhenRun(
-        s,
-        NULL,
-        lhs->loc,
-        WARN_UNUSED_COMPARISON,
-        "%s comparison result unused",
-        op == EXPR_OP_EQ       ? "equality"
-            : op == EXPR_OP_NE ? "inequality"
-                               : "relational");
-    return;
-  }
-  if (inMacroBody(s, ignoreParenImpCasts(lhs)->loc))
-    return;
-  const Expr *e = lhs;
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
-      e = e->u.unary.operand;
-    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
-      e = e->u.binary.rhs;
-    else if (e->kind == EXPR_CONDITIONAL)
-      e = e->u.conditional.rhs;
-    else if (Sema_selectedExpr(e))
-      e = Sema_selectedExpr(e);
-    else
-      break;
-  }
-  // Clang points at the `]` of a subscript.
-  SMLoc loc = e->kind == EXPR_SUBSCRIPT ? e->u.subscript.rbracketLoc : e->loc;
-  // An lvalue left as it is, `volatile` and not an array: a `volatile void` one, as `*p`.
-  if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
-      QualType_kind(e->type) != TY_ARRAY) {
-    Sema_warnWhenRun(
-        s,
-        NULL,
-        loc,
-        WARN_UNUSED_VOLATILE_LVALUE,
-        "expression result unused; assign into a variable to force a volatile load");
-    return;
-  }
-  // Also in a constant expression, as in Clang.
-  Sema_warnWhenRun(s, lhs, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
 }
 
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {

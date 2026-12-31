@@ -92,6 +92,7 @@ void calls(void) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: warning: too many arguments in call to 'puts'{{$}}
   abs(1, 2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: warning: too many arguments in call to 'abs'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:3: warning: ignoring return value of function declared with const attribute{{$}}
   fabs();
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:8: warning: too few arguments in call to 'fabs'{{$}}
 }

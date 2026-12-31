@@ -23,8 +23,8 @@ static void parse(ParserFixture *f, const char *target, const char *src) {
   TestSourceMgr_clearDiagnostics(&f->pp.tsm);
 }
 
-/// The marks of functions and of pointers to them, which a later declaration inherits and one after
-/// the definition does not give.
+/// The marks of functions and of pointers to them, which a later declaration inherits, so that it
+/// may have both `pure` and `const`, and one after the definition does not give.
 static void testFunctionMarks(void) {
   static const struct {
     const char *src;
@@ -36,14 +36,8 @@ static void testFunctionMarks(void) {
       {"int f(void) __attribute__((pure));", true, false, false},
       {"int f(void) __attribute__((const));", false, true, false},
       {"int f(void) __attribute__((pure, const));", false, true, false},
-      {"int f(void) __attribute__((pure)); int f(void) __attribute__((const));",
-       false,
-       true,
-       false},
-      {"int f(void) __attribute__((const)); int f(void) __attribute__((pure));",
-       false,
-       true,
-       false},
+      {"int f(void) __attribute__((pure)); int f(void) __attribute__((const));", true, true, false},
+      {"int f(void) __attribute__((const)); int f(void) __attribute__((pure));", true, true, false},
       {"int f(void) __attribute__((pure)); int f(void); int f(void);", true, false, false},
       {"void f(void) __attribute__((pure));", false, false, false},
       {"void f(void) __attribute__((const, warn_unused_result));", false, false, false},
@@ -63,6 +57,10 @@ static void testFunctionMarks(void) {
       {"int (*f)(void) __attribute__((pure));", true, false, false},
       {"int (*f)(void) __attribute__((const));", false, true, false},
       {"extern int (*f)(void) __attribute__((const)); int (*f)(void);", false, true, false},
+      {"extern int (*f)(void) __attribute__((const)); int (*f)(void) __attribute__((pure));",
+       true,
+       true,
+       false},
       {"int (*f)(void) = 0; extern int (*f)(void) __attribute__((const));", false, false, false},
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {

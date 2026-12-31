@@ -149,6 +149,7 @@ void f81(void) { nope81(1) i; i = (3 = 4); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared function 'nope81'; ISO C99 and later do not support implicit function declarations{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:38: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:28: warning: expression result unused{{$}}
 void f82(void) { undef_t82 x82, y82; i = (3 = 4); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'undef_t82'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:45: error: expression is not assignable{{$}}

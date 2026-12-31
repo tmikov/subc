@@ -502,6 +502,45 @@ static void testTypedefSizeT(void) {
   }
 }
 
+/// A typedef with the attribute `warn_unused_result` is another one than that of the same name
+/// without it; what is declared with either stands for the same type.
+static void testWarnedTypedef(void) {
+  TypeFixture f;
+  TypeFixture_init(&f, "x86_64-linux-gnu");
+  QualType intT = builtin(&f, TY_INT);
+  QualType plain = TypeTable_typedef(&f.tt, name(&f, "T"), intT, 0);
+  QualType warned = TypeTable_warnedTypedef(&f.tt, name(&f, "T"), intT, 0);
+  TEST_ASSERT(!QualType_equals(plain, warned), "two typedefs");
+  TEST_ASSERT(QualType_isSame(plain, warned), "of the same type");
+  TEST_ASSERT(
+      QualType_equals(warned, TypeTable_warnedTypedef(&f.tt, name(&f, "T"), intT, 0)),
+      "one per name and type");
+  TEST_ASSERT(!QualType_warnsIfUnused(intT) && !QualType_warnsIfUnused(plain), "without it");
+  TEST_ASSERT(QualType_warnsIfUnused(warned), "with it");
+  TEST_ASSERT(QualType_warnsIfUnused(QualType_withQuals(warned, QUAL_CONST)), "qualified");
+  expectQuoted(warned, "'T' (aka 'int')");
+
+  // What stands for it has it too, but not what is made of it.
+  TEST_ASSERT(
+      QualType_warnsIfUnused(TypeTable_typedef(&f.tt, name(&f, "U"), warned, 0)),
+      "a typedef of the typedef");
+  TEST_ASSERT(
+      QualType_warnsIfUnused(TypeTable_typeof(&f.tt, TypeTable_typeof(&f.tt, warned))),
+      "`__typeof__(__typeof__(T))`");
+  TEST_ASSERT(!QualType_warnsIfUnused(TypeTable_typeof(&f.tt, plain)), "`__typeof__` without it");
+  TEST_ASSERT(!QualType_warnsIfUnused(TypeTable_pointer(&f.tt, warned)), "a pointer to it");
+  TEST_ASSERT(!QualType_warnsIfUnused(QualType_canonical(warned)), "the canonical type");
+
+  // It stays where the alignment of the typedef does not.
+  QualType volatileInt = QualType_withQuals(intT, QUAL_VOLATILE);
+  QualType array = TypeTable_warnedTypedef(
+      &f.tt, name(&f, "A"), TypeTable_array(&f.tt, volatileInt, ARRAY_BOUND_CONSTANT, 3, NULL), 16);
+  QualType constArray = TypeTable_declaredQualified(&f.tt, array, QUAL_CONST);
+  TEST_ASSERT(QualType_alignedAttr(array) == 16 && !QualType_alignedAttr(constArray), "`const A`");
+  TEST_ASSERT(QualType_warnsIfUnused(constArray), "`const A` has the attribute");
+  TypeFixture_done(&f);
+}
+
 /// A typedef with an `aligned` attribute: its own alignment, the underlying size, a canonical
 /// TY_ALIGNED type.
 static void testAlignedTypedef(void) {
@@ -1345,6 +1384,7 @@ int test_type_main(void) {
   testFunctionParams();
   testAlignedQualifiedParam();
   testTypedefSizeT();
+  testWarnedTypedef();
   testAlignedTypedef();
   testAlignedKept();
   testVla();

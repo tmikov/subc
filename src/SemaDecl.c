@@ -367,7 +367,9 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     d->declInvalid = true;
   if (kind == DECL_TYPEDEF) {
     nameAnonymousTag(&ds, d, type);
-    type = TypeTable_typedef(s->types, d->ident->name, type, attrs.alignedAttr);
+    type = attrs.warnUnusedResult
+        ? TypeTable_warnedTypedef(s->types, d->ident->name, type, attrs.alignedAttr)
+        : TypeTable_typedef(s->types, d->ident->name, type, attrs.alignedAttr);
   }
   Decl *decl = Decl_create(s->alloc, kind, d->ident, d->nameRange, declRange(&ds, d), type);
   applySpecifiers(decl, &ds);

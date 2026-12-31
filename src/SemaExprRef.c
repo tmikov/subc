@@ -132,6 +132,7 @@ UndeclaredMark Sema_beginDeferTypos(Sema *s) {
 
 void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid) {
   --s->deferTypos_;
+  s->openCorrected_ = open.corrected;
   if (!valid)
     Sema_loseWaitingTypos(s, open);
   else if (!s->deferTypos_)
@@ -172,9 +173,15 @@ bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open) {
   return s->openUndeclared_ > open.count;
 }
 
+bool Sema_hasCorrected(const Sema *s, UndeclaredMark open) {
+  assert(s->openCorrected_ >= open.corrected && "the places nest");
+  return s->openCorrected_ > open.corrected;
+}
+
 Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e) {
   bool undeclared = Sema_hasUndeclared(s, open);
   s->openUndeclared_ = open.count;
+  s->openCorrected_ = open.corrected;
   if (e || undeclared)
     Sema_reportWaitingTypos(s, open);
   return undeclared ? NULL : e;
@@ -226,6 +233,7 @@ static Expr *undeclared(
       StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
       t.noteLoc = tc.decl->nameRange.start;
       t.note = arenaCopy(s, note.data);
+      ++s->openCorrected_;
       if (QualType_isIntegerType(tc.decl->type))
         e = referTo(s, (Decl *)tc.decl, range);
     }
@@ -243,6 +251,7 @@ static Expr *undeclared(
       s->sm, range.start, "use of undeclared identifier '%s'; did you mean '%s'?", name, tc.name);
   if (tc.decl) {
     SourceMgr_reportNote(s->sm, tc.decl->nameRange.start, "'%s' declared here", tc.name);
+    ++s->openCorrected_;
     return referTo(s, (Decl *)tc.decl, range);
   }
   if (!ctx->beforeRParen) {
@@ -736,6 +745,7 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
         tc.name);
     if (tc.member->decl)
       SourceMgr_reportNote(s->sm, tc.member->decl->nameRange.start, "'%s' declared here", tc.name);
+    ++s->openCorrected_;
     // Clang goes on with the member it suggests.
     if (!RecordType_findMember(
             recordType, tc.member->name, path, MEMBER_PATH_MAX, &depth, &bitOffset))

@@ -65,11 +65,13 @@ void f37(void) { register int x37[3]; p = x37; }
 void f38(void) { register int x38[3]; p = &x38[0]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: address of register variable requested{{$}}
 void f39(void) { register int x39[3]; sizeof x39; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: warning: expression result unused{{$}}
 void f40(void) { register struct S t40; t40.a = 1; }
 void f41(void) { register struct S t41; &t41.a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:41: error: address of register variable requested{{$}}
 void f42(void) { register struct { int a[3]; } t42; t42.a[1] = 1; }
 void f43(void) { register int (*x43)[3]; &*x43; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:42: warning: expression result unused{{$}}
 void f44(void) { register int x44; int *y44 = &x44; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: error: address of register variable requested{{$}}
 void f45(void) { register int x45; (void)&(x45); }
@@ -114,6 +116,7 @@ void f68(void) { _Alignas(3) int x68; }
 void f69(void) { x69; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'x69'; did you mean 'f69'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:6: note: 'f69' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: warning: expression result unused{{$}}
 void f70(void) { const x70 = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int{{$}}
 void f71(void) { static x71 = 1; }
@@ -126,24 +129,24 @@ void f74(void) { void x74; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: variable has incomplete type 'void'{{$}}
 void f75(void) { struct I x75; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: variable has incomplete type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-123]]:237: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-126]]:237: note: forward declaration of 'struct I'{{$}}
 void f76(void) { struct Nope76 x76; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: variable has incomplete type 'struct Nope76'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: note: forward declaration of 'struct Nope76'{{$}}
 void f77(void) { extern struct I x77; }
 void f78(void) { static struct I x78; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: variable has incomplete type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-130]]:237: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-133]]:237: note: forward declaration of 'struct I'{{$}}
 void f79(void) { struct I x79 = { 1 }; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: variable has incomplete type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-133]]:237: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-136]]:237: note: forward declaration of 'struct I'{{$}}
 void f80(void) { struct I *x80; }
 void f81(void) { struct I x81[2]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: array has incomplete element type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-137]]:237: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-140]]:237: note: forward declaration of 'struct I'{{$}}
 void f82(void) { extern struct I x82[2]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: array has incomplete element type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-140]]:237: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-143]]:237: note: forward declaration of 'struct I'{{$}}
 void f83(void) { extern void x83; }
 void f84(void) { extern struct Nope84 x84; }
 void f85(void) { enum Nope85 x85; }
@@ -159,12 +162,14 @@ void f90(void) { volatile int x90 = 1, *y90 = &x90; }
 void f91(void) { _Atomic int x91 = 1; x91++; }
 void f92(void) { _Atomic struct S x92; x92.a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:43: error: accessing a member of an atomic structure or union is undefined behavior{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: warning: expression result unused{{$}}
 void f93(void) { int x93, x93; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: redefinition of 'x93'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: previous definition is here{{$}}
 void f94(void) { int x94 = x94 + 1; }
 void f95(void) { int x95 : 3; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected ';' at end of declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:28: warning: expression result unused{{$}}
 void f99(void) { int x99 asm("eax"); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected ';' at end of declaration{{$}}
 void f100(void) { register int x100 asm("eax"); }
@@ -239,10 +244,13 @@ void q1(void) { register int a[3]; a[1]; int *p = a; &a[0]; *a; sizeof a; a; a =
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:62: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:75: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:78: error: address of register variable requested{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:65: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:91: warning: expression result unused{{$}}
 void q2(void) { register struct { int a[3]; } s; s.a[1]; int *p = s.a; &s; &s.a; &s.a[1]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:76: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:82: error: address of register variable requested{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:55: warning: expression result unused{{$}}
 struct Fam { int a; int b[]; }; void q3(void) { struct Fam x = {1, {2}}; static struct Fam y = {1, {2}}; struct Fam z = {1}, w = {1, {}}; struct Fam v = {.b = {1}}; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:68: error: initialization of flexible array member is not allowed{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: note: initialized flexible array member 'b' is here{{$}}
@@ -258,7 +266,7 @@ void q6(void) { static int a = 1, b = a, *c = &a, d = i; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: initializer element is not a compile-time constant{{$}}
 void q7(void) { int a, *b, c[2], d(void), (*e)(void) = d, g = 2; b = &g; a = c[0]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: redefinition of 'd' as different kind of symbol{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-255]]:58: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-263]]:58: note: previous definition is here{{$}}
 void q8(void) { int a = zz, b = a, c[] = zz; static int d = zz, e = d; a = b; sizeof c; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: use of undeclared identifier 'zz'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: use of undeclared identifier 'zz'{{$}}

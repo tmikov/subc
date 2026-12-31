@@ -764,7 +764,7 @@ static const EndRow kEnds[] = {
      "match this '{'"},
     {"void f(void) { i",
      "error 2:17 expected ';' after expression / error 2:17 expected '}' / note 2:14 to "
-     "match this '{'"},
+     "match this '{' / warning 2:16 expression result unused"},
     {"void f(void) { if (i) {",
      "error 2:24 expected '}' / note 2:23 to match this '{' / error 2:24 expected '}' / "
      "note 2:14 to match this '{'"},
@@ -861,7 +861,8 @@ static const EndRow kEnds[] = {
      "/ note 2:14 to match this '{' / error 2:26 use of undeclared label 'M'"},
     {"void f(void) { switch (i) { 1",
      "error 2:30 expected ';' after expression / error 2:30 expected '}' / note 2:27 "
-     "to match this '{' / error 2:30 expected '}' / note 2:14 to match this '{'"},
+     "to match this '{' / error 2:30 expected '}' / note 2:14 to match this '{' / "
+     "warning 2:29 expression result unused"},
     {"void f(void) { switch (i) { 1:",
      "error 2:29 expected 'case' keyword before expression / error 2:31 expected "
      "expression / error 2:31 expected '}' / note 2:27 to match this '{' / error 2:31 "
@@ -901,9 +902,9 @@ static void testBodies(void) {
       "int g(void) { return 2; } int k(a) int a; { return 3; }\n";
   static const char kDiags[] =
       "error 1:20 incomplete result type 'struct I' in function definition / note 1:8 forward "
-      "declaration of 'struct I' / error 2:5 redefinition of 'g' / note 1:40 previous definition "
-      "is here / warning 2:31 a function definition without a prototype is deprecated in all "
-      "versions of C and is not supported in C23";
+      "declaration of 'struct I' / warning 1:31 expression result unused / error 2:5 redefinition "
+      "of 'g' / note 1:40 previous definition is here / warning 2:31 a function definition without "
+      "a prototype is deprecated in all versions of C and is not supported in C23";
   ParserFixture f;
   BodyReader r;
   BodyReader_parse(&f, kSrc, &r, BodyReader_countAndDump);

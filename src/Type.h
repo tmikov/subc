@@ -495,6 +495,17 @@ QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals, b
 QualType
 TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, unsigned align);
 
+/// A typedef like that of TypeTable_typedef(), but another one, which has the attribute
+/// `warn_unused_result`.
+///
+/// \param tt The table (must not be NULL).
+/// \param name The name (must not be NULL); it must outlive the types.
+/// \param underlying The type it stands for; its sugar and qualifiers are kept.
+/// \param align 0, or the alignment an `aligned` attribute gave it.
+/// \return the typedef type, unqualified.
+QualType
+TypeTable_warnedTypedef(TypeTable *tt, const UniqString *name, QualType underlying, unsigned align);
+
 /// The type `__typeof__ ( type-name )`: sugar over \p underlying, spelled `typeof(T)` in
 /// diagnostics as Clang spells it (`typeof(int *)`, quoted `'typeof(int *)' (aka 'int *')`),
 /// whose canonical type is that of \p underlying. The table makes one per underlying type,
@@ -1199,6 +1210,11 @@ void TagType_setDecl(QualType t, struct Decl *decl);
 /// \return the type the typedef stands for, as given to TypeTable_typedef(), its sugar and
 ///   qualifiers kept, without the qualifiers of \p t itself.
 QualType TypedefType_underlying(QualType t);
+
+/// \param t A type.
+/// \return whether \p t is named by a typedef with the attribute `warn_unused_result` (see
+///   TypeTable_warnedTypedef()), or by a typedef or a `__typeof__` that stands for such a one.
+bool QualType_warnsIfUnused(QualType t);
 
 /// \param t A type whose type object is a `__typeof__` (QualType_typeKind() is TY_TYPEOF).
 /// \return the type it stands for, its sugar and qualifiers kept, without the qualifiers of \p t

@@ -56,6 +56,7 @@ void f29(void) { typedef int T29; for (T29 = 0; ; ) { } }
 void f30(void) { for (x30; ; ) { } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: use of undeclared identifier 'x30'; did you mean 'f30'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:6: note: 'f30' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:23: warning: expression result unused{{$}}
 void f31(void) { for (i = 0, j = 0; i < 3; i++, j++) { } }
 void f32(void) { for (;;) ; }
 void f33(void) { for (int x33 = 0; int y33 = x33; ) { } }
@@ -64,7 +65,9 @@ void f34(void) { for (int x34 = nope34; ; x34++) x34++; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: use of undeclared identifier 'nope34'{{$}}
 void f35(void) { for (int x35 = 0; ; ) for (int x35 = 1; ; ) ; }
 void f36(void) { for (s; ; ) { } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: warning: expression result unused{{$}}
 void f37(void) { for (; ; s) { } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: warning: expression result unused{{$}}
 void f38(void) { for (fv(); ; fv()) { } }
 void f39(void) { for (int x39 = 0; x39; ) { extern int x39; } }
 void f40(void) { for (_Noreturn int x40; ; ) { } }

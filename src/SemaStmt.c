@@ -10,14 +10,21 @@
 
 Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx) {
   Sema_closeUndeclared(s, open, NULL);
-  if (e)
-    e = Sema_unusedValue(s, e);
   if (!e)
     return NULL;
   Sema_checkCompletedExpr(s, e, ctx);
   if (!Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
     Sema_checkIntOverflow(s, e);
   return e;
+}
+
+Expr *Sema_finishUnusedExpr(Sema *s, UndeclaredMark open, Expr *e) {
+  SMLoc ctx = e ? e->loc : NULL;
+  if (e)
+    e = Sema_unusedValue(s, e);
+  if (e && !Sema_hasCorrected(s, open))
+    Sema_warnUnusedStmt(s, e);
+  return Sema_finishFullExpr(s, open, e, ctx);
 }
 
 bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e) {
