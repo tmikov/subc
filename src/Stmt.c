@@ -27,6 +27,7 @@ static size_t payloadSize(StmtKind kind) {
   case STMT_SWITCH:
     return sizeof(s->u.switchOn);
   case STMT_WHILE:
+    return offsetof(Stmt, u.loop.whileLoc) - offsetof(Stmt, u);
   case STMT_DO:
     return sizeof(s->u.loop);
   case STMT_CASE:

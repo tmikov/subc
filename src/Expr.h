@@ -268,7 +268,8 @@ typedef enum CastKind {
 enum {
   /// The value is known to be 0 or 1 (Clang's isKnownToHaveBooleanValue()): `_Bool`, `!`, a
   /// comparison, `&&`, `||`, or `&`, `^`, `|` and `?:` whose operands are, a comma or unary `+`
-  /// whose operand is, through parentheses and implicit conversions.
+  /// whose operand is, through parentheses, `__extension__`, what `_Generic` and
+  /// `__builtin_choose_expr` select, and implicit conversions.
   EXPR_FLAG_BOOLEAN = 1,
   /// Clang's isUnusedResultAWarning() is false for it: an unused value of the expression draws
   /// no warning (a comma whose right operand is a literal 0, the idiom that hides a value, or an

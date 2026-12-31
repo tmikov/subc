@@ -10,6 +10,8 @@ void ia2(void) { if (callee2()) { callee2(); } callee2(); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: call to undeclared function 'callee2'; ISO C99 and later do not support implicit function declarations{{$}}
 void ia3(void) { while (callee3()) ; do { callee3(); } while (callee3()); for (callee3(); callee3(); callee3()) { callee3(); } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: call to undeclared function 'callee3'; ISO C99 and later do not support implicit function declarations{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: warning: while loop has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:36: note: put the semicolon on a separate line to silence this warning{{$}}
 void ia4(void) { if (1) { callee4(); } else { callee4(); } for (int i = callee4(); ; ) { callee4(); } callee4(); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: call to undeclared function 'callee4'; ISO C99 and later do not support implicit function declarations{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: call to undeclared function 'callee4'; ISO C99 and later do not support implicit function declarations{{$}}

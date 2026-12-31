@@ -141,10 +141,16 @@ static void completePrefix(Parser *p, Stmt **stmt) {
 /// \param p The parser.
 /// \param stmt The statement in it, or NULL for nothing; receives what the one that waited is,
 ///   which is NULL if nothing is left of it.
+/// \param elseLoc The last `else` of the statement in it, if that ends with the one after the
+///   `else` and an `if` around it without `else` may be the one it is meant for; NULL if not.
+///   Receives the same of what waited. As in Clang, a label and `do` have none, whatever is in
+///   them, and that something is lost to an error changes nothing.
 /// \return false if it goes on waiting.
-static bool completeInnermost(Parser *p, Stmt **stmt) {
+static bool completeInnermost(Parser *p, Stmt **stmt, SMLoc *elseLoc) {
   PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
   if (PendingStmtKind_isPrefix(top->kind)) {
+    if (top->kind != PENDING_ATTRIBUTED)
+      *elseLoc = NULL;
     completePrefix(p, stmt);
     return true;
   }
@@ -156,11 +162,16 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
   case PENDING_THEN:
     s->u.ifElse.then = part;
     if (Parser_keyword(p) == KW_else) {
-      s->range.end = Parser_consume(p).end;
+      SMRange kw = Parser_consume(p);
+      s->u.ifElse.elseLoc = kw.start;
+      s->range.end = kw.end;
       top->kind = PENDING_ELSE;
       Sema_pushScope(p->sema_, SCOPE_CONTROL);
       return false;
     }
+    if (*elseLoc)
+      Sema_warnDanglingElse(p->sema_, *elseLoc);
+    *elseLoc = NULL;
     break;
   case PENDING_ELSE:
     // One of the two is enough.
@@ -169,6 +180,7 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
     else if (!part && s->u.ifElse.then)
       part = lostStmt(p, s->range.end);
     s->u.ifElse.otherwise = part;
+    *elseLoc = s->u.ifElse.elseLoc;
     result = part ? s : NULL;
     break;
   case PENDING_LOOP:
@@ -179,6 +191,7 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
     break;
   case PENDING_DO:
     s->u.loop.body = part;
+    *elseLoc = NULL;
     break;
   case PENDING_SWITCH:
     s->u.switchOn.body = part;
@@ -203,6 +216,8 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
     Sema_checkForDeclaration(p->sema_, result->u.forLoop.init);
   if (result && kind == PENDING_SWITCH && !Sema_finishSwitch(p->sema_, s))
     result = NULL;
+  if (result && (kind == PENDING_THEN || kind == PENDING_SWITCH))
+    Sema_warnEmptyBody(p->sema_, result);
   if (result)
     Stmt_noteErrors(result);
   Sema_popScope(p->sema_);
@@ -252,13 +267,22 @@ static StmtPlace currentPlace(Parser *p, size_t base) {
   return top->place == STMT_PLACE_ITEM ? STMT_PLACE_LABELED : top->place;
 }
 
+/// \param s A statement.
+/// \return whether it is a loop whose body is a `;`: one that Sema_warnEmptyLoopBody() looks at.
+static bool isEmptyLoop(const Stmt *s) {
+  const Stmt *body = s->kind == STMT_WHILE ? s->u.loop.body
+      : s->kind == STMT_FOR                ? s->u.forLoop.body
+                                           : NULL;
+  return body && body->kind == STMT_NULL;
+}
+
 Stmt *Parser_parseCompound(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
   size_t base = pendingCount(p);
   size_t first = ParserStack_count(&p->stmtItems_, sizeof(Stmt *));
-  bool hasError = false;
+  bool hasError = false, hasEmptyLoop = false;
   for (;;) {
     StmtPlace place = currentPlace(p, base);
     if (Parser_kind(p) == CTOK_PRAGMA_PACK) {
@@ -273,16 +297,19 @@ Stmt *Parser_parseCompound(Parser *p) {
       continue;
     // It may complete those that wait, the innermost first.
     bool done = true;
+    SMLoc elseLoc = NULL;
     while (done && pendingCount(p) > base)
-      done = completeInnermost(p, &stmt);
+      done = completeInnermost(p, &stmt, &elseLoc);
     if (!done)
       continue;
     // `int;` leaves nothing without an error.
     if (stmt ? stmt->hasError
              : SourceMgr_getErrorCount(p->sm_) != errors || place != STMT_PLACE_ITEM)
       hasError = true;
-    if (stmt)
-      ParserStack_push(&p->stmtItems_, &stmt, sizeof(stmt));
+    if (!stmt)
+      continue;
+    ParserStack_push(&p->stmtItems_, &stmt, sizeof(stmt));
+    hasEmptyLoop |= isEmptyLoop(stmt);
   }
   SMLoc closeLoc = Parser_tokLoc(p);
   if (!Parser_closeBracket(p, &br)) {
@@ -298,6 +325,8 @@ Stmt *Parser_parseCompound(Parser *p) {
     memcpy(s->u.compound.items, (Stmt **)p->stmtItems_.data + first, count * sizeof(Stmt *));
     s->u.compound.count = count;
   }
+  for (size_t i = 1; hasEmptyLoop && i < count; ++i)
+    Sema_warnEmptyLoopBody(p->sema_, s->u.compound.items[i - 1], s->u.compound.items[i]);
   ParserStack_truncate(&p->stmtItems_, first, sizeof(Stmt *));
   return s;
 }

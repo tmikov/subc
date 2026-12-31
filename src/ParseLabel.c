@@ -12,10 +12,15 @@ COMPILER_NEVER_INLINE bool Parser_parseSwitch(Parser *p) {
   SMRange kw = Parser_consume(p);
   Stmt *s = Stmt_create(p->sema_->cur, STMT_SWITCH, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
-  if (!Parser_parseCondition(p, kw.start, STMT_SWITCH, &s->u.switchOn.cond)) {
+  ParsedCondition cond;
+  if (!Parser_parseCondition(p, kw.start, STMT_SWITCH, &cond)) {
     Sema_popScope(p->sema_);
     return false;
   }
+  s->u.switchOn.cond = cond.expr;
+  s->u.switchOn.condEndLoc = cond.endLoc;
+  s->u.switchOn.rParenLoc = cond.rParenLoc;
+  Sema_warnSwitchCondition(p->sema_, kw.start, cond.expr);
   Parser_pushPending(p, PENDING_SWITCH, s, false);
   return true;
 }

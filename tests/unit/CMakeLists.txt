@@ -33,6 +33,7 @@ add_executable(all_tests
     test_sema_flow.c
     test_sema_flow_cond.c
     test_sema_unused.c
+    test_sema_stmt_warn.c
     test_sema_warned_value.c
     test_sema_jump.c
     test_sema_init.c
@@ -228,6 +229,7 @@ add_test(NAME sema_fallthrough COMMAND all_tests sema_fallthrough)
 add_test(NAME sema_flow COMMAND all_tests sema_flow)
 add_test(NAME sema_flow_cond COMMAND all_tests sema_flow_cond)
 add_test(NAME sema_unused COMMAND all_tests sema_unused)
+add_test(NAME sema_stmt_warn COMMAND all_tests sema_stmt_warn)
 add_test(NAME sema_warned_value COMMAND all_tests sema_warned_value)
 add_test(NAME sema_jump COMMAND all_tests sema_jump)
 add_test(NAME sema_init COMMAND all_tests sema_init)

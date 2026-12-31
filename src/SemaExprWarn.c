@@ -9,15 +9,7 @@
 
 #include "StringBuffer.h"
 
-/// Report a warning with notes at the same location, all dropped together.
-///
-/// \param s The state.
-/// \param id The warning.
-/// \param loc Where.
-/// \param message The warning's text.
-/// \param note1 The first note's text, or NULL.
-/// \param note2 The second note's text, or NULL.
-static void warnWithNotes(
+void Sema_warnWithNotes(
     Sema *s,
     WarningID id,
     SMLoc loc,
@@ -84,7 +76,7 @@ void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const
           &note1, "place parentheses around the '%s' expression to silence this warning", cop);
       StringBuffer_appendSprintf(
           &note2, "place parentheses around the %s expression to evaluate it first", bop);
-      warnWithNotes(s, WARN_PARENTHESES, opLoc, msg.data, note1.data, note2.data);
+      Sema_warnWithNotes(s, WARN_PARENTHESES, opLoc, msg.data, note1.data, note2.data);
     }
   }
   bool shift = (op == EXPR_OP_SHL && QualType_isIntegerType(lhs->type)) || op == EXPR_OP_SHR;
@@ -103,7 +95,7 @@ void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const
         aop);
     StringBuffer_appendSprintf(
         &note1, "place parentheses around the '%s' expression to silence this warning", aop);
-    warnWithNotes(s, WARN_SHIFT_OP_PARENTHESES, operand->loc, msg.data, note1.data, NULL);
+    Sema_warnWithNotes(s, WARN_SHIFT_OP_PARENTHESES, operand->loc, msg.data, note1.data, NULL);
   }
   StringBuffer_done(&msg);
   StringBuffer_done(&note1);
@@ -130,7 +122,7 @@ void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
   StringBuffer_appendSprintf(
       &msg, "logical not is only applied to the left hand side of this %s", what);
   StringBuffer_appendSprintf(&note, "add parentheses after the '!' to evaluate the %s first", what);
-  warnWithNotes(
+  Sema_warnWithNotes(
       s,
       WARN_LOGICAL_NOT_PARENTHESES,
       ln->loc,
@@ -165,7 +157,7 @@ void Sema_warnConstantLogicalOperand(
   if (Int128_isZero(value) || Int128_scmp(value, Int128_fromS64(1)) == 0)
     return;
   bool land = op == EXPR_OP_LAND;
-  warnWithNotes(
+  Sema_warnWithNotes(
       s,
       WARN_CONSTANT_LOGICAL_OPERAND,
       opLoc,
@@ -272,7 +264,7 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
         &note, "replace expression with '0xA ^ %s' to silence this warning", r);
   }
   if (msg.length)
-    warnWithNotes(s, WARN_XOR_USED_AS_POW, opLoc, msg.data, note.data, NULL);
+    Sema_warnWithNotes(s, WARN_XOR_USED_AS_POW, opLoc, msg.data, note.data, NULL);
   StringBuffer_done(&expr);
   StringBuffer_done(&lhsText);
   StringBuffer_done(&rhsText);

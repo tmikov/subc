@@ -112,6 +112,7 @@ add_library(c99core STATIC
     SemaEnum.c
     SemaStaticAssert.c
     SemaStmt.c
+    SemaStmtWarn.c
     SemaSwitch.c
     SemaLabel.c
     SemaJump.c

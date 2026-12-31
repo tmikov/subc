@@ -97,14 +97,20 @@ void f43(void) { sizeof(struct Q43 { int a; }); struct Q43 x43; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: expression result unused{{$}}
 void f44(void) { (void)(struct Q44 { int a; } *)0; struct Q44 x44; }
 void f45(void) { if (sizeof(struct Q45 { int a; })) ; struct Q45 x45; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:66: error: variable has incomplete type 'struct Q45'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:62: note: forward declaration of 'struct Q45'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:53: warning: if statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:53: note: put the semicolon on a separate line to silence this warning{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:66: error: variable has incomplete type 'struct Q45'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:62: note: forward declaration of 'struct Q45'{{$}}
 void f46(void) { for (struct Q46 { int a; } x46; ; ) ; struct Q46 y46; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:67: error: variable has incomplete type 'struct Q46'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: note: forward declaration of 'struct Q46'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:54: warning: for loop has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:54: note: put the semicolon on a separate line to silence this warning{{$}}
 void f47(void) { while (sizeof(struct Q47 { int a; })) ; struct Q47 y47; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:69: error: variable has incomplete type 'struct Q47'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:65: note: forward declaration of 'struct Q47'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: warning: while loop has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:56: note: put the semicolon on a separate line to silence this warning{{$}}
 void f48(void) { if (i) sizeof(struct Q48 { int a; }); struct Q48 y48; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:67: error: variable has incomplete type 'struct Q48'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: note: forward declaration of 'struct Q48'{{$}}

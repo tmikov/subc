@@ -250,6 +250,11 @@ AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, Cas
 ///   qualifiers, as in Clang; or NULL after an error.
 Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site);
 
+/// \param e An expression whose type is known.
+/// \return whether it may be assigned to (Clang's isModifiableLvalue(); see
+///   Sema_checkModifiableLvalue(), which says what is wrong if not).
+bool Sema_isModifiableLvalue(const Expr *e);
+
 /// Check that \p e may be assigned to, as Clang's CheckForModifiableLvalue() does for `=`, the
 /// compound assignments, `++` and `--`: a function is `non-object type 'T' is not assignable`, a
 /// value `expression is not assignable` (a cast of an lvalue `assignment to cast is illegal,
@@ -1037,6 +1042,23 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// \param e The operand.
 /// \param loc Where the warning goes.
 void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
+
+/// Report a warning with notes at the same location, all dropped together
+/// (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param id The warning.
+/// \param loc Where.
+/// \param message The warning's text.
+/// \param note1 The first note's text, or NULL.
+/// \param note2 The second note's text, or NULL.
+void Sema_warnWithNotes(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    const char *message,
+    const char *note1,
+    const char *note2);
 
 /// \param s The state.
 /// \param loc A location.

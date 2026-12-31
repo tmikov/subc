@@ -83,6 +83,12 @@ enum TokenFlag {
   /// Reserved for the preprocessor, never set on a token it returns: marks a token copied from a
   /// macro argument while an expansion is being built.
   TOKEN_FLAG_PP_ARGUMENT = 16,
+  /// Reserved for the preprocessor, never set by the lexer: marks a token of the source, not of an
+  /// expansion, right after the invocation of a macro that expands to nothing, on the same line or
+  /// not, unless a directive or a `_Pragma` is in between. As Clang's Token::LeadingEmptyMacro:
+  /// if what the macro expands to is not empty but expands to nothing in turn, it does not count.
+  /// Unlike there, the name of a function-like macro without a `(` after it is not marked.
+  TOKEN_FLAG_AFTER_EMPTY_MACRO = 32,
 };
 
 /// A preprocessing token with its location and attributes.

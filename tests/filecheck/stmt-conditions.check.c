@@ -10,6 +10,8 @@ struct I; extern struct I inc; struct I *pi;
 int f0(void); int f1(int); void fv(void); struct S fs(void); int (*fp)(int);
 void a001(void) { if (s) ; }
 // CHECK: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of scalar type ('struct S' invalid){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: warning: if statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:26: note: put the semicolon on a separate line to silence this warning{{$}}
 void a002(void) { if (s) { } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of scalar type ('struct S' invalid){{$}}
 void a003(void) { if (un) { } }

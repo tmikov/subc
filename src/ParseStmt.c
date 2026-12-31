@@ -68,8 +68,17 @@ static Expr *lostCondition(Parser *p, StmtKind kind, SMLoc start) {
   return Sema_recoveryExpr(p->sema_, range, start, NULL, 0);
 }
 
+/// Close the parentheses of the condition or the clauses of a statement.
+///
+/// \param p The parser.
+/// \param br The bracket.
+/// \return the `)`, also one after what was skipped; NULL if there is none.
+static SMLoc closeParen(Parser *p, const ParserBracket *br) {
+  return Parser_endBracket(p, br) == BRACKET_LEFT_OPEN ? NULL : p->prevStart_;
+}
+
 COMPILER_NEVER_INLINE bool
-Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, Expr **cond) {
+Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, ParsedCondition *cond) {
   ParserBracket br;
   if (!openAfter(p, keywordOf(kind), &br)) {
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
@@ -91,13 +100,14 @@ Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, Expr **cond) {
     }
     e = lostCondition(p, kind, start);
   }
-  Parser_closeBracket(p, &br);
+  cond->endLoc = p->prevStart_;
+  cond->rParenLoc = closeParen(p, &br);
   while (Parser_kind(p) == TOK_RPAREN) {
     SourceMgr_reportError(
         p->sm_, Parser_tokLoc(p), "extraneous ')' after condition, expected a statement");
     Parser_consume(p);
   }
-  *cond = e;
+  cond->expr = e;
   return true;
 }
 
@@ -122,10 +132,13 @@ static COMPILER_NEVER_INLINE bool parseIf(Parser *p) {
   }
   Stmt *s = Stmt_create(p->sema_->cur, STMT_IF, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
-  if (!Parser_parseCondition(p, kw.start, STMT_IF, &s->u.ifElse.cond)) {
+  ParsedCondition cond;
+  if (!Parser_parseCondition(p, kw.start, STMT_IF, &cond)) {
     Sema_popScope(p->sema_);
     return false;
   }
+  s->u.ifElse.cond = cond.expr;
+  s->u.ifElse.rParenLoc = cond.rParenLoc;
   Parser_pushPending(p, PENDING_THEN, s, false);
   return true;
 }
@@ -139,12 +152,15 @@ static COMPILER_NEVER_INLINE bool parseWhile(Parser *p) {
   Stmt *s = Stmt_create(p->sema_->cur, STMT_WHILE, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
   ParserStmtContext outer = Parser_enterLoop(p, s);
-  bool ok = Parser_parseCondition(p, kw.start, STMT_WHILE, &s->u.loop.cond);
+  ParsedCondition cond;
+  bool ok = Parser_parseCondition(p, kw.start, STMT_WHILE, &cond);
   p->stmtContext_ = outer;
   if (!ok) {
     Sema_popScope(p->sema_);
     return false;
   }
+  s->u.loop.cond = cond.expr;
+  s->u.loop.rParenLoc = cond.rParenLoc;
   Parser_pushPending(p, PENDING_LOOP, s, false);
   return true;
 }
@@ -281,7 +297,7 @@ static COMPILER_NEVER_INLINE bool parseFor(Parser *p) {
       s->hasError = true;
   }
   p->stmtContext_ = outer;
-  Parser_closeBracket(p, &br);
+  s->u.forLoop.rParenLoc = closeParen(p, &br);
   Parser_pushPending(p, PENDING_LOOP, s, !ok);
   return true;
 }
@@ -301,7 +317,7 @@ COMPILER_NEVER_INLINE Stmt *Parser_finishDo(Parser *p, Stmt *s) {
     }
     return NULL;
   }
-  Parser_consume(p);
+  s->u.loop.whileLoc = Parser_consume(p).start;
   ParserBracket br;
   if (!openAfter(p, "do/while", &br)) {
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
@@ -314,7 +330,7 @@ COMPILER_NEVER_INLINE Stmt *Parser_finishDo(Parser *p, Stmt *s) {
   if (!e && kind != TOK_RPAREN && kind != TOK_RBRACKET && kind != TOK_RBRACE)
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
   SMLoc lostEnd = Parser_tokLoc(p) == start ? start : p->prevEnd_;
-  Parser_closeBracket(p, &br);
+  s->u.loop.rParenLoc = closeParen(p, &br);
   s->range.end = p->prevEnd_;
   // As in Clang, the condition is checked last, and not without a body. One that is none leaves
   // nothing of the statement, while one that an error in its syntax leaves nothing of is replaced.
@@ -436,9 +452,12 @@ bool Parser_parseStatement(Parser *p, StmtPlace place, Stmt **stmt) {
     *stmt = Parser_parseCompound(p);
     Sema_popScope(p->sema_);
     return true;
-  case TOK_SEMI:
+  case TOK_SEMI: {
+    bool isAfterEmptyMacro = Parser_tok(p)->flags & CTOKEN_FLAG_AFTER_EMPTY_MACRO;
     *stmt = Stmt_create(p->sema_->cur, STMT_NULL, Parser_consume(p));
+    (*stmt)->isAfterEmptyMacro = isAfterEmptyMacro;
     return true;
+  }
   case TOK_RBRACE:
     // The `}` is the block's.
     Parser_errorExpected(p, "statement");

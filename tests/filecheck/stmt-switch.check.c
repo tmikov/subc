@@ -33,6 +33,8 @@ void a010(void) { switch (ai) { case 1: ; } }
 void a011(void) { switch (l) { case 0x100000000: ; case 1: ; case 0x100000001: ; } }
 void a012(void) { switch (i = 1) { case 1: ; } }
 void a013(void) { switch (i) ; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: warning: switch statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: note: put the semicolon on a separate line to silence this warning{{$}}
 void a014(void) { switch (i) i = 1; }
 void a015(void) { switch (i) case 1: 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: error: expression is not assignable{{$}}
@@ -40,7 +42,7 @@ void a015(void) { switch (i) case 1: 1 = 2; }
 void a016(void) { switch (s) case 1: und; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of integer type ('struct S' invalid){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: use of undeclared identifier 'und'; did you mean 'un'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-34]]:65: note: 'un' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-36]]:65: note: 'un' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:38: warning: expression result unused{{$}}
 void a017(void) { switch (s) { case 1: ; case 1: ; default: ; default: ; case 1.0: ; case nope: ; case j: ; } 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of integer type ('struct S' invalid){{$}}
@@ -71,7 +73,7 @@ void a023(void) { switch (1 = 2) { case 1.0: ; case s: ; default: ; default: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: expression is not assignable{{$}}
 void a024(void) { switch (f1(s)) { case 1.0: ; case s: ; default: ; default: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: passing 'struct S' to parameter of incompatible type 'int'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-63]]:25: note: passing argument to parameter here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-65]]:25: note: passing argument to parameter here{{$}}
 // The parentheses.
 void a025(void) { switch (i;) { case 1: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: unexpected ';' before ')'{{$}}
@@ -287,6 +289,8 @@ void a087(void) { default: default: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: error: 'default' statement not in switch statement{{$}}
 void a088(void) { if (i) case 1: ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: 'case' statement not in switch statement{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:34: warning: if statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:34: note: put the semicolon on a separate line to silence this warning{{$}}
 void a089(void) { case 1: case 2: 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'case' statement not in switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: 'case' statement not in switch statement{{$}}
@@ -422,14 +426,14 @@ void a126(void) { while (i) 1: ; }
 // After names that typo correction takes for something.
 void a127(void) { switch (i) { case EAA: ; case EA: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'EAA'; did you mean 'EA'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-416]]:78: note: 'EA' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-420]]:78: note: 'EA' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: duplicate case value 'EA'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: note: previous case defined here{{$}}
 // Clang does not try what is no constant for it.
 void a128(void) { switch (i) { case cii: ; case arrr: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'cii'; did you mean 'ci'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-423]]:11: note: 'ci' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-427]]:11: note: 'ci' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: use of undeclared identifier 'arrr'; did you mean 'arr'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-425]]:56: note: 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-429]]:56: note: 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:49: error: integer constant expression must have integer type, not 'int[3]'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

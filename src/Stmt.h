@@ -75,10 +75,14 @@ typedef struct Stmt {
   /// (EXPR_FLAG_HAS_ERROR), or a part of it, or a statement of a block, or a label on it, is
   /// missing because of one. Of a declaration, whether an error was reported in it.
   bool hasError;
-  /// From its first token to its last one: its `;` if it has one, but for the first clause of a
-  /// `for`, whose `;` is the loop's. Without its `;`, a statement ends before what is reported in
-  /// the place of the `;`, but an expression statement has a `:` or a `,` there. What stands for
-  /// one lost to an error is empty.
+  /// Of a STMT_NULL, whether its `;` is right after a macro that expands to nothing (see
+  /// TOKEN_FLAG_AFTER_EMPTY_MACRO): Clang does not take it for one written by mistake. False
+  /// otherwise.
+  bool isAfterEmptyMacro;
+  /// From its first token, of a declaration that after `__extension__`, to its last one: its `;` if
+  /// it has one, but for the first clause of a `for`, whose `;` is the loop's. Without its `;`, a
+  /// statement ends before what is reported in the place of the `;`, but an expression statement
+  /// has a `:` or a `,` there. What stands for one lost to an error is empty.
   SMRange range;
   /// What the kind needs. A part is NULL only where the source may leave it out.
   union {
@@ -111,6 +115,10 @@ typedef struct Stmt {
       struct Stmt *then;
       /// The statement after `else`; NULL without `else`.
       struct Stmt *otherwise;
+      /// The `)` of the condition; NULL if an error left none.
+      SMLoc rParenLoc;
+      /// The `else`; NULL without it.
+      SMLoc elseLoc;
     } ifElse;
     /// STMT_SWITCH.
     struct {
@@ -132,6 +140,11 @@ typedef struct Stmt {
       /// graph has it (its isAllEnumCasesCovered()). False if it has no label, or selects by a
       /// constant and has no `default`.
       bool coversEnum;
+      /// Where the last token before the `)` of \c cond starts, or that of what an error left of
+      /// it.
+      SMLoc condEndLoc;
+      /// The `)` of \c cond; NULL if an error left none.
+      SMLoc rParenLoc;
     } switchOn;
     /// STMT_WHILE and STMT_DO.
     struct {
@@ -139,6 +152,10 @@ typedef struct Stmt {
       Expr *cond;
       /// The body.
       struct Stmt *body;
+      /// The `)` of the condition; NULL if an error left none.
+      SMLoc rParenLoc;
+      /// The `while` of a STMT_DO. A STMT_WHILE has no room for it: it comes last.
+      SMLoc whileLoc;
     } loop;
     /// STMT_FOR.
     struct {
@@ -150,6 +167,8 @@ typedef struct Stmt {
       Expr *step;
       /// The body.
       struct Stmt *body;
+      /// The `)` after the clauses; NULL if an error left none.
+      SMLoc rParenLoc;
     } forLoop;
     /// STMT_CASE and STMT_DEFAULT.
     struct {

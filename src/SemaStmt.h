@@ -2,8 +2,8 @@
 #define SEMASTMT_H
 
 /// \file SemaStmt.h
-/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c, SemaJump.c, SemaAttrStmt.c) and
-/// the bodies they are in (SemaFunction.c).
+/// The statements of sema (SemaStmt.c, SemaStmtWarn.c, SemaSwitch.c, SemaLabel.c, SemaJump.c,
+/// SemaAttrStmt.c) and the bodies they are in (SemaFunction.c).
 ///
 /// The parser makes the nodes of the statements that others are in, since they have their address
 /// before what is in them is parsed (see Stmt.h), and hands sema the expressions: each full
@@ -162,8 +162,9 @@ Expr *Sema_finishUnusedExpr(Sema *s, UndeclaredMark open, Expr *e);
 /// Finish the condition of `if` or of a loop (C11 6.8.4.1p1, 6.8.5p2): its value, not converted to
 /// a truth value. One that is not of scalar type is Clang's `statement requires expression of
 /// scalar type ('T' invalid)` at the keyword, and like a builtin function not called leaves a
-/// recovery expression over it; the warnings about a truth value that is always the same are given
-/// (see Sema_warnCondition(), Sema_warnAlwaysNonNull()).
+/// recovery expression over it. First comes the warning about how it is written (see
+/// Sema_warnConditionForm()); of one that can be a condition, those about a truth value that is
+/// always the same are given (see Sema_warnCondition(), Sema_warnAlwaysNonNull()).
 ///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The keyword of the statement.
@@ -200,6 +201,57 @@ Stmt *Sema_actOnReturn(Sema *s, SMRange range, UndeclaredMark open, Expr *value)
 /// \param target The statement it leaves or continues, or NULL for none.
 /// \return the statement, or NULL after the error.
 Stmt *Sema_actOnJump(Sema *s, StmtKind kind, SMRange range, Stmt *target);
+
+// ---------------------------------------------------------------------------------------------
+// How statements are written (SemaStmtWarn.c)
+
+/// Clang's DiagnoseAssignmentAsCondition() and DiagnoseEqualityWithExtraParens(), for the condition
+/// of `if`, `while`, `do` and `for`, each with two notes there. At the operator of an assignment
+/// `=` or `|=` without parentheses around it: `using the result of an assignment as a condition
+/// without parentheses`. At the `==` of a comparison in parentheses, of what may be assigned to:
+/// `equality comparison with extraneous parentheses`; not if the `(` comes from a macro or its
+/// argument, nor if the type of an operand depends on an error.
+///
+/// \param s The state (must not be NULL).
+/// \param cond The condition as it was parsed (must not be NULL).
+void Sema_warnConditionForm(Sema *s, const Expr *cond);
+
+/// Warn of a `switch` that selects by a value that is 0 or 1 (EXPR_FLAG_BOOLEAN), unless its type
+/// depends on an error: `switch condition has boolean value`. Clang does so once the `)` is parsed.
+///
+/// \param s The state (must not be NULL).
+/// \param kwLoc The `switch`.
+/// \param cond What it selects by (must not be NULL).
+void Sema_warnSwitchCondition(Sema *s, SMLoc kwLoc, const Expr *cond);
+
+/// Warn of an `else` after which a statement ends that is, through loops, `switch` and attributes
+/// but no label, the last thing in an `if` without `else`: `add explicit braces to avoid dangling
+/// else`.
+///
+/// \param s The state (must not be NULL).
+/// \param elseLoc The `else` (must not be NULL).
+void Sema_warnDanglingElse(Sema *s, SMLoc elseLoc);
+
+/// Clang's DiagnoseEmptyStmtBody(), for `if` without `else` and `switch`: `if statement has empty
+/// body` (`switch`) at a body that is a `;` on the line of the `)`, or for `switch` of the last
+/// token before it, with a note; not if the `;` is right after a macro that expands to nothing. The
+/// line of the `)` is the one a `#line` gives it, and of a `)` in a macro that of the invocation;
+/// the line of the `;` is counted in the file it is written in, which for one in a macro is where
+/// the macro is defined.
+///
+/// \param s The state (must not be NULL).
+/// \param stmt The statement (must not be NULL): a `switch`, or an `if` without `else`.
+void Sema_warnEmptyBody(Sema *s, const Stmt *stmt);
+
+/// Clang's DiagnoseEmptyLoopBody(), for `while` and `for`: the same, `while loop has empty body`
+/// (`for`), if what follows the loop looks like its body: a block, or a statement that starts in a
+/// column further to the right than the loop does. Clang does so for each statement of a block once
+/// it is at the `}` of it.
+///
+/// \param s The state (must not be NULL).
+/// \param loop A statement of a block (must not be NULL); nothing is said of other statements.
+/// \param next The statement after it in the same block (must not be NULL).
+void Sema_warnEmptyLoopBody(Sema *s, const Stmt *loop, const Stmt *next);
 
 // ---------------------------------------------------------------------------------------------
 // `switch` (SemaSwitch.c)

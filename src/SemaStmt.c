@@ -29,6 +29,7 @@ Expr *Sema_finishUnusedExpr(Sema *s, UndeclaredMark open, Expr *e) {
 
 bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e) {
   bool ok = true;
+  Sema_warnConditionForm(s, *e);
   if (!Expr_isUnchecked(*e)) {
     Expr *value = Sema_defaultConversion(s, *e);
     if (value && !Sema_isScalarType(value->type)) {

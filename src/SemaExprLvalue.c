@@ -341,7 +341,16 @@ static bool classifiedLvalue(const Expr *e) {
       (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF);
 }
 
+bool Sema_isModifiableLvalue(const Expr *e) {
+  QualType t = e->type;
+  return e->category != VALUE_FUNCTION && classifiedLvalue(e) &&
+      !QualType_hasElementQual(t, QUAL_CONST) && QualType_kind(t) != TY_ARRAY &&
+      QualType_isComplete(t) && !(holdsRecord(t) && hasConstFields(t));
+}
+
 bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
+  if (Sema_isModifiableLvalue(e))
+    return true;
   if (e->category == VALUE_FUNCTION) {
     Sema_error(s, opLoc, "non-object type %T is not assignable", e->type);
     return false;
@@ -372,9 +381,6 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     Sema_errorIncomplete(s, opLoc, t, "incomplete type %T is not assignable", t);
     return false;
   }
-  if (holdsRecord(t) && hasConstFields(t)) {
-    diagnoseConstFields(s, e, opLoc);
-    return false;
-  }
-  return true;
+  diagnoseConstFields(s, e, opLoc);
+  return false;
 }

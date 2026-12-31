@@ -104,6 +104,8 @@ void f75(void) { number; numbr; numbr.a.b + numbr; }
 void f76(void) { if (numbr) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: use of undeclared identifier 'numbr'; did you mean 'number'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-100]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: if statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:29: note: put the semicolon on a separate line to silence this warning{{$}}
 void f77(void) { while (number) intt = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: use of undeclared identifier 'intt'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

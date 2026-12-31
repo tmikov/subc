@@ -586,6 +586,8 @@ static void fill(TokenStream *ts, TokenStreamSlot *slot) {
     out->flags |= CTOKEN_FLAG_ERROR | CTOKEN_FLAG_UNUSABLE;
   if (ts->lineStart_)
     out->flags |= CTOKEN_FLAG_LINE_START;
+  if (tok->flags & TOKEN_FLAG_AFTER_EMPTY_MACRO)
+    out->flags |= CTOKEN_FLAG_AFTER_EMPTY_MACRO;
 
   switch (tok->kind) {
   case TOK_IDENT:

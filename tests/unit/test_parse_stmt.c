@@ -30,17 +30,26 @@ typedef struct Nesting {
   unsigned perLevel;
   /// How many of them are in each other.
   unsigned deep;
+  /// The warning about them, or NULL.
+  const char *warning;
 } Nesting;
 
 static const Nesting kNestings[] = {
-    {"if", "if (i) ", ";", "", 1, 1},
-    {"else if", "if (i) i = 1; else ", ";", "", 2, 1},
-    {"while", "while (i) ", "break;", "", 1, 1},
-    {"for", "for (;;) ", "continue;", "", 1, 1},
-    {"do", "do ", ";", " while (i);", 1, 1},
-    {"switch", "switch (i) ", "break;", "", 1, 1},
-    {"case", "switch (i) case 1: ", ";", "", 2, 2},
-    {"default", "switch (i) default: ", ";", "", 2, 2},
+    {"if",
+     "if (i) ",
+     ";",
+     "",
+     1,
+     1,
+     "warning 1:21023 if statement has empty body / note 1:21023 put the semicolon on a separate "
+     "line to silence this warning / "},
+    {"else if", "if (i) i = 1; else ", ";", "", 2, 1, NULL},
+    {"while", "while (i) ", "break;", "", 1, 1, NULL},
+    {"for", "for (;;) ", "continue;", "", 1, 1, NULL},
+    {"do", "do ", ";", " while (i);", 1, 1, NULL},
+    {"switch", "switch (i) ", "break;", "", 1, 1, NULL},
+    {"case", "switch (i) case 1: ", ";", "", 2, 2, NULL},
+    {"default", "switch (i) default: ", ";", "", 2, 2, NULL},
 };
 
 /// How deep they are nested.
@@ -63,8 +72,13 @@ static void checkNesting(const Nesting *nesting) {
   BodyReader r;
   BodyReader_parse(f, src.data, &r, BodyReader_countAndDump);
   printf("  %s: %zu statements, %zu deep\n", nesting->name, r.statements, r.depth);
-  ParserFixture_expectDiags(
-      f, "error 2:16 invalid operands to binary expression ('char[1]' and 'int')");
+  StringBuffer diags;
+  StringBuffer_init(&diags);
+  StringBuffer_append(&diags, nesting->warning ? nesting->warning : "");
+  StringBuffer_append(
+      &diags, "error 2:16 invalid operands to binary expression ('char[1]' and 'int')");
+  ParserFixture_expectDiags(f, diags.data);
+  StringBuffer_done(&diags);
   BodyReader_expectClosed(f);
   TEST_ASSERT(r.bodies == 1, "one body");
   TEST_ASSERT(r.statements == (size_t)LEVELS * nesting->perLevel + 2, "each level is there");

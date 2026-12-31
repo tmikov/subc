@@ -537,7 +537,10 @@ static void testStatements(void) {
       "void i(int n) { switch (n) { n = 1; case 1: n = 2; break; default: n = 3; } int i; }",
       &r,
       readStmtMarks);
-  ParserFixture_expectDiags(&f, "");
+  ParserFixture_expectDiags(
+      &f,
+      "warning 1:200 for loop has empty body / note 1:200 put the semicolon on a separate line to "
+      "silence this warning");
   printf("  %s\n", r.text.data);
   TEST_ASSERT(
       strcmp(r.text.data, "RRRRRDDD RRRRDRRRD RRDDRRRRD RRDDRRRRRR ") == 0,
@@ -647,7 +650,7 @@ static void repeat(StringBuffer *out, const char *text, int count) {
 /// \param part What is repeated, a format for its number.
 /// \param count How many times.
 /// \param tail What it ends with.
-/// \param warnings The number of warnings.
+/// \param warnings The number of warnings and notes.
 static void checkMany(
     const char *what,
     const char *head,
@@ -701,7 +704,8 @@ static void testMany(void) {
       100000,
       "} n = n << 40; }",
       1);
-  checkMany("100,000 `if`s in each other", head, "if (n) ", 100000, last, 1);
+  // The other warning, with a note: the innermost one has an empty body.
+  checkMany("100,000 `if`s in each other", head, "if (n) ", 100000, last, 3);
   checkMany("100,000 `else if`s", head, "if (n) ; else ", 100000, last, 1);
   checkMany("100,000 loops in each other", head, "while (n) ", 100000, last, 1);
   checkMany(

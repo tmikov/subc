@@ -74,7 +74,8 @@ static bool isBooleanValued(const Expr *e) {
     return Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_BOOLEAN);
   case EXPR_UNARY:
     return e->u.unary.op == EXPR_OP_LNOT ||
-        (e->u.unary.op == EXPR_OP_PLUS && Expr_hasFlag(e->u.unary.operand, EXPR_FLAG_BOOLEAN));
+        ((e->u.unary.op == EXPR_OP_PLUS || e->u.unary.op == EXPR_OP_EXTENSION) &&
+         Expr_hasFlag(e->u.unary.operand, EXPR_FLAG_BOOLEAN));
   case EXPR_BINARY:
     switch (e->u.binary.op) {
     case EXPR_OP_LAND:

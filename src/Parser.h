@@ -90,6 +90,9 @@ typedef struct Parser {
   /// The end of the last token consumed, for joined string literals that of the last one: where
   /// Clang puts the caret of a missing `;`.
   SMLoc prevEnd_;
+  /// The start of the last token consumed, for joined string literals that of the last one: where
+  /// Clang says that what it ends is.
+  SMLoc prevStart_;
   /// Whether a fatal error cut the parse off: every token is then \c eof_.
   bool cutOff_;
   /// The number of parameter lists of function declarators being parsed, one inside the other.

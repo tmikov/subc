@@ -435,6 +435,7 @@ void PP_startFile(PP *pp, SourceBuffer *sb, uintptr_t handle) {
   pp->started_ = true;
   PPLex_startBuffer(&pp->lex_, sb);
   pp->atLineStart_ = true;
+  pp->afterEmptyMacro_ = false;
   pp->lexPending_ = false;
   PP_discardPragmaRun(pp);
   // With one top-level buffer at a time, no conditional and no included file can be open here:
@@ -475,6 +476,12 @@ const Token *PP_next(PP *pp) {
   if (UNLIKELY(pp->pragmaActive_))
     return PP_nextPragmaToken(pp);
   const Token *tok = PP_expandNextTop(pp);
+  if (UNLIKELY(pp->afterEmptyMacro_) && tok->kind != TOK_WHITESPACE && tok->kind != TOK_EOL) {
+    pp->afterEmptyMacro_ = false;
+    // A token of an expansion leaves its context on the stack until the next one is read.
+    if (!pp->ctx_)
+      pp->tok_.flags |= TOKEN_FLAG_AFTER_EMPTY_MACRO;
+  }
   // Only a run made ready by this call is announced by TOK_PRAGMA.
   assert((tok->kind == TOK_PRAGMA) == pp->pragmaActive_ && "a run starts with TOK_PRAGMA");
   return tok;
@@ -614,7 +621,9 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
         return &s_directiveTok;
       }
       // A #pragma's run is delivered at once: the TOK_PRAGMA goes up to PP_next() unchanged.
-      if (PP_processDirective(pp))
+      bool isRun = PP_processDirective(pp);
+      pp->afterEmptyMacro_ = false;
+      if (isRun)
         return &pp->pragmaStart_;
       continue;
     }

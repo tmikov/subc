@@ -428,6 +428,10 @@ struct PP {
   Token lineWs_;
   /// The token returned by PP_next().
   Token tok_;
+  /// Whether what was read last, but for white space, is the end of the expansion of a macro
+  /// without a token in it (see TOKEN_FLAG_AFTER_EMPTY_MACRO). Meaningful until PP_next() returns
+  /// a token that is not white space.
+  bool afterEmptyMacro_;
 
   /// vector<PPCond>: the open conditionals, the innermost last (see PPInternal.h).
   VarSizeVector conds_;

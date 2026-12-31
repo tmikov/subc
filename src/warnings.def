@@ -98,8 +98,17 @@ WARNING_KIND(WARN_ALIGNOF_EXPR, EXT_WARN)
 WARNING_KIND(WARN_POINTER_ARITH, EXTENSION)
 /// The difference of two pointers to a type of size zero.
 WARNING_KIND(WARN_SUB_PTR_ZERO_SIZE, WARNING)
-/// A comparison as an operand of `&`, `^` or `|` without parentheses.
+/// A comparison as an operand of `&`, `^` or `|` without parentheses, or an assignment as a
+/// condition.
 WARNING_KIND(WARN_PARENTHESES, WARNING)
+/// `==` in parentheses of its own as a condition.
+WARNING_KIND(WARN_PARENTHESES_EQUALITY, WARNING)
+/// An `else` that belongs to an `if` which is the last thing in another one without `else`.
+WARNING_KIND(WARN_DANGLING_ELSE, WARNING)
+/// A `;` as a body on the line of the `)`.
+WARNING_KIND(WARN_EMPTY_BODY, WARNING)
+/// A `switch` that selects by a truth value.
+WARNING_KIND(WARN_SWITCH_BOOL, WARNING)
 /// `+` or `-` as an operand of a shift without parentheses.
 WARNING_KIND(WARN_SHIFT_OP_PARENTHESES, WARNING)
 /// `!x` as the left operand of a comparison or of `&`.

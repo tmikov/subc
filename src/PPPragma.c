@@ -310,6 +310,7 @@ void PP_pragmaOperator(PP *pp) {
     Token str;
     SMLoc rparen = NULL;
     if (readOperand(pp, &str, &rparen)) {
+      pp->afterEmptyMacro_ = false;
       bool openComment = false;
       lexDestringized(pp, &str, &openComment);
       // A run of `mark` is dropped quietly, a comment it leaves unterminated included.

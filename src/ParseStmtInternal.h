@@ -150,6 +150,16 @@ void Parser_skipStatement(Parser *p, bool takeSemi);
 /// \param name What Clang calls it.
 void Parser_finishWithSemi(Parser *p, Stmt *stmt, const char *name);
 
+/// The condition of a statement, in its parentheses.
+typedef struct ParsedCondition {
+  /// The condition, or what stands for it after an error.
+  Expr *expr;
+  /// Where its last token starts; of one that is not there, the `(`.
+  SMLoc endLoc;
+  /// The `)`; NULL if an error left none.
+  SMLoc rParenLoc;
+} ParsedCondition;
+
 /// Parse the condition of `if` or `while`, or what a `switch` selects by, in its parentheses, as
 /// Clang's ParseParenExprOrCondition() does: after an error that leaves nothing of it, the
 /// statement goes on if the `)` follows; each `)` too many is `extraneous ')' after condition,
@@ -158,9 +168,9 @@ void Parser_finishWithSemi(Parser *p, Stmt *stmt, const char *name);
 /// \param p The parser.
 /// \param kwLoc The keyword.
 /// \param kind STMT_IF, STMT_WHILE or STMT_SWITCH.
-/// \param cond Receives the condition.
+/// \param cond Receives the condition, unless nothing is left of the statement.
 /// \return false if nothing is left of the statement: the rest was skipped past the next `;`.
-bool Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, Expr **cond);
+bool Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, ParsedCondition *cond);
 
 /// Parse what follows the body of a `do`: `while ( c ) ;`. Without the `while`, Clang's `expected
 /// 'while' in do/while loop` with the note `to match this 'do'`, and the rest is skipped past the

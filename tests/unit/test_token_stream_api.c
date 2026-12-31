@@ -413,6 +413,63 @@ static void test_declaration_pragma(void) {
   TEST_PASS();
 }
 
+/// The tokens right after a macro that expands to nothing, whichever of them the lookahead has.
+static void test_after_empty_macro(void) {
+  static const struct {
+    const char *src;
+    /// For each token whether it is marked: `y` or `n`.
+    const char *marks;
+  } cases[] = {
+      {"a E b E E c E\n\n d", "nyyy"},
+      {"E a E", "y"},
+      {"E ID(a) b", "nn"},
+      {"ID(E a) ID(a E) b", "nnn"},
+      {"ID() a ID(E) b TWO c", "yyn"},
+      // The name of a function-like macro that is not invoked, which is not marked: the token after
+      // it is read before it is returned.
+      {"E ID a ID E b", "nnny"},
+      {"a ID E E b E ID c", "nnynn"},
+      {"E \"a\" E \"b\" E c", "yy"},
+      {"E 1 E 'a' E int", "yyy"},
+      {"E\n#define X\n a", "n"},
+      {"E\n#pragma pack(1)\n a", "nn"},
+      {"E\n#include \"empty.h\"\n a", "n"},
+      {"\n#include \"macro.h\"\n a", "y"},
+  };
+  static const PPTestFile files[] = {
+      {"empty.h", "\n", 0, false, false, NULL},
+      {"macro.h", "E\n", 0, false, false, NULL},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    for (unsigned ahead = 0; ahead < TOKEN_STREAM_LOOKAHEAD; ++ahead) {
+      StringBuffer src;
+      StringBuffer_init(&src);
+      StringBuffer_append(&src, "#define E\n#define ID(x) x\n#define TWO E E\n");
+      StringBuffer_append(&src, cases[i].src);
+      StreamFixture f;
+      StreamFixture_initWithFiles(&f, NULL, files, 2, true, src.data);
+      char marks[16];
+      size_t count = 0;
+      for (;;) {
+        if (TokenStream_peek(&f.ts, 0)->kind != CTOK_PRAGMA_PACK)
+          TokenStream_peek(&f.ts, ahead);
+        const CToken *tok = TokenStream_next(&f.ts);
+        if (tok->kind == TOK_EOF)
+          break;
+        TEST_ASSERT(count + 1 < sizeof(marks), "few tokens");
+        marks[count++] = tok->flags & CTOKEN_FLAG_AFTER_EMPTY_MACRO ? 'y' : 'n';
+      }
+      marks[count] = 0;
+      if (strcmp(marks, cases[i].marks) != 0)
+        printf("  %s: %s, not %s (%u)\n", cases[i].src, marks, cases[i].marks, ahead);
+      TEST_ASSERT(strcmp(marks, cases[i].marks) == 0, "the marked tokens");
+      StreamFixture_done(&f);
+      StringBuffer_done(&src);
+    }
+  }
+  TEST_PASS();
+}
+
 int test_token_stream_api_main(void) {
   printf("Running token stream interface tests...\n");
   PPFixture_runIsolated(test_peek, "lookahead");
@@ -433,6 +490,7 @@ int test_token_stream_api_main(void) {
   PPFixture_runIsolated(test_pragma_pack_unexpanded, "#pragma pack not expanded");
   PPFixture_runIsolated(test_line_start, "the first token of a line");
   PPFixture_runIsolated(test_declaration_pragma, "the pragmas taken as declarations");
+  PPFixture_runIsolated(test_after_empty_macro, "tokens after an empty macro");
   printf("All token stream interface tests passed!\n");
   return 0;
 }

@@ -63,13 +63,25 @@ static PPContext *pushContext(PP *pp, PPMacro *macro, VarSizeVector *toks) {
   return ctx;
 }
 
+/// \param toks vector<Token>: an expansion.
+/// \return whether there is nothing but white space in it.
+static bool isEmptyExpansion(const VarSizeVector *toks) {
+  for (size_t i = 0; i < toks->size; ++i) {
+    if (((const Token *)toks->data)[i].kind != TOK_WHITESPACE)
+      return false;
+  }
+  return true;
+}
+
 /// Pop the innermost context, enabling its macro again.
 ///
 /// \param pp The preprocessor (with a context).
 static void popContext(PP *pp) {
   PPContext *ctx = pp->ctx_;
-  if (ctx->macro)
+  if (ctx->macro) {
     ctx->macro->disabled = false;
+    pp->afterEmptyMacro_ = isEmptyExpansion(&ctx->tokens);
+  }
   pp->ctx_ = ctx->parent;
   VarSizeVector_done(&ctx->tokens);
   FixedSizePool_free(&pp->contextPool_, ctx);
