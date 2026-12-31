@@ -60,6 +60,9 @@ static const AnnotationRow kRows[] = {
     {"{ switch (x) { case 0: x++; @ case 1: ; } }", "."},
     {"{ switch (x) { case 0: (void)(x && x); @ case 1: ; } }", "."},
     {"{ switch (x) { case 0: __attribute__((fallthrough, fallthrough)); case 1: ; } }", ""},
+    // Behind a constant that subc does not compute; Clang never comes to the first one.
+    {"{ switch (x) { case 0: if (__builtin_bitreverse8(1)) return; @ x++; case 1: ; } }", "."},
+    {"{ switch (x) { case 0: if (__builtin_bitreverse8(1)) x++; @ x++; case 1: ; } }", "E"},
     // What runs may not, whatever is known of it before.
     {"{ switch (x) { case 0: @ x++; case 1: ; } }", "E"},
     {"{ switch (x) { case 0: @ (void)0; case 1: ; } }", "E"},

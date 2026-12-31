@@ -83,6 +83,7 @@ extern int test_sema_atomic_main(void);
 extern int test_sema_block_decl_main(void);
 extern int test_sema_switch_main(void);
 extern int test_sema_fallthrough_main(void);
+extern int test_flow_points_main(void);
 extern int test_sema_flow_main(void);
 extern int test_sema_flow_cond_main(void);
 extern int test_sema_unused_main(void);
@@ -199,6 +200,7 @@ static Test tests[] = {
     {"sema_block_decl", test_sema_block_decl_main},
     {"sema_switch", test_sema_switch_main},
     {"sema_fallthrough", test_sema_fallthrough_main},
+    {"flow_points", test_flow_points_main},
     {"sema_flow", test_sema_flow_main},
     {"sema_flow_cond", test_sema_flow_cond_main},
     {"sema_unused", test_sema_unused_main},

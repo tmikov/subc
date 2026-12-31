@@ -3,17 +3,22 @@
 /// graph of the function (its CFG, and the reachability of its blocks from the entry).
 ///
 /// The walk goes over the body in the order of execution. What it knows is where control has come
-/// from (Walk::at), a FlowPoint: the start of the function; a label, a loop or the end of an `if`,
-/// where the ways from several points meet; or nowhere, after a jump, a `return` or a call that
-/// does not return. Each node is marked with the point it is at when it is left (an expression,
-/// once its operands are evaluated) or come to (a statement). At the end of the walk the ways from
-/// the start are followed, those back too, and the marks say whether their points are reached.
+/// from (Walk::at), a FlowPoint (FlowPoints.h): the start of the function; a label, a loop or the
+/// end of an `if`, where the ways from several points meet; or nowhere, after a jump, a `return` or
+/// a call that does not return. Each node is marked with the point it is at when it is left (an
+/// expression, once its operands are evaluated) or come to (a statement). At the end of the walk
+/// the ways from the start are followed, those back too, and the marks say whether their points are
+/// reached.
 ///
 /// An `&&` or `||` that is the condition of an `if`, a `while`, a `for` or a `?:`, or an operand of
 /// another one, leads on in two ways, as true and as false (Walk::onTrue, Walk::onFalse), and is
 /// itself in no block of Clang's graph: `if (x && die()) S` never comes to S. Anywhere else the two
 /// ways meet again after it. Any other condition is a value, from which control goes on by both
 /// ways but the one that its truth excludes (SemaFlowCond.c).
+///
+/// A condition may be a constant for Clang whose value subc does not know (FLOW_NOT_COMPUTED). One
+/// of the two ways is excluded then, and the walk cannot tell which: both are choices. What is
+/// behind one of them is not said to be reached; what is behind both is (FlowFork).
 ///
 /// What Clang's graph does not contain is not walked and stays FLOW_NOT_MET: the operand of
 /// `sizeof`, but the bounds of a type name that is an array; the parts of `_Generic` and
@@ -26,21 +31,13 @@
 #include "SemaFlow.h"
 
 #include "Decl.h"
+#include "FlowPoints.h"
 #include "Init.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
 #include <assert.h>
 #include <string.h>
-
-/// A point of the function that several ways may lead to: POINT_NOWHERE, POINT_START, or the number
-/// of a FlowPointState. What comes after it, up to the next one, is at it.
-typedef size_t FlowPoint;
-
-/// Control never comes here.
-#define POINT_NOWHERE ((FlowPoint)0)
-/// The start of the function, and all that is known to be reached from it.
-#define POINT_START ((FlowPoint)1)
 
 /// How a node is walked.
 typedef enum FrameKind {
@@ -67,6 +64,9 @@ typedef struct FlowFrame {
   FrameKind kind;
   /// FRAME_LOGICAL: whether it leads on in two ways.
   bool isRouted;
+  /// FRAME_LOGICAL, FRAME_CONDITIONAL and `if`: whether the last one of Walk::forks is that of the
+  /// left operand or the condition.
+  bool hasFork;
   /// A loop: the start of each round.
   FlowPoint head;
   /// What waits for the rest of the node. FRAME_LOGICAL: where it is left after its left operand.
@@ -93,24 +93,15 @@ typedef struct FlowSwitch {
   FlowPoint toDefault;
 } FlowSwitch;
 
-/// No way.
-#define NO_WAY SIZE_MAX
-
-/// What is known of a point.
-typedef struct FlowPointState {
-  /// The last way from it, an index in Walk::ways, or NO_WAY.
-  size_t lastWay;
-  /// Whether it is reached; known once the walk is over.
-  bool isReached;
-} FlowPointState;
-
-/// A way from one point to another.
-typedef struct FlowWay {
-  /// Where it leads.
-  FlowPoint to;
-  /// The way from the same point before it, or NO_WAY.
-  size_t next;
-} FlowWay;
+/// A condition that is always true or always false, and nobody knows which, while the parts of its
+/// node after it are walked: the ways out of it are choices. The part after the one is an arm, then
+/// that after the other.
+typedef struct FlowFork {
+  /// From where control comes to one of the two ways for certain; POINT_NOWHERE if from nowhere.
+  FlowPoint base;
+  /// The arm that is walked.
+  FlowArm arm;
+} FlowFork;
 
 /// The state of a walk.
 typedef struct Walk {
@@ -129,13 +120,19 @@ typedef struct Walk {
   GrowableBuffer frames;
   /// The `switch`es being walked, FlowSwitch, the innermost last.
   GrowableBuffer switches;
-  /// The points, FlowPointState, by their numbers, and the ways between them, FlowWay.
-  GrowableBuffer points, ways;
+  /// The conditions that are not known around the nodes being walked, FlowFork, the innermost last.
+  GrowableBuffer forks;
+  /// The points and the ways between them.
+  FlowPoints points;
   /// Where the walk is.
   FlowPoint at;
   /// After an `&&` or `||` that leads on in two ways, or split(): where control leaves it as true,
   /// and as false.
   FlowPoint onTrue, onFalse;
+  /// Then too: whether choices lead there, and from where control comes to one of the two for
+  /// certain (POINT_NOWHERE if from nowhere, or if it comes to one that is known).
+  bool isFork;
+  FlowPoint base;
   /// Where control leaves the function by a `return` or a call that does not return.
   FlowPoint elsewhere;
   /// The index of the frame that a `break` leaves, and of the loop that a `continue` goes on with;
@@ -151,47 +148,11 @@ typedef struct Walk {
 // Points
 
 /// \param w The walk.
-/// \return a new point, to which no way leads yet.
-static FlowPoint newPoint(Walk *w) {
-  FlowPointState state = {NO_WAY, false};
-  GrowableBuffer_append(&w->points, &state, sizeof(state));
-  return w->points.used / sizeof(FlowPointState) - 1;
-}
-
-/// \param w The walk.
-/// \param point A point.
-/// \return what is known of it, valid until the next one is made.
-static FlowPointState *pointState(Walk *w, FlowPoint point) {
-  return (FlowPointState *)(void *)w->points.data + point;
-}
-
-/// Add a way.
-///
-/// \param w The walk.
-/// \param from Where it starts; from POINT_NOWHERE there is none.
-/// \param to Where it leads.
-static void addWay(Walk *w, FlowPoint from, FlowPoint to) {
-  if (from == POINT_NOWHERE || from == to)
-    return;
-  FlowPointState *state = pointState(w, from);
-  FlowWay way = {to, state->lastWay};
-  state->lastWay = w->ways.used / sizeof(FlowWay);
-  GrowableBuffer_append(&w->ways, &way, sizeof(way));
-}
-
-/// \param w The walk.
 /// \param a A point.
 /// \param b Another one.
 /// \return the point where the ways from the two meet.
 static FlowPoint join(Walk *w, FlowPoint a, FlowPoint b) {
-  if (a == b || b == POINT_NOWHERE || a == POINT_START)
-    return a;
-  if (a == POINT_NOWHERE || b == POINT_START)
-    return b;
-  FlowPoint both = newPoint(w);
-  addWay(w, a, both);
-  addWay(w, b, both);
-  return both;
+  return FlowPoints_join(&w->points, a, b);
 }
 
 /// Come to a point that there may be other ways to.
@@ -199,7 +160,7 @@ static FlowPoint join(Walk *w, FlowPoint a, FlowPoint b) {
 /// \param w The walk; it is at the point after it.
 /// \param point The point.
 static void comeTo(Walk *w, FlowPoint point) {
-  addWay(w, w->at, point);
+  FlowPoints_addWay(&w->points, w->at, point);
   if (w->at != POINT_START)
     w->at = point;
 }
@@ -210,7 +171,7 @@ static void comeTo(Walk *w, FlowPoint point) {
 static FlowPoint labelPoint(Walk *w, const Decl *label) {
   UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&w->labels, (uintptr_t)label, NULL);
   if (!entry->value)
-    entry->value = (void *)(uintptr_t)newPoint(w);
+    entry->value = (void *)(uintptr_t)FlowPoints_new(&w->points);
   return (FlowPoint)(uintptr_t)entry->value;
 }
 
@@ -239,34 +200,16 @@ static void mark(Walk *w, const void *node) {
   entry->value = (void *)(uintptr_t)(point + 1);
 }
 
-/// Follow the ways from the start of the function.
-///
-/// \param w The walk, which is over; FlowPointState::isReached is set.
-static void findReached(Walk *w) {
-  // The points reached whose ways are still to be followed.
-  GrowableBuffer left;
-  GrowableBuffer_init(&left, 16 * sizeof(FlowPoint));
-  FlowPoint point = POINT_START;
-  pointState(w, point)->isReached = true;
-  GrowableBuffer_append(&left, &point, sizeof(point));
-  while (left.used) {
-    left.used -= sizeof(point);
-    memcpy(&point, left.data + left.used, sizeof(point));
-    const FlowWay *ways = (const FlowWay *)(const void *)w->ways.data;
-    for (size_t i = pointState(w, point)->lastWay; i != NO_WAY; i = ways[i].next) {
-      FlowPointState *to = pointState(w, ways[i].to);
-      if (to->isReached)
-        continue;
-      to->isReached = true;
-      GrowableBuffer_append(&left, &ways[i].to, sizeof(point));
-    }
-  }
-  GrowableBuffer_done(&left);
+/// \param w The walk, whose ways were followed.
+/// \param point A point.
+/// \return whether control comes to it for certain.
+static bool isReached(const Walk *w, FlowPoint point) {
+  return FlowPoints_reach(&w->points, point) == REACHED_SURELY;
 }
 
 /// Say of each node of interest whether it is reached.
 ///
-/// \param w The walk, after findReached(); its marks become FlowMarks.
+/// \param w The walk, whose ways were followed; its marks become FlowMarks.
 static void finishMarks(Walk *w) {
   UintptrVoidTableIterator it;
   UintptrVoidTable_createIterator(w->marks, &it);
@@ -274,27 +217,92 @@ static void finishMarks(Walk *w) {
     uintptr_t value = (uintptr_t)entry->value;
     if (value != FLOW_NOT_MET)
       entry->value =
-          (void *)(uintptr_t)(pointState(w, (FlowPoint)value - 1)->isReached ? FLOW_REACHED
-                                                                             : FLOW_DEAD);
+          (void *)(uintptr_t)(isReached(w, (FlowPoint)value - 1) ? FLOW_REACHED : FLOW_DEAD);
   }
 }
 
 /// Leave a condition that is a value by the ways its truth allows.
 ///
-/// \param w The walk, after the condition; Walk::onTrue and Walk::onFalse are set.
+/// \param w The walk, after the condition; Walk::onTrue, Walk::onFalse, Walk::isFork and Walk::base
+///   are set.
 /// \param truth What it is.
 static void split(Walk *w, FlowTruth truth) {
+  w->isFork = truth == FLOW_NOT_COMPUTED;
+  w->base = w->at;
   w->onTrue = truth == FLOW_FALSE ? POINT_NOWHERE : w->at;
   w->onFalse = truth == FLOW_TRUE ? POINT_NOWHERE : w->at;
+  if (w->isFork) {
+    w->onTrue = FlowPoints_choose(&w->points, w->at);
+    w->onFalse = FlowPoints_choose(&w->points, w->at);
+  }
 }
 
 /// Leave a condition that is a value by the ways that what it is allows.
 ///
-/// \param w The walk, after the condition; Walk::onTrue and Walk::onFalse are set.
+/// \param w The walk, after the condition; what split() sets is set.
 /// \param e The condition.
 static void splitBy(Walk *w, const Expr *e) {
   // What it is does not matter where control does not come.
   split(w, w->at != POINT_NOWHERE ? FlowTruths_ask(&w->truths, e) : FLOW_UNKNOWN);
+}
+
+// ---------------------------------------------------------------------------------------------
+// What is behind a condition that is not known
+
+/// Go on with the first of the two parts that a condition leads to.
+///
+/// \param w The walk, at the start of the part, Walk::isFork and Walk::base those of the condition.
+/// \param f The frame of the node, of which FlowFrame::hasFork is set.
+static void enterFirstArm(Walk *w, FlowFrame *f) {
+  f->hasFork = w->isFork;
+  if (!w->isFork)
+    return;
+  FlowFork fork = {w->base, FlowPoints_openArm(&w->points, w->at)};
+  GrowableBuffer_append(&w->forks, &fork, sizeof(fork));
+  w->at = fork.arm.start;
+}
+
+/// \param w The walk.
+/// \return the innermost fork.
+static FlowFork *innermostFork(Walk *w) {
+  assert(w->forks.used && "a node with a fork");
+  return (FlowFork *)(void *)(w->forks.data + w->forks.used) - 1;
+}
+
+/// Go on with the other part, once the first one was walked.
+///
+/// \param w The walk, at the end of the first part.
+/// \param f The frame of the node; FlowFrame::after is where the other part starts, then where the
+///   first one ends.
+static void enterSecondArm(Walk *w, FlowFrame *f) {
+  FlowPoint otherwise = f->after;
+  f->after = w->at;
+  w->at = otherwise;
+  if (!f->hasFork)
+    return;
+  FlowFork *fork = innermostFork(w);
+  if (!FlowPoints_alwaysComesTo(&w->points, fork->arm, f->after))
+    fork->base = POINT_NOWHERE;
+  FlowPoints_closeArm(&w->points, fork->arm);
+  fork->arm = FlowPoints_openArm(&w->points, w->at);
+  w->at = fork->arm.start;
+}
+
+/// Leave the node, once both parts were walked.
+///
+/// \param w The walk, at the end of the second part.
+/// \param f The frame of the node.
+static void leaveArms(Walk *w, const FlowFrame *f) {
+  FlowPoint end = w->at;
+  w->at = join(w, end, f->after);
+  if (!f->hasFork)
+    return;
+  const FlowFork *fork = innermostFork(w);
+  // Where control comes out of both, it does not matter which one it takes.
+  if (FlowPoints_alwaysComesTo(&w->points, fork->arm, end))
+    FlowPoints_addWay(&w->points, fork->base, w->at);
+  FlowPoints_closeArm(&w->points, fork->arm);
+  w->forks.used -= sizeof(FlowFork);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -321,7 +329,16 @@ static size_t frameCount(const Walk *w) {
 /// \param isRouted FlowFrame::isRouted.
 static void push(Walk *w, FrameKind kind, const void *node, bool isRouted) {
   FlowFrame f = {
-      node, kind, isRouted, POINT_NOWHERE, POINT_NOWHERE, POINT_NOWHERE, 0, NO_FRAME, NO_FRAME};
+      node,
+      kind,
+      isRouted,
+      false,
+      POINT_NOWHERE,
+      POINT_NOWHERE,
+      POINT_NOWHERE,
+      0,
+      NO_FRAME,
+      NO_FRAME};
   GrowableBuffer_append(&w->frames, &f, sizeof(f));
 }
 
@@ -362,7 +379,7 @@ static void pushCondition(Walk *w, const Expr *e) {
     pushValue(w, inner);
 }
 
-/// Leave a condition: Walk::onTrue and Walk::onFalse are set.
+/// Leave a condition: what split() sets is set.
 ///
 /// \param w The walk, after pushCondition() of \p e.
 /// \param e The condition.
@@ -400,20 +417,24 @@ static bool isBuiltin(Sema *s, const Decl *callee, const char *name) {
 
 /// \param s The state.
 /// \param call A call.
-/// \return whether it does not return: by the type of what is called, by its declaration, or as
-///   `__builtin_assume()` of what is always false.
-static bool isNoReturnCall(Sema *s, const Expr *call) {
+/// \return FLOW_TRUE if it does not return: by the type of what is called, by its declaration, or
+///   as `__builtin_assume()` of what is always false; FLOW_NOT_COMPUTED if that is a constant that
+///   is not known; otherwise FLOW_FALSE.
+static FlowTruth neverReturns(Sema *s, const Expr *call) {
   QualType type = QualType_canonical(call->u.call.callee->type);
   if (QualType_kind(type) == TY_POINTER)
     type = PointerType_pointee(type);
   if (Type_isNoReturn(type.type))
-    return true;
+    return FLOW_TRUE;
   const Decl *callee = Expr_calleeDecl(call);
   if (!callee || callee->kind != DECL_FUNCTION)
-    return false;
-  return Decl_isNoReturn(callee) ||
-      (call->u.call.argCount && isBuiltin(s, callee, "__builtin_assume") &&
-       Sema_foldsToFalse(s, call->u.call.args[0]));
+    return FLOW_FALSE;
+  if (Decl_isNoReturn(callee))
+    return FLOW_TRUE;
+  if (!call->u.call.argCount || !isBuiltin(s, callee, "__builtin_assume"))
+    return FLOW_FALSE;
+  FlowTruth assumed = Sema_constantTruth(s, call->u.call.args[0]);
+  return assumed == FLOW_FALSE ? FLOW_TRUE : assumed == FLOW_NOT_COMPUTED ? assumed : FLOW_FALSE;
 }
 
 /// Walk the operands of a call: what is called, then the arguments. An atomic operation, a node of
@@ -537,8 +558,17 @@ static bool stepExpr(Walk *w, const FlowFrame *f) {
     return false;
   }
   mark(w, e);
-  if (e->kind == EXPR_CALL && isNoReturnCall(w->s, e))
-    leaveFunction(w);
+  if (e->kind == EXPR_CALL) {
+    FlowTruth never = neverReturns(w->s, e);
+    if (never == FLOW_TRUE) {
+      leaveFunction(w);
+    } else if (never == FLOW_NOT_COMPUTED) {
+      split(w, never);
+      w->at = w->onTrue;
+      leaveFunction(w);
+      w->at = w->onFalse;
+    }
+  }
   return true;
 }
 
@@ -546,8 +576,8 @@ static bool stepExpr(Walk *w, const FlowFrame *f) {
 ///
 /// \param w The walk.
 /// \param f Its frame.
-/// \return whether it is done; then Walk::onTrue and Walk::onFalse are set if it leads on in two
-///   ways, and otherwise Walk::at.
+/// \return whether it is done; then what split() sets is set if it leads on in two ways, and
+///   otherwise Walk::at.
 static bool stepLogical(Walk *w, FlowFrame *f) {
   const Expr *e = f->node;
   bool isOr = e->u.binary.op == EXPR_OP_LOR;
@@ -561,6 +591,7 @@ static bool stepLogical(Walk *w, FlowFrame *f) {
     finishCondition(w, lhs);
     f->after = isOr ? w->onTrue : w->onFalse;
     w->at = isOr ? w->onFalse : w->onTrue;
+    enterFirstArm(w, f);
     pushCondition(w, rhs);
     return false;
   }
@@ -568,17 +599,31 @@ static bool stepLogical(Walk *w, FlowFrame *f) {
     FlowTruth truth = FLOW_UNKNOWN;
     if (f->isRouted && w->at != POINT_NOWHERE) {
       truth = FlowTruths_ask(&w->truths, rhs);
-      if (truth == FLOW_UNKNOWN)
+      // Where the right operand is evaluated, the left one decides nothing.
+      if (truth == FLOW_UNKNOWN && FlowTruths_ask(&w->truths, e) != FLOW_NOT_COMPUTED)
         truth = FlowTruths_ask(&w->truths, e);
     }
     split(w, truth);
   }
-  if (isOr)
-    w->onTrue = join(w, w->onTrue, f->after);
-  else
-    w->onFalse = join(w, w->onFalse, f->after);
+  // Where the left operand alone leads too.
+  FlowPoint *both = isOr ? &w->onTrue : &w->onFalse;
+  FlowPoint ofRight = *both;
+  *both = join(w, ofRight, f->after);
+  if (f->hasFork) {
+    // Control comes to one of the ways out if it comes to the end of the right operand whenever it
+    // comes to the start, and to the one that both operands lead to if it always may from there.
+    const FlowFork *fork = innermostFork(w);
+    if (FlowPoints_alwaysComesTo(&w->points, fork->arm, ofRight))
+      FlowPoints_addWay(&w->points, fork->base, *both);
+    w->base = FlowPoints_alwaysComesTo(&w->points, fork->arm, w->base) ? fork->base : POINT_NOWHERE;
+    w->isFork = true;
+    FlowPoints_closeArm(&w->points, fork->arm);
+    w->forks.used -= sizeof(FlowFork);
+  }
   if (!f->isRouted) {
     w->at = join(w, w->onTrue, w->onFalse);
+    if (w->isFork)
+      FlowPoints_addWay(&w->points, w->base, w->at);
     mark(w, e);
   }
   return true;
@@ -592,7 +637,6 @@ static bool stepLogical(Walk *w, FlowFrame *f) {
 static bool stepConditional(Walk *w, FlowFrame *f) {
   const Expr *e = f->node;
   const Expr *cond = e->u.conditional.cond;
-  bool truth;
   switch (f->step) {
   case 0:
     // That of GNU `a ?: b` is a value, of which the constant evaluator alone knows.
@@ -604,23 +648,19 @@ static bool stepConditional(Walk *w, FlowFrame *f) {
   case 1:
     if (!e->u.conditional.omitted)
       finishCondition(w, cond);
-    else if (w->at != POINT_NOWHERE && Sema_foldTruth(w->s, cond, &truth))
-      split(w, truth ? FLOW_TRUE : FLOW_FALSE);
     else
-      split(w, FLOW_UNKNOWN);
+      split(w, w->at != POINT_NOWHERE ? Sema_constantTruth(w->s, cond) : FLOW_UNKNOWN);
     f->after = w->onFalse;
     w->at = w->onTrue;
+    enterFirstArm(w, f);
     pushValue(w, e->u.conditional.lhs);
     return false;
-  case 2: {
-    FlowPoint otherwise = f->after;
-    f->after = w->at;
-    w->at = otherwise;
+  case 2:
+    enterSecondArm(w, f);
     pushValue(w, e->u.conditional.rhs);
     return false;
-  }
   default:
-    w->at = join(w, w->at, f->after);
+    leaveArms(w, f);
     mark(w, e);
     return true;
   }
@@ -722,7 +762,7 @@ static void pushStmt(Walk *w, const Stmt *st) {
 /// \param f The frame of the loop, the innermost.
 static void enterLoop(Walk *w, FlowFrame *f) {
   if (w->at != POINT_START)
-    comeTo(w, newPoint(w));
+    comeTo(w, FlowPoints_new(&w->points));
   f->head = w->at;
   f->outerBreakable = w->breakable;
   f->outerLoop = w->loop;
@@ -734,7 +774,7 @@ static void enterLoop(Walk *w, FlowFrame *f) {
 /// \param w The walk, where control goes on to the next round.
 /// \param f The frame of the loop.
 static void leaveLoop(Walk *w, const FlowFrame *f) {
-  addWay(w, w->at, f->head);
+  FlowPoints_addWay(&w->points, w->at, f->head);
   w->at = f->after;
   w->breakable = f->outerBreakable;
   w->loop = f->outerLoop;
@@ -816,17 +856,15 @@ static bool stepIf(Walk *w, FlowFrame *f) {
     finishCondition(w, st->u.ifElse.cond);
     f->after = w->onFalse;
     w->at = w->onTrue;
+    enterFirstArm(w, f);
     pushStmt(w, st->u.ifElse.then);
     return false;
-  case 2: {
-    FlowPoint otherwise = f->after;
-    f->after = w->at;
-    w->at = otherwise;
+  case 2:
+    enterSecondArm(w, f);
     pushStmt(w, st->u.ifElse.otherwise);
     return false;
-  }
   default:
-    w->at = join(w, w->at, f->after);
+    leaveArms(w, f);
     return true;
   }
 }
@@ -964,7 +1002,7 @@ static bool stepStmt(Walk *w, FlowFrame *f) {
       pushStmt(w, st->u.label.body);
     return !entering;
   case STMT_GOTO:
-    addWay(w, w->at, labelPoint(w, st->u.label.decl));
+    FlowPoints_addWay(&w->points, w->at, labelPoint(w, st->u.label.decl));
     w->at = POINT_NOWHERE;
     return true;
   case STMT_BREAK: {
@@ -1039,9 +1077,8 @@ void Sema_analyzeFlow(
   GrowableBuffer_init(&w.frames, 32 * sizeof(FlowFrame));
   UintptrVoidTable_init(&w.labels);
   UintptrVoidTable_init(&w.shared);
-  // POINT_NOWHERE and POINT_START.
-  newPoint(&w);
-  w.at = newPoint(&w);
+  FlowPoints_init(&w.points);
+  w.at = POINT_START;
   pushStmt(&w, body);
   while (w.frames.used) {
     size_t top = frameCount(&w) - 1;
@@ -1056,15 +1093,16 @@ void Sema_analyzeFlow(
       *frameAt(&w, top) = f;
     }
   }
-  findReached(&w);
+  assert(!w.forks.used && "each was left");
+  FlowPoints_follow(&w.points);
   finishMarks(&w);
-  result->reachesEnd = pointState(&w, w.at)->isReached;
-  result->leavesElsewhere = pointState(&w, w.elsewhere)->isReached;
+  result->reachesEnd = isReached(&w, w.at);
+  result->leavesElsewhere = FlowPoints_reach(&w.points, w.elsewhere) != REACHED_NEVER;
   FlowTruths_done(&w.truths);
   GrowableBuffer_done(&w.frames);
   GrowableBuffer_done(&w.switches);
-  GrowableBuffer_done(&w.points);
-  GrowableBuffer_done(&w.ways);
+  GrowableBuffer_done(&w.forks);
+  FlowPoints_done(&w.points);
   UintptrVoidTable_done(&w.labels);
   UintptrVoidTable_done(&w.shared);
 }

@@ -8,6 +8,9 @@
 /// equal to; `|` with a constant that is not 0. The rest is the constant evaluator's. An operator
 /// `&&` or `||` that these rules do not decide is unknown: the evaluator is not asked, though it
 /// might know.
+///
+/// A constant for Clang whose value subc does not know, as the condition or as an operand, leaves
+/// open what the condition is, unless the other operand decides (FLOW_NOT_COMPUTED).
 
 #include "SemaExprInternal.h"
 #include "SemaFlow.h"
@@ -213,6 +216,14 @@ static bool isZero(Sema *s, const Expr *e) {
       Sema_foldsToFalse(s, e);
 }
 
+/// \param s The state.
+/// \param e An operand of `*` or `&`.
+/// \return whether it may be a constant whose value is not known, and that be 0.
+static bool mayBeUnknownZero(Sema *s, const Expr *e) {
+  return QualType_isIntegerType(QualType_valueType(e->type)) &&
+      Sema_hasUnknownValue(s, e, FOLD_SIDE_EFFECTS);
+}
+
 /// A comparison of something with a constant, the constant on the right.
 typedef struct Comparison {
   /// What is compared.
@@ -404,6 +415,8 @@ static FlowTruth plainTruth(Sema *s, const Expr *e) {
     if (op == EXPR_OP_MUL || op == EXPR_OP_AND) {
       if (isZero(s, e->u.binary.lhs) || isZero(s, e->u.binary.rhs))
         truth = FLOW_FALSE;
+      else if (mayBeUnknownZero(s, e->u.binary.lhs) || mayBeUnknownZero(s, e->u.binary.rhs))
+        truth = FLOW_NOT_COMPUTED;
     } else if (op == EXPR_OP_EQ || op == EXPR_OP_NE) {
       truth = equalityTruth(s, e);
     } else if (ExprOp_isComparison(op)) {
@@ -412,10 +425,14 @@ static FlowTruth plainTruth(Sema *s, const Expr *e) {
       truth = bitwiseOrTruth(s, e);
     }
   }
+  return truth == FLOW_UNKNOWN ? Sema_constantTruth(s, e) : truth;
+}
+
+FlowTruth Sema_constantTruth(Sema *s, const Expr *cond) {
   bool value;
-  if (truth == FLOW_UNKNOWN && Sema_foldTruth(s, e, &value))
-    truth = truthOf(value);
-  return truth;
+  if (Sema_foldTruth(s, cond, &value))
+    return truthOf(value);
+  return Sema_hasUnknownValue(s, cond, FOLD_SIDE_EFFECTS) ? FLOW_NOT_COMPUTED : FLOW_UNKNOWN;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -470,6 +487,8 @@ static bool finishLogical(Sema *s, LogicalFrame *f, FlowTruth operand, FlowTruth
     return false;
   } else if (f->left == FLOW_UNKNOWN && operand == FLOW_UNKNOWN) {
     *out = pairTruth(s, f->e);
+  } else if (f->left == FLOW_NOT_COMPUTED || operand == FLOW_NOT_COMPUTED) {
+    *out = FLOW_NOT_COMPUTED;
   } else {
     *out = f->left == FLOW_UNKNOWN ? FLOW_UNKNOWN : operand;
   }

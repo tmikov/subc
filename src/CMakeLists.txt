@@ -99,6 +99,7 @@ add_library(c99core STATIC
     SemaSideEffects.c
     SemaField.c
     SemaFallthrough.c
+    FlowPoints.c
     SemaFlow.c
     SemaFlowCond.c
     SemaFunction.c

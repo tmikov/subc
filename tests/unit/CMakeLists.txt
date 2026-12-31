@@ -30,6 +30,7 @@ add_executable(all_tests
     test_sema_block_decl.c
     test_sema_switch.c
     test_sema_fallthrough.c
+    test_flow_points.c
     test_sema_flow.c
     test_sema_flow_cond.c
     test_sema_unused.c
@@ -226,6 +227,7 @@ add_test(NAME sema_atomic COMMAND all_tests sema_atomic)
 add_test(NAME sema_block_decl COMMAND all_tests sema_block_decl)
 add_test(NAME sema_switch COMMAND all_tests sema_switch)
 add_test(NAME sema_fallthrough COMMAND all_tests sema_fallthrough)
+add_test(NAME flow_points COMMAND all_tests flow_points)
 add_test(NAME sema_flow COMMAND all_tests sema_flow)
 add_test(NAME sema_flow_cond COMMAND all_tests sema_flow_cond)
 add_test(NAME sema_unused COMMAND all_tests sema_unused)

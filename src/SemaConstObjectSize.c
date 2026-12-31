@@ -403,11 +403,11 @@ void SemaConst_objectSizeNode(
     NodeResult *r) {
   const NodeResult *type = &kids[0], *address = &kids[1];
   uint64_t size;
+  TreeRef operand = {.sort = TREE_EXPR, .node = e->u.call.args[0]};
   SemaConst_noValue(r);
   if (type->hasValue && type->value.kind == CONST_VALUE_INT && ConstValue_isKnown(&type->value) &&
       ConstValue_int(&type->value).lo <= 3) {
     unsigned t = (unsigned)ConstValue_int(&type->value).lo;
-    TreeRef operand = {.sort = TREE_EXPR, .node = e->u.call.args[0]};
     if (address->hasValue && address->value.kind == CONST_VALUE_ADDRESS) {
       const ConstAddress *a = &address->value.u.a;
       r->hasValue = true;
@@ -423,6 +423,10 @@ void SemaConst_objectSizeNode(
       r->hasValue = true;
       size = t & 2 ? 0 : UINT64_MAX;
     }
+  } else if (type->hasValue ? !ConstValue_isKnown(&type->value) : type->notComputed) {
+    // Of an address that has no value either, Clang may still know what it says of side effects.
+    r->notComputed = !address->hasValue && !address->notComputed &&
+        Sema_hasSideEffects(ev->s, operand, SIDE_EFFECTS_POSSIBLE);
   }
   if (!r->hasValue) {
     SemaConst_recordFailure(ev, evaluated, e->loc);
