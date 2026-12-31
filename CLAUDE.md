@@ -8,8 +8,8 @@ definitions, arrays of variable length), statements and the whole expression gra
 (Clang's builtins, constant expressions, static initializers), with Clang's diagnostics and what it
 leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
 of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
-`not supported yet` (an error); of Clang's warnings that are on by default, those about uses of
-deprecated declarations and `nonnull` are missing. No code is generated.
+`not supported yet` (an error); of Clang's warnings that are on by default, those about `nonnull`
+are missing. No code is generated.
 
 ## Working directory
 
@@ -289,7 +289,10 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaFunction.c` (`SemaFunction.h`) the checks of `main` and of the parameters of a function
   definition, the start and the end of a body, and Clang's warnings if control comes to that end
   and must not, `SemaUse.c` the uses of functions and objects,
-  and Clang's warnings about functions used and not defined, `SemaAttr.c` what attributes give
+  and Clang's warnings about functions used and not defined, `SemaAvailability.c`
+  (`SemaAvailability.h`) the uses of deprecated and unavailable declarations, which wait until the
+  declaration they are in is made (each new place that parses a declaration needs a `DeclUses`),
+  `SemaAttr.c` what attributes give
   declarations, `SemaAttrCheck.c` what any of them can be on and the number of their arguments,
   `SemaAttrEntity.c` those that say how an object or a function is linked, called or generated
   (`alias`, `section`, `weak`, `cleanup`, `pure`), `SemaAttrTag.c` those of structures, unions and
@@ -391,7 +394,7 @@ cmake --build cmake-build-debug --target gen-templates
   on the layouts and the declared types of the translation unit, for a reference compiler, and its
   bit-field objects, two test outputs of the driver), `DiagRecorder` (a `SourceMgr` observer that
   records diagnostics and reports them again, for the elements of a GNU range, with the warnings
-  that wait among them) and `Parser`
+  and the uses that wait among them, each kind apart) and `Parser`
   (recursive descent over the token stream:
   `Parser.c` the one consumption function, `#pragma pack` applied where Clang applies it, the
   bracket limit per kind and skipping, `ParseDecl.c` declaration specifiers, `ParseDeclarator.c`
