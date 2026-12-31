@@ -7,19 +7,24 @@ the real ones write.
 
 subc's -E writes the C file after a line marker with its name alone; for the trees of such a text
 subc writes the file NAME.trees and Clang NAME.clang-VERSION.json, both of the directory FAKE_DIR.
-VERSION is that of the macros it tells, FAKE_VERSION: `18` (without it) or another number, `apple`,
-`gcc`, or `none`, which fails. What else they do is in FAKE_SUBC and FAKE_CLANG, each with words for
-the run that writes the trees (after `E:` for subc's -E): `status=N`, `stderr=TEXT` with `_` for a
-space, `signal=NAME`, `sleep=SECONDS`, `lines=N` (no more than the first N lines). With
-FAKE_SANITIZER subc starts only without the limit of the address space. FAKE_ONLY is the one input
-that FAKE_SUBC and FAKE_CLANG are for, all if it is not there. They log each run of theirs that is
-no question about themselves in FAKE_LOG.
+VERSION is that of the macros it tells, FAKE_VERSION: `18` (without it) or another number,
+`apple-N`, `gcc`, or `none`, which fails; it writes the file of 18 for a version that has none. What
+else they do is in FAKE_SUBC and FAKE_CLANG, each with words for the run that writes the trees
+(after `E:` for subc's -E): `status=N`, `stderr=TEXT` with `_` for a space, `signal=NAME`,
+`sleep=SECONDS`, `lines=N` (no more than the first N lines). With FAKE_SANITIZER subc starts only
+without the limit of the address space. FAKE_ONLY is the one input that FAKE_SUBC and FAKE_CLANG are
+for, all if it is not there. They log each run of theirs that is no question about themselves in
+FAKE_LOG.
 
     fake_tree_tools.py --capture DIR --subc SUBC --clang CLANG...
 
 writes these files for each C file in DIR, for each CLANG, for x86-64 Linux but for the files that
 CAPTURED_FOR names. Of Clang's output only the places that tell the file of a declaration are kept
 (all of them for the files of ALL_PLACES), and its ids are numbered.
+Of Apple's clang there are two, NAME.clang-apple-21.json. That of apple.c is not written by this: it
+is a part of what the real one wrote on a Mac. That of vla_folded.c is written here, and is not
+Apple's: it is what the first CLANG makes of the C file with the changes of FOLDED, the numbers for
+which Apple's takes the bounds.
 """
 
 import os
@@ -36,7 +41,10 @@ TEXT_NAME = "@TEXT@"
 # The files whose captures keep every place.
 ALL_PLACES = ("files", "project", "project_new")
 # {capture: its target}, where it is not the usual one.
-CAPTURED_FOR = {"va_list": "aarch64-linux-gnu"}
+CAPTURED_FOR = {"va_list": "aarch64-linux-gnu", "apple": "arm64-apple-macos"}
+# {capture: [(a bound in the C file, that bound as Apple's clang has it with `-std=gnu11`)]}.
+FOLDED = {"vla_folded": [("[k]", "[3]"), ("[k + ONE]", "[4]"), ("[(1, 2)]", "[2]"), ("[u]", "[3]"),
+                     ("b[size]", "b[3]"), ("[size]", "[5]")]}
 
 
 def behave(words):
@@ -132,19 +140,20 @@ def play_clang(args):
         macros = ["__x86_64__ 1" if target.startswith("x86") else "__aarch64__ 1",
                   "__APPLE__ 1" if "apple" in target else "__linux__ 1", "__GNUC__ 4"]
         if version != "gcc":
-            # A number that LLVM's have too.
-            number = "18" if version == "apple" else version
+            number = version.replace("apple-", "")
             macros += ["__clang__ 1", f"__clang_major__ {number}", "__clang_minor__ 1"]
-        if version == "apple":
-            macros.append("__apple_build_version__ 18000099")
+        if version.startswith("apple-"):
+            macros.append(f"__apple_build_version__ {number}000099")
         print("".join(f"#define {m}\n" for m in macros), end="")
         return 0
     log("clang", args)
     words = words_for("FAKE_CLANG", name_of(args[-1]))
     if "-ast-dump=json" not in args:
         return behave(words)[0]
-    known = version if version in ("18", "23") else "18"
-    return write_captured(f".clang-{known}.json", args[-1], words)
+    end = f".clang-{version}.json"
+    if not os.path.exists(os.path.join(os.environ["FAKE_DIR"], name_of(args[-1]) + end)):
+        end = ".clang-18.json"
+    return write_captured(end, args[-1], words)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -174,6 +183,7 @@ def without_places(j, depth=0):
 def capture(directory, subc, clangs):
     """Write the outputs of the real programs for the C files of directory."""
     # Not for the programs that are played, which start hundreds of times.
+    import functools  # pylint: disable=import-outside-toplevel
     import json  # pylint: disable=import-outside-toplevel
     import subprocess  # pylint: disable=import-outside-toplevel
 
@@ -186,13 +196,20 @@ def capture(directory, subc, clangs):
         target = CAPTURED_FOR.get(name, "x86_64-linux-gnu")
         options = [f"--target={target}", "-w", "-fsyntax-only"]
         try:
-            preprocessed = run([subc, options[0], "-E", f"{base}.c"])
+            preprocessed = run([subc, options[0], "-E", f"{base}.c"]).replace(
+                directory.rstrip("/") + "/", "")
             with open(text, "w", encoding="utf-8") as f:
-                f.write(preprocessed.replace(directory.rstrip("/") + "/", ""))
+                f.write(preprocessed)
             with open(f"{base}.trees", "w", encoding="utf-8") as f:
                 f.write(run([subc] + options + ["-undef", "-Xsubc-dump-trees", text]))
-            for clang in clangs:
-                version = re.search(r"version (\d+)", run([clang, "--version"])).group(1)
+            runs = [(clang, re.search(r"version (\d+)", run([clang, "--version"])).group(1), [])
+                    for clang in clangs]
+            if name in FOLDED:
+                runs.append((clangs[0], "apple-21", FOLDED[name]))
+            for clang, version, changes in runs:
+                with open(text, "w", encoding="utf-8") as f:
+                    f.write(functools.reduce(lambda t, change: t.replace(*change), changes,
+                                             preprocessed))
                 out = json.loads(run([clang] + options + [
                     "-x", "cpp-output", "-std=gnu11", "-Xclang", "-ast-dump=json", text]))
                 if name not in ALL_PLACES:

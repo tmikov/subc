@@ -37,7 +37,7 @@ at least one must be an input. A file of --list has an input per line, the path 
 a pattern) relative to that file, and after it, where they are not the usual ones:
 
     targets=NAME,...  the only targets it is for
-    clang=N,...       the only versions of Clang it is for
+    clang=N,...       the only versions of Clang it is for, `apple-21` for Apple's
     refuses=subc:"TEXT"   subc must refuse the preprocessed file, or `clang:` Clang; a word for
                       each of the two if both must. Its first error must have TEXT in its message
                       and be at a place of the input; then nothing is compared
@@ -51,9 +51,10 @@ being what the report says:
     TARGET COMPILER not-in-clang N TEXT
     TARGET COMPILER not-in-subc N TEXT
 
-COMPILER is `clang-18`. --floor has how many of the inputs (`files`), of the functions and of the
-nodes compared are in files under --own DIR; no number may fall by more than 5 percent. Of the rules
-used there, and of what was not compared, it has the kinds, and another one fails:
+COMPILER is `clang-18`, or `apple-clang-21` for Apple's. --floor has how many of the inputs
+(`files`), of the functions and of the nodes compared are in files under --own DIR; no number may
+fall by more than 5 percent. Of the rules used there, and of what was not compared, it has the
+kinds, and another one fails:
 
     TARGET COMPILER files=N functions=N nodes=N
     TARGET COMPILER rule NAME
@@ -68,7 +69,7 @@ nothing.
 Exit status: 0 if all is equal, 1 for a difference or a file that could not be compared, 2 for a
 setup that cannot work, such as nothing to compare, and 77 if each CLANG is not there, is no Clang
 or is one whose differences from subc are not known (with --any-version the first Clang will do, by
-the rules of the nearest one that is). It needs Python 3.8 or later.
+the rules of the nearest one of LLVM's, or of Apple's, that is). It needs Python 3.8 or later.
 """
 
 import argparse
@@ -89,12 +90,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from reference_compilers import (REFERENCE_OPTIONS, TARGETS, Runner, StreamError, StreamLimits,
                                  probe, run_tasks, sanitized)
 from subc_status import abnormal_end, set_sanitizer_status, split_diagnostics
-from tree_clang import Converter, DeclarationReader, TreeError, TreeLimits
+from tree_clang import KNOWN_CLANGS, Converter, DeclarationReader, TreeError, TreeLimits
 from tree_compare import Comparison, Result, has_body
 from tree_subc import SubcDump, identity
 
-# The major versions of LLVM's Clang whose differences from subc are measured.
-KNOWN_CLANGS = (18, 23)
 SKIPPED = 77
 # How much of a number of --floor may be missing, in percent.
 FLOOR_PERCENT = 5
@@ -125,7 +124,7 @@ class SetupError(Exception):
 # message}.
 Input = namedtuple("Input", "path name targets versions refuses")
 # What is the same for all files of a target.
-Setup = namedtuple("Setup", "subc clang target major label includes own runner limits limited "
+Setup = namedtuple("Setup", "subc clang target version label includes own runner limits limited "
                             "verbose keep")
 # What came of a file: the Result of what is judged and that of what is not, empty if it was refused
 # as it should be; the failures that are no difference; whether it was refused.
@@ -221,7 +220,7 @@ def clang_declarations(reader, lines):
 def compare_with_clang(setup, text, dump, result, others):
     """Run Clang on the preprocessed text and compare its output, as it comes, with the SubcDump
     dump; result gets what is judged, others the rest. Raises Refused or a TreeError."""
-    comparison = Comparison(setup.major, result, setup.verbose, others)
+    comparison = Comparison(setup.version, result, setup.verbose, others)
     reader = DeclarationReader(text, setup.limits)
 
     def consume(lines):
@@ -258,7 +257,7 @@ def compare_declarations(setup, comparison, declarations, dump):
         comparison.missing(node, "subc", is_judged(node.keys.get("file")))
         missing.append(has_body(node))
 
-    converter = Converter(setup.target, setup.major, comparison.rule, comparison.hidden)
+    converter = Converter(setup.target, setup.version, comparison.rule, comparison.hidden)
     missing = []  # whether it has a body, for each declaration reported as not in Clang's output
     places = {}
     for i, key in enumerate(dump.names):
@@ -431,7 +430,8 @@ def read_list(path):
         versions = said.get("clang")
         for f in expand(os.path.join(base, words[0])):
             inputs.append(Input(f, os.path.relpath(f, base or "."), said.get("targets"),
-                                versions and [int(v) for v in versions], refuses))
+                                versions and [v for v in KNOWN_CLANGS if str(v) in versions],
+                                refuses))
     return inputs
 
 
@@ -521,7 +521,7 @@ def read_recorded(path, names):
 def judge(recorded, numbers, floor):
     """What is wrong with the numbers of a run, by the recorded ones."""
     if not recorded:
-        return ["nothing is recorded for it"]
+        return ["nothing is recorded for it: a run with --write-expected adds its lines"]
     wrong = []
     for name in {**recorded, **numbers}:
         shown = name if isinstance(name, str) else " ".join(name)
@@ -622,8 +622,8 @@ def parse_arguments(argv):
 
 
 def find_clangs(args, runner, empty):
-    """[(the command, the Compiler, the major version whose rules it gets)], for each target, of
-    the first --cc that will do, or with --every-cc of each, but one of each version; and the
+    """[(the command, the Compiler, the one of KNOWN_CLANGS whose rules it gets)], for each target,
+    of the first --cc that will do, or with --every-cc of each, but one of each version; and the
     reasons why others do not run. Raises SetupError if a Clang is there but does not work."""
     found, reasons = [], []
     for cc in args.cc:
@@ -659,12 +659,25 @@ def check_command(args, cc, runner, empty):
         if compiler is None or args.target and compiler.target != args.target[i]:
             raise SetupError(f"`{' '.join(command)}` does not work, or is for no target of subc")
         chosen.append((command, compiler))
+    version, is_known = known_version(compiler)
+    if not is_known and not args.any_version:
+        return [], f"the differences from {compiler.version} are not known, only those from " \
+            f"{', '.join(map(name_of, KNOWN_CLANGS))}"
+    return [(command, compiler, version) for command, compiler in chosen], None
+
+
+def name_of(version):
+    """What a file of --expected calls the compilers of a version of KNOWN_CLANGS."""
+    return f"clang-{version}" if isinstance(version, int) else version.replace("-", "-clang-")
+
+
+def known_version(compiler):
+    """(the one of KNOWN_CLANGS that is nearest to a Compiler, a Clang, among those of its maker;
+    whether it is that one)."""
     major, is_apple = compiler.clang_version()
-    if (is_apple or major not in KNOWN_CLANGS) and not args.any_version:
-        return [], f"the differences from {compiler.version} are not known, only those " \
-            f"from Clang {' and '.join(map(str, KNOWN_CLANGS))}"
-    major = min(KNOWN_CLANGS, key=lambda v: abs(v - major))
-    return [(command, compiler, major) for command, compiler in chosen], None
+    numbers = {int(str(v).rpartition("-")[2]): v for v in KNOWN_CLANGS
+               if isinstance(v, str) == is_apple}
+    return numbers[min(numbers, key=lambda n: abs(n - major))], major in numbers
 
 
 def report_differences(outcomes, items):
@@ -739,12 +752,12 @@ def run(args, work):
         os.makedirs(args.keep, exist_ok=True)
 
     tasks = []
-    for command, compiler, major in chosen:
+    for command, compiler, version in chosen:
         label = label_of(compiler)
-        setup = Setup(args.subc, command, compiler.target, major, label, args.includes, args.own,
+        setup = Setup(args.subc, command, compiler.target, version, label, args.includes, args.own,
                       runner, args.limits, limited, args.verbose, args.keep)
         items = [i for i in inputs if compiler.target in (i.targets or [compiler.target])
-                 and major in (i.versions or [major])]
+                 and version in (i.versions or [version])]
         if not items:
             raise SetupError(f"nothing to compare: no input is for {compiler.target} and {label}")
         tasks += [(setup, item) for item in items]

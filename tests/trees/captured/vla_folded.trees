@@ -1,0 +1,173 @@
+trees
+0	VarDecl	name=size	file=vla_folded.c	type=const int	decl=24
+1	IntegerLiteral	type=int	category=prvalue	value=5
+0	FunctionDecl	name=taken	file=vla_folded.c	type=int (int (*)[size])	decl=25
+1	ParmVarDecl	name=rows	type=int (*)[size]	decl=26
+1	null
+0	FunctionDecl	name=folded_types	file=vla_folded.c	type=int (int)	decl=27
+1	ParmVarDecl	name=c	type=int	decl=28
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=1
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	EnumDecl	type=enum (unnamed enum at vla_folded.c:9:3)	decl=2	complete=1
+4	EnumConstantDecl	name=ONE	type=int	decl=3	value=1
+2	DeclStmt
+3	VarDecl	name=a	type=int[k]	decl=4
+4	null
+3	VarDecl	name=rows	type=int[2][k + ONE]	decl=5
+4	null
+2	DeclStmt
+3	VarDecl	name=q	type=int (*)[k]	decl=6
+4	null
+2	DeclStmt
+3	VarDecl	name=s	type=int *const [k]	decl=7
+4	null
+2	DeclStmt
+3	VarDecl	name=h	type=int[(1 , 2)]	decl=8
+4	null
+2	BinaryOperator	type=int	category=prvalue	op==
+3	ArraySubscriptExpr	type=int	category=lvalue
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+5	DeclRefExpr	type=int[k]	category=lvalue	decl=4	declkind=VarDecl	name=a	decltype=int[k]
+4	IntegerLiteral	type=int	category=prvalue	value=1
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	ArraySubscriptExpr	type=int	category=lvalue
+5	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+6	DeclRefExpr	type=int[(1 , 2)]	category=lvalue	decl=8	declkind=VarDecl	name=h	decltype=int[(1 , 2)]
+5	IntegerLiteral	type=int	category=prvalue	value=0
+2	BinaryOperator	type=int	category=prvalue	op==
+3	ArraySubscriptExpr	type=int	category=lvalue
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+5	ParenExpr	type=int[k]	category=lvalue
+6	UnaryOperator	type=int[k]	category=lvalue	op=*
+7	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+8	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=6	declkind=VarDecl	name=q	decltype=int (*)[k]
+4	IntegerLiteral	type=int	category=prvalue	value=1
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	ArraySubscriptExpr	type=int	category=lvalue
+5	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+6	ArraySubscriptExpr	type=int[k + ONE]	category=lvalue
+7	ImplicitCastExpr	type=int (*)[k + ONE]	category=prvalue	cast=ArrayToPointerDecay
+8	DeclRefExpr	type=int[2][k + ONE]	category=lvalue	decl=5	declkind=VarDecl	name=rows	decltype=int[2][k + ONE]
+7	IntegerLiteral	type=int	category=prvalue	value=1
+5	IntegerLiteral	type=int	category=prvalue	value=2
+2	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+3	UnaryOperator	type=int[k]	category=lvalue	op=__extension__
+4	ParenExpr	type=int[k]	category=lvalue
+5	DeclRefExpr	type=int[k]	category=lvalue	decl=4	declkind=VarDecl	name=a	decltype=int[k]
+2	CompoundAssignOperator	type=int (*)[k]	category=prvalue	op=+=	compute=int (*)[k]
+3	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=6	declkind=VarDecl	name=q	decltype=int (*)[k]
+3	IntegerLiteral	type=int	category=prvalue	value=1
+2	BinaryConditionalOperator	type=int (*)[k]	category=prvalue
+3	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=6	declkind=VarDecl	name=q	decltype=int (*)[k]
+3	OpaqueValueExpr	type=int (*)[k]	category=prvalue
+3	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast
+4	CStyleCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast
+5	ImplicitCastExpr	type=int *const *	category=prvalue	cast=ArrayToPointerDecay
+6	DeclRefExpr	type=int *const [k]	category=lvalue	decl=7	declkind=VarDecl	name=s	decltype=int *const [k]
+2	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+3	GenericSelectionExpr	type=int (*)[k]	category=lvalue
+4	IntegerLiteral	type=int	category=prvalue	value=0
+4	Association	type=int	selected=1
+5	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=6	declkind=VarDecl	name=q	decltype=int (*)[k]
+2	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+3	ChooseExpr	type=int (*)[k]	category=lvalue	chosen=1
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=6	declkind=VarDecl	name=q	decltype=int (*)[k]
+4	IntegerLiteral	type=int	category=prvalue	value=0
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=IntegralCast
+4	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof
+5	DeclRefExpr	type=int[k]	category=lvalue	decl=4	declkind=VarDecl	name=a	decltype=int[k]
+0	FunctionDecl	name=folded_nodes	file=vla_folded.c	type=void (void)	decl=29
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=9
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	TypedefDecl	name=T	type=int[k]	decl=10
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=const int	category=lvalue	decl=9	declkind=VarDecl	name=k	decltype=const int
+2	DeclStmt
+3	VarDecl	name=t	type=T	desugared=int[k]	decl=11
+4	null
+3	VarDecl	name=p	type=T *	decl=12
+4	UnaryOperator	type=T *	category=prvalue	op=&
+5	DeclRefExpr	type=T	desugared=int[k]	category=lvalue	decl=11	declkind=VarDecl	name=t	decltype=T
+2	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int[k]
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=const int	category=lvalue	decl=9	declkind=VarDecl	name=k	decltype=const int
+2	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int (*)[k]
+2	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=T
+0	FunctionDecl	name=folded_conversions	file=vla_folded.c	type=void (int)	decl=30
+1	ParmVarDecl	name=c	type=int	decl=17
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=13
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[k]	decl=14
+4	null
+3	VarDecl	name=q	type=int (*)[k]	decl=15
+4	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast
+5	UnaryOperator	type=int (*)[k]	category=prvalue	op=&
+6	DeclRefExpr	type=int[k]	category=lvalue	decl=14	declkind=VarDecl	name=a	decltype=int[k]
+2	DeclStmt
+3	VarDecl	name=r	type=int (*const)[k]	decl=16
+4	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast
+5	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=15	declkind=VarDecl	name=q	decltype=int (*)[k]
+2	ConditionalOperator	type=int (*)[k]	category=prvalue
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=17	declkind=ParmVarDecl	name=c	decltype=int
+3	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int (*const)[k]	category=lvalue	decl=16	declkind=VarDecl	name=r	decltype=int (*const)[k]
+3	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast
+4	UnaryOperator	type=int (*)[k]	category=prvalue	op=&
+5	DeclRefExpr	type=int[k]	category=lvalue	decl=14	declkind=VarDecl	name=a	decltype=int[k]
+2	CStyleCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast
+3	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=15	declkind=VarDecl	name=q	decltype=int (*)[k]
+2	ImplicitCastExpr	type=int (**)[k]	category=prvalue	cast=ArrayToPointerDecay
+3	CompoundLiteralExpr	type=int (*[1])[k]	category=lvalue
+4	InitListExpr	type=int (*[1])[k]	category=prvalue
+5	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=BitCast	first=0	last=0
+6	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int (*)[k]	category=lvalue	decl=15	declkind=VarDecl	name=q	decltype=int (*)[k]
+0	FunctionDecl	name=folded_unknown	file=vla_folded.c	type=void (void)	decl=31
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=u	type=const unsigned int	decl=18
+4	ImplicitCastExpr	type=unsigned int	category=prvalue	cast=IntegralCast
+5	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[u]	decl=19
+4	null
+2	CompoundStmt
+3	DeclStmt
+4	VarDecl	name=size	type=const int	decl=20
+5	IntegerLiteral	type=int	category=prvalue	value=3
+3	DeclStmt
+4	VarDecl	name=b	type=int[size]	decl=21
+5	null
+0	FunctionDecl	name=not_folded	file=vla_folded.c	type=void (int)	decl=32
+1	ParmVarDecl	name=n	type=int	decl=33
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=22
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[n][k]	decl=23
+4	null
+2	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+3	ArraySubscriptExpr	type=int	category=lvalue
+4	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+5	ArraySubscriptExpr	type=int[k]	category=lvalue
+6	ImplicitCastExpr	type=int (*)[k]	category=prvalue	cast=ArrayToPointerDecay
+7	DeclRefExpr	type=int[n][k]	category=lvalue	decl=23	declkind=VarDecl	name=a	decltype=int[n][k]
+6	IntegerLiteral	type=int	category=prvalue	value=1
+4	IntegerLiteral	type=int	category=prvalue	value=2
+end	functions=5	declarations=7	nodes=171

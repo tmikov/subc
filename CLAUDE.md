@@ -117,18 +117,20 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
     --parse --parse-cc clang --rejected utils/sweep-rejected.txt \
     --refused utils/sweep-refused.txt --differing utils/sweep-differing.txt
 
-# Compare subc's typed trees with Clang's (18 or 23; status 77 with another one), node by node:
+# Compare subc's typed trees with Clang's (LLVM's 18 or 23, or Apple's 21, which is another one than
+# LLVM's 21 and has rules of its own; status 77 with another one), node by node:
 # every declaration of the file scope and every function body (its tests, with captured trees, are
 # in ctest, as `compare_trees_script`). What is meant to differ is a rule of utils/tree_rules.py,
 # and is counted; so is what one of the two outputs does not have. `-v` reports every difference and
 # not the first of each declaration, `--keep DIR` keeps the preprocessed text and subc's trees,
 # `--target` (repeated) names other targets (for macOS on Linux set SDKROOT,
 # tests/filecheck/Inputs/macos-bare-sdk will do). `--list FILE` has the inputs, a line each, with
-# `targets=`, `clang=` (versions) and `refuses=clang:"TEXT"` (or `subc:`), a compiler that must
-# refuse it and a part of its first message; `--expected FILE` has what a run over them compares,
-# the uses of each rule and what was not compared, exactly; `--floor FILE` with `--own DIR` what is
-# compared at least of the files in DIR, and the kinds of what was not; `--write-expected FILE`
-# writes either, if nothing else fails. An input, or a target, of which nothing is compared fails.
+# `targets=`, `clang=` (versions, `apple-21` for Apple's) and `refuses=clang:"TEXT"` (or `subc:`), a
+# compiler that must refuse it and a part of its first message; `--expected FILE` has what a run
+# over them compares, the uses of each rule and what was not compared, exactly; `--floor FILE` with
+# `--own DIR` what is compared at least of the files in DIR, and the kinds of what was not;
+# `--write-expected FILE` writes either, if nothing else fails. An input, or a target, of which
+# nothing is compared fails.
 python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
     -I src -I external/hashmap --own src 'src/*.c'
 # In ctest: `trees_inputs`, the list tests/trees/inputs.txt on the four targets, with each known
@@ -139,8 +141,11 @@ python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
 # other files, the host's headers, is printed as "in other files" and fails only if nothing could be
 # compared (a body missing, nodes left out, output cut off, an unknown form). A changed input, dump
 # or rule changes the numbers of tests/trees/expected.txt: write them anew with both Clangs (18,
-# 23). Those of own.txt are the least; write it anew, once with each Clang, when the sources use a
-# rule or have a kind of what is not compared that is new, or after they have shrunk.
+# 23), and on a Mac with Apple's. Those of own.txt are the least; write it anew, once with each
+# Clang, when the sources use a rule or have a kind of what is not compared that is new, or after
+# they have shrunk. A run writes the lines of its compilers and targets alone (`apple-clang-21` is
+# Apple's) and leaves the others as they are; one that has none recorded fails. The numbers of
+# expected.txt are the same whatever `long double` the host has.
 SDKROOT=$PWD/tests/filecheck/Inputs/macos-bare-sdk python3 -B utils/compare-trees.py \
     --subc cmake-build-debug/src/subc --cc clang --cc clang-23 --every-cc \
     --target x86_64-linux-gnu --target aarch64-linux-gnu \
@@ -149,9 +154,16 @@ SDKROOT=$PWD/tests/filecheck/Inputs/macos-bare-sdk python3 -B utils/compare-tree
 python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc clang \
     --target x86_64-linux-gnu --target aarch64-linux-gnu -I external/hashmap --own src \
     --exclude 'src/*.templ.c' 'src/*.c' --write-expected tests/trees/own.txt
+# The same on a Mac, whose `cc` is Apple's; the second one on an arm64 one alone.
+python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc cc --every-cc \
+    --target arm64-apple-macos --target x86_64-apple-macos \
+    --list tests/trees/inputs.txt --write-expected tests/trees/expected.txt
+python3 -B utils/compare-trees.py --subc cmake-build-debug/src/subc --cc cc -I external/hashmap \
+    --own src --exclude 'src/*.templ.c' 'src/*.c' --write-expected tests/trees/own.txt
 
 # Write the captured trees of tests/trees/captured anew, after a change of the dump or of a C file
-# there (CLANG23 is a clang of LLVM 23)
+# there (CLANG23 is a clang of LLVM 23). It does not write apple.clang-apple-21.json, a part of what
+# Apple's wrote on a Mac; vla_folded.clang-apple-21.json is made with LLVM's (the script says how).
 python3 -B tests/trees/fake_tree_tools.py --capture tests/trees/captured \
     --subc cmake-build-debug/src/subc --clang clang CLANG23
 

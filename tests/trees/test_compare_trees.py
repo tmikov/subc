@@ -31,13 +31,15 @@ sys.path.insert(0, HERE)
 # pylint: disable=wrong-import-position
 import tree_mutations as mutations
 from tree_nearest import NEAREST, change_in, lifted
-from tree_mutations import CAPTURED, SCRIPT, compare, compare_trees, read_captured, to_lines
+from tree_mutations import (CAPTURED, SCRIPT, compare, compare_trees, read_captured, to_lines,
+                            versions_of)
 
 FAKE = os.path.join(HERE, "fake_tree_tools.py")
 UTILS = os.path.dirname(SCRIPT)
 CAPTURES = ("declarations", "initializers", "statements", "expressions", "members", "bounds",
             "files", "names", "types", "strings", "builtins", "atomics", "operands", "lists",
-            "attributes", "tags", "va_list", "project", "project_new")
+            "attributes", "tags", "va_list", "apple", "vla_folded", "project", "project_new")
+APPLE = "apple-21"
 ERROR = "stderr=names.c:1:1:_error:_no status=1"
 
 # Two on a core would only take more time of the processor.
@@ -151,9 +153,12 @@ def test_equal(c: Case) -> None:
 def test_equal_all(c: Case) -> None:
     for version in ("18", "23"):
         p = c.run(*CAPTURES[:-1], env={"FAKE_VERSION": version})
-        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 18 inputs")
+        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 20 inputs")
         p = c.run("va_list", "--target", "aarch64-linux-gnu", env={"FAKE_VERSION": version})
         expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 23\n")
+    p = c.run("apple", "vla_folded", *MACOS, env={"FAKE_VERSION": APPLE})
+    expect("those of Apple's", p, 0, "arm64-apple-macos apple-clang-21: compared 2 inputs",
+           "x86_64-apple-macos apple-clang-21: compared 2 inputs", "  rule folded-bound ")
 
 
 def test_targets(c: Case) -> None:
@@ -260,7 +265,10 @@ def test_sanitizer_build(c: Case) -> None:
 
 def test_versions(c: Case) -> None:
     for version, text in (("17", "the differences from clang 17.1.0 are not known"),
-                          ("apple", "the differences from apple-clang 18.1.0 are not known"),
+                          ("21", "the differences from clang 21.1.0 are not known, only those from "
+                           "clang-18, clang-23, apple-clang-21\n"),
+                          ("apple-18", "the differences from apple-clang 18.1.0 are not known"),
+                          ("apple-23", "the differences from apple-clang 23.1.0 are not known"),
                           ("gcc", "`clang` is no Clang but gcc 4.0.0")):
         p = c.run("names", env={"FAKE_VERSION": version})
         expect(f"version {version}", p, 77)
@@ -272,8 +280,14 @@ def test_versions(c: Case) -> None:
            "`clang` does not work")
     expect("--any-version", c.run("names", "--any-version", env={"FAKE_VERSION": "17"}), 0,
            "clang-17: compared 1 inputs")
-    expect("--any-version, Apple's", c.run("names", "--any-version", env={"FAKE_VERSION": "apple"}),
-           0, "apple-clang-18: compared 1 inputs")
+    # Another one of Apple's gets the rules of Apple's, though LLVM's have its number.
+    shutil.copyfile(c.path("captured/vla_folded.clang-apple-21.json"),
+                    c.path("captured/vla_folded.clang-apple-18.json"))
+    expect("--any-version, Apple's", c.run("vla_folded", "--any-version",
+                                           env={"FAKE_VERSION": "apple-18"}),
+           0, "apple-clang-18: compared 1 inputs", "rule folded-bound")
+    expect("Apple's that is known", c.run("vla_folded", env={"FAKE_VERSION": APPLE}), 0,
+           "x86_64-linux-gnu apple-clang-21: compared 1 inputs")
     expect("a GCC with --any-version", c.run("names", "--any-version",
                                              env={"FAKE_VERSION": "gcc"}), 77)
 
@@ -323,6 +337,87 @@ def test_every_compiler(c: Case) -> None:
     expect("a difference with one of them", c.run(*args), 1, "value: 7 | 1")
 
 
+MACOS = ("--target", "arm64-apple-macos", "--target", "x86_64-apple-macos")
+
+
+def test_apple(c: Case) -> None:
+    """A run on a Mac, whose compiler is Apple's, for its two targets, and what is recorded there
+    and elsewhere."""
+    for name, version in (("cc", APPLE), ("clang-23", "23"), ("old", "apple-20")):
+        c.compiler(name, version)
+    listed = c.write("inputs.list", "captured/vla_folded.c clang=23,apple-21\ncaptured/apple.c "
+                     "clang=18,apple-21\ncaptured/names.c clang=18,23\ncaptured/files.c "
+                     "targets=x86_64-linux-gnu,aarch64-linux-gnu\n")
+    expected = c.path("expected.txt")
+    everywhere = ("--target", "x86_64-linux-gnu", "--target", "aarch64-linux-gnu") + MACOS
+    here = ("--every-cc", "--cc", "clang-23", "--list", listed) + everywhere
+    mac = ("--every-cc", "--list", listed) + MACOS
+
+    def lines(which):
+        return [l for l in c.read("expected.txt").splitlines(True) if which(l)]
+
+    def is_apples(line):
+        return " apple-clang-21 " in line
+
+    p = c.run("vla_folded", "--every-cc", cc="old")
+    expect("another version of Apple's", p, 77, "skipped: the differences from apple-clang 20.1.0")
+    c.write("expected.txt", "# what is compared\n")
+    expect("written elsewhere", c.run(*here, "--write-expected", expected), 0)
+    first = c.read("expected.txt")
+    check(not lines(is_apples), "nothing of Apple's yet", first)
+    # The two targets that ran have no lines, and nothing is said of the others.
+    p = c.run(*mac, "--expected", expected, cc="cc")
+    expect("on a Mac without its lines", p, 1, *(
+        f"{expected}: {target} apple-clang-21: nothing is recorded for it: a run with "
+        "--write-expected adds its lines\n" for target in ("arm64-apple-macos",
+                                                           "x86_64-apple-macos")))
+    check("linux" not in p.stdout and " clang-" not in p.stdout, "no other one is judged", shown(p))
+    expect("written on a Mac", c.run(*mac, "--write-expected", expected, cc="cc"), 0,
+           "apple-clang-21: compared 2 inputs")
+    both = c.read("expected.txt")
+    check("".join(lines(lambda l: not is_apples(l))) == first, "the lines of others stay", both)
+    for target in ("arm64-apple-macos", "x86_64-apple-macos"):
+        start = f"{target} apple-clang-21"
+        check(any(l.startswith(f"{start} inputs=2 ") for l in lines(is_apples))
+              and any(l.startswith(f"{start} rule folded-bound ") for l in lines(is_apples)),
+              f"the lines for {target}", both)
+    expect("on a Mac with its lines", c.run(*mac, "--expected", expected, cc="cc"), 0)
+    expect("elsewhere with those", c.run(*here, "--expected", expected), 0)
+    expect("written elsewhere again", c.run(*here, "--write-expected", expected), 0)
+    check(c.read("expected.txt") == both, "Apple's lines stay", c.read("expected.txt"))
+    c.write("expected.txt", both.replace("x86_64-apple-macos apple-clang-21 rule folded-bound ",
+                                         "x86_64-apple-macos apple-clang-21 rule folded-bound 1"))
+    expect("another number", c.run(*mac, "--expected", expected, cc="cc"), 1,
+           "x86_64-apple-macos apple-clang-21: rule folded-bound: ")
+    only = c.write("only.list", "captured/names.c clang=18,23\n")
+    expect("no input for Apple's", c.run("--list", only, *MACOS, cc="cc"), 2,
+           "no input is for arm64-apple-macos and apple-clang-21")
+
+
+def test_apple_floor(c: Case) -> None:
+    """The same of --floor, for the one target of the machine."""
+    c.compiler("cc", APPLE)
+    own, floor = c.path("own"), c.path("floor.txt")
+    os.mkdir(own)
+    for end in ("trees", "clang-18.json", "clang-apple-21.json"):
+        c.write(f"captured/vla_folded.{end}", c.read(f"captured/vla_folded.{end}").replace(
+            "vla_folded.c", f"{own}/vla_folded.c"))
+    args = ("vla_folded", "--own", own)
+    expect("written elsewhere", c.run(*args, "--write-expected", floor), 0)
+    first = c.read("floor.txt")
+    mac = args + MACOS[:2]
+    expect("on a Mac without its lines", c.run(*mac, "--floor", floor, cc="cc"), 1,
+           "floor.txt: arm64-apple-macos apple-clang-21: nothing is recorded for it: a run with "
+           "--write-expected adds its lines")
+    expect("written on a Mac", c.run(*mac, "--write-expected", floor, cc="cc"), 0)
+    both = c.read("floor.txt")
+    check(both.startswith(first) and "arm64-apple-macos apple-clang-21 rule folded-bound\n" in both,
+          "its lines are added", both)
+    expect("on a Mac with its lines", c.run(*mac, "--floor", floor, cc="cc"), 0)
+    expect("written elsewhere again", c.run(*args, "--write-expected", floor), 0)
+    check(c.read("floor.txt") == both, "Apple's lines stay", c.read("floor.txt"))
+
+
 def test_setup(c: Case) -> None:
     """A setup that cannot work, and one in which nothing is compared."""
     empty = c.write("empty.list", "# nothing\n\n")
@@ -348,6 +443,8 @@ def test_setup(c: Case) -> None:
              "w:1: 'target=x' is not understood"),
             ("a target nobody knows", ["--list", c.write("t", "captured/names.c targets=x\n")],
              "t:1: 'targets=x' is not understood"),
+            ("a version nobody knows", ["--list", c.write("v", "captured/names.c clang=21\n")],
+             "v:1: 'clang=21' is not understood"),
             ("a file of the list that is not there", ["--list", c.write("n", "none.c\n")],
              "no file "),
             ("--expected without a list", ["names", "--expected", "x"], "--expected is for"),
@@ -1129,7 +1226,7 @@ def test_rules(_: Case) -> None:
     everything = list(module.RULES)
     used = {}
     for name in CAPTURES:
-        for major in (18, 23):
+        for major in versions_of(name):
             clang, trees = texts(name, major)
             lines = clang.encode().split(b"\n")
             result = compare(lines, trees, major)
@@ -1143,11 +1240,12 @@ def test_rules(_: Case) -> None:
         for name, major, known in used.get(rule.name, []):
             check(rule.versions is None or major in rule.versions,
                   f"{rule.name}: only for its versions of Clang")
-            # The other version does not have it.
-            if rule.versions is not None:
-                clang, trees = texts(name, major)
-                found = differences(clang.encode().split(b"\n"), trees, 41 - major)
-                check(len(found) > known, f"{rule.name}: not for Clang {41 - major}")
+            # The other versions do not have it.
+            for other in compare_trees.KNOWN_CLANGS:
+                if rule.versions is not None and other not in rule.versions:
+                    clang, trees = texts(name, major)
+                    found = differences(clang.encode().split(b"\n"), trees, other)
+                    check(len(found) > known, f"{rule.name}: not for Clang {other}")
             module.RULES[:] = [r for r in everything if r is not rule]
             clang, trees = texts(name, major)
             try:
@@ -1155,6 +1253,10 @@ def test_rules(_: Case) -> None:
             finally:
                 module.RULES[:] = everything
             check(len(found) > known, f"{rule.name}: without it there is a difference")
+    # What Apple's 21 wrote for tests/trees/inputs on a Mac has nothing of these.
+    not_apples = {r.name for r in everything if r.versions == (23,)}
+    check(not_apples == {"size-names", "typedef-tag", "builtin-nonnull", "classify-type"},
+          "the rules for LLVM's 23 alone", str(not_apples))
     for rule, nearest in NEAREST.items():
         for name, major, side, declaration, old, new, wanted in nearest:
             clang, trees = texts(name, major)
@@ -1166,6 +1268,70 @@ def test_rules(_: Case) -> None:
             check(side == "clang" or trees_changed != trees, f"{what}: changes subc's")
             found = differences(changed.encode().split(b"\n"), trees_changed, major)
             expect_found(what, found, wanted)
+
+
+def test_folded_as_measured(_: Case) -> None:
+    """What Apple's Clang 21 has with `-std=gnu11` for statics() of tests/trees/inputs/vla.c is in
+    no capture, but a run of the script on a Mac reported these three differences, by the rules of
+    Clang 23. The capture is what it wrote with `-std=c11`, so they are put into it here."""
+    clang, trees = texts("apple", APPLE)
+    measured = {"a": ("int[k]", "int[3]"), "d": ("int[k]", "int[3]"),
+                "h": ("int[(1 , 2)]", "int[2]")}
+    at = clang.index('"name": "statics"')
+    folded = clang[at:]
+    for name, (bound, number) in measured.items():
+        folded, count = re.subn(rf'("name": "{name}",\s+"type": \{{\s+"qualType": ")'
+                                rf'{re.escape(bound)}"', rf'\g<1>{number}"', folded)
+        check(count == 1, f"the object {name} is there", str(count))
+    lines = (clang[:at] + folded).encode().split(b"\n")
+    result = compare(lines, trees, APPLE)
+    check(not result.differences and result.rules["folded-bound"] == 3 and
+          not any("the value of a bound" in what for what in result.not_in_subc),
+          "Apple's: by the rule, and the numbers are compared", str(vars(result)))
+    place = "statics: CompoundStmt/DeclStmt/VarDecl: type: "
+    for major in (18, 23):
+        found = [d for d in differences(lines, trees, major) if d.startswith("statics: ")]
+        check(found == [f"{place}int[3] | int[k]"] * 2 + [f"{place}int[2] | int[(1 , 2)]"],
+              f"Clang {major}: as reported", "\n".join(found))
+
+
+def test_folded_values(_: Case) -> None:
+    """The number of a bound that is folded is the value that subc's dump tells, or is counted."""
+    rules = sys.modules["tree_rules"]
+    values = {"k": 3, "n": rules.NOT_CONSTANT}
+    for text, number, wanted in (
+            ("k", 3, True), ("k", 4, False), ("(1 , 2)", 2, True), ("(1 , 2)", 1, False),
+            ("k + 2 * k", 9, True), ("(k + 2) * k", 15, True), ("k - 1 - 1", 1, True),
+            ("k - 1 - 1", 3, False), ("n", 5, False), ("n + 1", 5, False), ("0x10", 16, True),
+            ("other", 5, None), ("k + other", 5, None), ("k / 2", 1, None), ("3U", 3, None),
+            ("sizeof(int[k])", 12, None), ("k - 4", 4294967295, None), ("1.5", 1, None),
+            ("*p", 3, None), ("k ? 1 : 2", 1, None), ("", 1, None)):
+        value = rules.value_of_bound(text, values.get)
+        check((None if value is None else value == number) is wanted, f"{number} for `{text}`",
+              str(value))
+    for x, y, wanted in (
+            ("int[3]", "int[k]", [("k", 3)]), ("int[k]", "int[k]", []), ("int", "int", []),
+            ("int[2][3]", "int[2][k]", [("k", 3)]), ("int[n][3]", "int[n][k]", [("k", 3)]),
+            ("int[12]", "int[sizeof(int[k])]", [("sizeof(int[k])", 12)]),
+            ("int (*)[3]", "int (*)[k]", [("k", 3)]), ("int[]", "int[k]", None),
+            ("int[3]", "long[k]", None), ("int[3][4]", "int[k]", None), ("int[3]", "int[4]", None),
+            ("int[m]", "int[k]", None), ("int[k]", "int[3]", None), ("int *", "int[k]", None)):
+        check(rules.folded_bounds(x, y) == wanted, f"{x} for {y}", str(rules.folded_bounds(x, y)))
+    clang, trees = texts("vla_folded", APPLE)
+    lines = clang.encode().split(b"\n")
+    what = "the value of a bound that is a number in Clang's"
+    result = compare(lines, trees, APPLE)
+    check(result.not_in_subc[what] == 2, "a converted value, and a name with two declarations",
+          str(result.not_in_subc))
+    # Another declaration of the name makes it unclear, in the same function alone.
+    for name, more in (("folded_unknown", 0), ("not_folded", 5)):
+        changed = change_in(trees, "subc", name, "name=a\t", "name=k\t")
+        check(changed != trees, f"another name in {name}")
+        result = compare(change_in(clang, "clang", name, '"name": "a"', '"name": "k"')
+                         .encode().split(b"\n"), changed, APPLE)
+        # In the last one that of `a`, two of the reference to it, of that as a pointer, of `a[1]`.
+        check(isinstance(result, compare_trees.Result) and not result.differences and
+              result.not_in_subc[what] == 2 + more, f"another `k` in {name}", str(vars(result)))
 
 
 def test_nodes_near_rules(_: Case) -> None:
@@ -1294,6 +1460,30 @@ def test_floats(_: Case) -> None:
         check(got == bits, f"the encoding of {text}", f"{got}, not {bits}")
 
 
+def test_floats_of_other_hosts(_: Case) -> None:
+    """A literal in a format that not every host has: what is counted is the same on a host that
+    computes it and on one that does not, and a value that is there is compared."""
+    clang, trees = (text.replace("double", "long double") for text in texts("initializers"))
+    double = "bits=3ff8000000000000"
+    check(double in trees, "the literal is there")
+    counts = []
+    for bits, wanted in (("3fffc000000000000000", None), ("unknown", None),
+                         ("3fffc000000000000001", "bits: 3fffc000000000000000 | 3fffc")):
+        result = compare(clang.encode().split(b"\n"), trees.replace(double, f"bits={bits}"), 18)
+        found = [f"{d.what}: {d.clang} | {d.subc}" for d in result.differences]
+        if wanted is None:
+            check(not found, f"the value {bits}", "\n".join(found))
+        else:
+            expect_found(f"the value {bits}", found, wanted)
+        counts.append({k: n for k, n in result.not_in_subc.items() if "floating literal" in k})
+    check(counts[0] == counts[1] == counts[2] and list(counts[0].values()) == [1],
+          "the counts do not depend on the host", str(counts))
+    unchanged = compare(texts("initializers")[0].encode().split(b"\n"), texts("initializers")[1],
+                        18)
+    check(not any("floating literal" in k for k in unchanged.not_in_subc),
+          "a format that every host has is not counted")
+
+
 def test_unknown_forms(_: Case) -> None:
     """Values and children of forms that the script does not know, and one that subc need not
     know."""
@@ -1403,7 +1593,7 @@ def test_unknown_fields(_: Case) -> None:
 
     count, kinds = 0, set()
     for name in CAPTURES:
-        for major in (18, 23):
+        for major in versions_of(name):
             converter = module.Converter("x86_64-linux-gnu", major, str, str)
             for _, declaration in mutations.declarations_of(to_lines(read_captured(name,
                                                                                    major)[0])):
@@ -1442,8 +1632,9 @@ def test_strings(_: Case) -> None:
 def test_changes(_: Case) -> None:
     """Each field, each key and each node of the captures, one at a time."""
     parts = 4
-    tasks = [(name, major, side, what, part, parts) for name in CAPTURES for major in (18, 23)
-             for side in ("clang", "subc") for what in ("fields", "moves") for part in range(parts)]
+    tasks = [(name, major, side, what, part, parts) for name in CAPTURES
+             for major in versions_of(name) for side in ("clang", "subc")
+             for what in ("fields", "moves") for part in range(parts)]
     counts: Dict[str, int] = {}
     with ProcessPoolExecutor(max_workers=WORKERS) as pool:
         for task, (count, survivors) in zip(tasks, pool.map(mutations.run_changes, tasks)):
