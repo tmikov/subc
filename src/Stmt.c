@@ -59,6 +59,10 @@ Stmt *Stmt_create(BumpAlloc *alloc, StmtKind kind, SMRange range) {
   return s;
 }
 
+Stmt *Stmt_whileOrForBody(const Stmt *s) {
+  return s->kind == STMT_WHILE ? s->u.loop.body : s->kind == STMT_FOR ? s->u.forLoop.body : NULL;
+}
+
 void Stmt_noteErrors(Stmt *s) {
   TreeRef ref = {.sort = TREE_STMT, .node = s};
   size_t count = Tree_childCount(ref);

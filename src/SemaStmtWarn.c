@@ -86,9 +86,8 @@ void Sema_warnDanglingElse(Sema *s, SMLoc elseLoc) {
 ///
 /// \param s The state.
 /// \param loc A token.
-/// \return where the outermost macro it comes from is invoked, or \p loc if it comes from none;
-/// NULL
-///   if more than MAX_EXPANSION_DEPTH expansions are around it.
+/// \return where the outermost macro it comes from is invoked, or \p loc if there is none; NULL if
+///   it is in more than MAX_EXPANSION_DEPTH expansions.
 static SMLoc getExpansionLoc(const Sema *s, SMLoc loc) {
   SourceExpansionInfo info;
   for (unsigned depth = 0; SourceMgr_getExpansionInfo(s->sm, loc, &info); ++depth) {
@@ -179,10 +178,10 @@ static bool getStartColumn(const Sema *s, const Stmt *stmt, size_t *column) {
 
 void Sema_warnEmptyLoopBody(Sema *s, const Stmt *loop, const Stmt *next) {
   assert(s && loop && next && "a loop and what follows it");
-  bool isFor = loop->kind == STMT_FOR;
-  if (!isFor && loop->kind != STMT_WHILE)
+  const Stmt *body = Stmt_whileOrForBody(loop);
+  if (!body)
     return;
-  const Stmt *body = isFor ? loop->u.forLoop.body : loop->u.loop.body;
+  bool isFor = loop->kind == STMT_FOR;
   if (!isEmptyBody(s, isFor ? loop->u.forLoop.rParenLoc : loop->u.loop.rParenLoc, body))
     return;
   if (next->kind != STMT_COMPOUND) {

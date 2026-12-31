@@ -301,9 +301,46 @@ static void testMany(void) {
   TEST_PASS();
 }
 
+/// Check the warnings about an empty body whose `)` is in macros in each other.
+///
+/// \param head The macro that has the `)`.
+/// \param depth The number of expansions around the `)`.
+/// \param rest What follows the outermost macro in the body.
+/// \param warns Whether the body is warned of.
+static void checkDepth(const char *head, int depth, const char *rest, bool warns) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_appendSprintf(&src, "#define M1 %s\n", head);
+  for (int k = 2; k <= depth; ++k)
+    StringBuffer_appendSprintf(&src, "#define M%d M%d\n", k, k - 1);
+  StringBuffer_appendSprintf(&src, "void f(int i) { M%d %s }\n", depth, rest);
+  printf("  row: %s in %d macros\n", head, depth);
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parse(&f, src.data, &r, NULL);
+  TEST_ASSERT(!SourceMgr_hasErrors(&f.pp.tsm.sm), "no errors");
+  // The warning and its note.
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.pp.tsm) == (warns ? 2 : 0), "as deep as said");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// The `)` before an empty body is looked for through 100 expansions, not through more.
+static void testDepth(void) {
+  checkDepth("if (i)", 100, ";", true);
+  checkDepth("if (i)", 101, ";", false);
+  checkDepth("switch (i)", 100, ";", true);
+  checkDepth("switch (i)", 101, ";", false);
+  checkDepth("while (i)", 100, "; { }", true);
+  checkDepth("while (i)", 101, "; { }", false);
+  TEST_PASS();
+}
+
 int test_sema_stmt_warn_main(void) {
   testPlaces();
   testBroken();
+  testDepth();
   testMany();
   return 0;
 }

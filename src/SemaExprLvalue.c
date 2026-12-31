@@ -11,6 +11,7 @@
 #include "UintptrVoidTable.h"
 #include "xmalloc.h"
 
+#include <assert.h>
 #include <stdlib.h>
 
 /// \param t A type.
@@ -381,6 +382,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     Sema_errorIncomplete(s, opLoc, t, "incomplete type %T is not assignable", t);
     return false;
   }
+  assert(holdsRecord(t) && hasConstFields(t) && "all else that is not modifiable is above");
   diagnoseConstFields(s, e, opLoc);
   return false;
 }

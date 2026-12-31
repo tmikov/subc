@@ -267,15 +267,6 @@ static StmtPlace currentPlace(Parser *p, size_t base) {
   return top->place == STMT_PLACE_ITEM ? STMT_PLACE_LABELED : top->place;
 }
 
-/// \param s A statement.
-/// \return whether it is a loop whose body is a `;`: one that Sema_warnEmptyLoopBody() looks at.
-static bool isEmptyLoop(const Stmt *s) {
-  const Stmt *body = s->kind == STMT_WHILE ? s->u.loop.body
-      : s->kind == STMT_FOR                ? s->u.forLoop.body
-                                           : NULL;
-  return body && body->kind == STMT_NULL;
-}
-
 Stmt *Parser_parseCompound(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
@@ -309,7 +300,8 @@ Stmt *Parser_parseCompound(Parser *p) {
     if (!stmt)
       continue;
     ParserStack_push(&p->stmtItems_, &stmt, sizeof(stmt));
-    hasEmptyLoop |= isEmptyLoop(stmt);
+    const Stmt *body = Stmt_whileOrForBody(stmt);
+    hasEmptyLoop |= body && body->kind == STMT_NULL;
   }
   SMLoc closeLoc = Parser_tokLoc(p);
   if (!Parser_closeBracket(p, &br)) {

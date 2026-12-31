@@ -225,6 +225,10 @@ typedef struct Stmt {
 /// \return the statement, valid as long as the arena.
 Stmt *Stmt_create(BumpAlloc *alloc, StmtKind kind, SMRange range);
 
+/// \param s A statement (must not be NULL).
+/// \return the body of a `while` or a `for`; NULL for any other statement, a `do` too.
+Stmt *Stmt_whileOrForBody(const Stmt *s);
+
 /// Set Stmt::hasError if one of the parts of \p s, statements and expressions, has an error; it
 /// stays set if it was.
 ///

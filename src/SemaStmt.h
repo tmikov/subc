@@ -237,7 +237,8 @@ void Sema_warnDanglingElse(Sema *s, SMLoc elseLoc);
 /// token before it, with a note; not if the `;` is right after a macro that expands to nothing. The
 /// line of the `)` is the one a `#line` gives it, and of a `)` in a macro that of the invocation;
 /// the line of the `;` is counted in the file it is written in, which for one in a macro is where
-/// the macro is defined.
+/// the macro is defined. Nothing is said, other than in Clang, if the token before the body is in
+/// more than 100 macro expansions in each other.
 ///
 /// \param s The state (must not be NULL).
 /// \param stmt The statement (must not be NULL): a `switch`, or an `if` without `else`.
@@ -245,8 +246,9 @@ void Sema_warnEmptyBody(Sema *s, const Stmt *stmt);
 
 /// Clang's DiagnoseEmptyLoopBody(), for `while` and `for`: the same, `while loop has empty body`
 /// (`for`), if what follows the loop looks like its body: a block, or a statement that starts in a
-/// column further to the right than the loop does. Clang does so for each statement of a block once
-/// it is at the `}` of it.
+/// column further to the right than the loop does; nothing either if one of the places compared is
+/// in more than 100 expansions. Clang does so for each statement of a block once it is at the `}`
+/// of it.
 ///
 /// \param s The state (must not be NULL).
 /// \param loop A statement of a block (must not be NULL); nothing is said of other statements.
