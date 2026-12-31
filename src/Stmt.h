@@ -137,9 +137,12 @@ typedef struct Stmt {
       struct Stmt *defaultLabel;
       /// Whether it selects by an enumeration and each of its constants has a `case`, but for those
       /// that need none (Decl::u.enumConst.mayBeMissing): control then goes to a `case`, as Clang's
-      /// graph has it (its isAllEnumCasesCovered()). False if it has no label, or selects by a
-      /// constant and has no `default`.
+      /// graph has it (its isAllEnumCasesCovered()). False if it selects by a constant and has no
+      /// `default`. True without a label too, if none needs one: Clang's graph then goes on after
+      /// the `switch`, but its warnings leave that out if the function ends there.
       bool coversEnum;
+      /// Whether an error left out one of its `case`s: nobody knows which values have one.
+      bool lacksCase;
       /// Where the last token before the `)` of \c cond starts, or that of what an error left of
       /// it.
       SMLoc condEndLoc;

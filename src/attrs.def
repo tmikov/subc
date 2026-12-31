@@ -355,7 +355,7 @@ ATTR(enable_if, OTHER, DROP, F_PARAMS | F_KEPT_FUNCTION, FUNCTIONS, 2, 2, 2)
 ATTR(enforce_read_only_placement, OTHER, DROP, 0, RECORDS, 0, 0, 0)
 ATTR(enforce_tcb, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 1, 1, 1)
 ATTR(enforce_tcb_leaf, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 1, 1, 1)
-ATTR(enum_extensibility, OTHER, DROP, F_IDENT, ENUMS, 1, 1, 0)
+ATTR(enum_extensibility, ENUM_EXTENSIBILITY, ACT, F_IDENT, ENUMS, 1, 1, 0)
 ATTR(error, OTHER, DROP, F_GCC, FUNCTIONS_ERROR, 1, 1, 1)
 ATTR(
     exclude_from_explicit_instantiation,
@@ -373,7 +373,7 @@ ATTR(ext_vector_type, OTHER, REJECT, F_TYPE, ANYTHING, 1, 1, 0)
 ATTR(external_source_symbol, OTHER, DROP, F_SKIP_ARGS | F_KEPT_FUNCTION, ANYTHING, 0, MANY, 0)
 ATTR(fallthrough, FALLTHROUGH, ACT, F_GCC, EMPTY_STATEMENTS_ERROR, 0, 0, 0)
 ATTR(fastcall, CALLING_CONV, ACT, F_GCC | F_TYPE, ANYTHING, 0, 0, 0)
-ATTR(flag_enum, OTHER, DROP, 0, ENUMS, 0, 0, 0)
+ATTR(flag_enum, FLAG_ENUM, ACT, 0, ENUMS, 0, 0, 0)
 ATTR(flatten, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, 0, 0)
 ATTR(force_align_arg_pointer, OTHER, DROP, F_GCC | F_X86_64 | F_KEPT_FUNCTION, ANYTHING, 0, 0, 0)
 ATTR(

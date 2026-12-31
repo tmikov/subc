@@ -43,10 +43,7 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head) {
   Sema_pushTagFrame(s, &f);
 }
 
-/// \param s The state.
-/// \param t An integer type or a complete enumeration type.
-/// \return its width in bits (1 for `_Bool`).
-static unsigned widthOf(Sema *s, QualType t) {
+unsigned Sema_integerWidth(const Sema *s, QualType t) {
   if (QualType_kind(t) == TY_ENUM)
     t = EnumType_compatibleType(t);
   return TypeTable_intWidth(s->types, QualType_kind(t));
@@ -59,7 +56,7 @@ static unsigned widthOf(Sema *s, QualType t) {
 /// \return whether \p t represents \p v as Clang's isRepresentableIntegerValue() decides: a
 ///   negative value fits an unsigned type of as many bits as it has significant ones.
 static bool representable(Sema *s, Int128 v, bool vSigned, QualType t) {
-  unsigned width = widthOf(s, t);
+  unsigned width = Sema_integerWidth(s, t);
   if (!vSigned || !Int128_isNegative(v)) {
     if (TypeTable_isSignedInteger(s->types, t))
       --width;
@@ -101,7 +98,7 @@ static Int128
 nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualType *type, bool *wrapped) {
   QualType lastType = last->type;
   Int128 lastValue = last->u.enumConst.value;
-  unsigned width = widthOf(s, lastType);
+  unsigned width = Sema_integerWidth(s, lastType);
   bool isSigned = TypeTable_isSignedInteger(s->types, lastType);
   Int128 next = Int128_truncate(Int128_add(lastValue, Int128_fromU64(1)), width, isSigned);
   bool overflow = isSigned ? Int128_scmp(next, lastValue) < 0 : Int128_ucmp(next, lastValue) < 0;
@@ -136,10 +133,11 @@ nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualType *type, bool
     }
   } else {
     *type = larger;
-    width = widthOf(s, larger);
+    width = Sema_integerWidth(s, larger);
     isSigned = TypeTable_isSignedInteger(s->types, larger);
     next = Int128_truncate(
-        Int128_add(Int128_truncate(lastValue, widthOf(s, lastType), false), Int128_fromU64(1)),
+        Int128_add(
+            Int128_truncate(lastValue, Sema_integerWidth(s, lastType), false), Int128_fromU64(1)),
         width,
         isSigned);
   }
@@ -223,6 +221,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   d->u.enumConst.hasError =
       ownError || (!hasValue && f->lastConst && f->lastConst->u.enumConst.hasError);
   d->u.enumConst.mayBeMissing = false;
+  d->u.enumConst.hasUnknownAvailability = false;
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;
@@ -238,6 +237,10 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     for (const Attr *a = attrs->first; a; a = a->next) {
       if (a->batch + 1 > dc.attrBatches)
         dc.attrBatches = a->batch + 1;
+      // On Linux it says nothing: it is about the systems it names, none of which is Linux.
+      if (a->info && !strcmp(a->info->name, "availability") &&
+          TypeTable_target(s->types)->os != TARGET_SYS_LINUX)
+        d->u.enumConst.hasUnknownAvailability = true;
     }
     QualType t = type;
     DeclAttrs da;
@@ -247,6 +250,71 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   }
   GrowableBuffer_append(&s->tags_.enumConsts_, &d, sizeof(d));
   f->lastConst = d;
+}
+
+/// \param s The state.
+/// \param c A constant of a complete enumeration.
+/// \param width Receives the width.
+/// \return its value, unsigned, in the width it has in Clang 18: that of `int` if it fits there,
+///   whatever the type of the constant is here, but for a fixed underlying type.
+static Int128 constBits(const Sema *s, const Decl *c, unsigned *width) {
+  Int128 value = c->u.enumConst.value;
+  *width = Sema_integerWidth(s, c->type);
+  if (!EnumType_isFixed(c->u.enumConst.enumType) &&
+      Int128_fitsWidth(value, TypeTable_isSignedInteger(s->types, c->type), 32, true))
+    *width = 32;
+  return Int128_truncate(value, *width, false);
+}
+
+/// \param v A value.
+/// \return whether it has one bit.
+static bool isPowerOf2(Int128 v) {
+  return !Int128_isZero(v) && Int128_isZero(Int128_and(v, Int128_sub(v, Int128_fromU64(1))));
+}
+
+bool Sema_isFlagEnum(const Decl *tag) {
+  const Decl *first = tag->first;
+  return (first->u.tag.attrBits & TAG_ATTR_FLAG_ENUM) && !first->u.tag.isOpenEnum;
+}
+
+Int128 Sema_flagEnumBits(const Sema *s, const Decl *tag) {
+  Int128 bits = Int128_fromU64(0);
+  for (size_t i = 0; i < tag->u.tag.childCount; ++i) {
+    unsigned width;
+    Int128 v = constBits(s, tag->u.tag.children[i], &width);
+    if (isPowerOf2(v))
+      bits = Int128_or(bits, v);
+  }
+  return bits;
+}
+
+/// Clang's warning about a constant of an enumeration with `flag_enum` that is no combination of
+/// those with one bit, nor the complement of one: `enumeration value 'A' is out of range of flags
+/// in enumeration type 'E'`.
+///
+/// \param s The state.
+/// \param tag The declaration that defines it, complete.
+static void warnFlagEnum(Sema *s, const Decl *tag) {
+  Int128 others = Int128_not(Sema_flagEnumBits(s, tag));
+  for (size_t i = 0; i < tag->u.tag.childCount; ++i) {
+    const Decl *c = tag->u.tag.children[i];
+    unsigned width;
+    Int128 v = constBits(s, c, &width);
+    if (Int128_isZero(Int128_and(v, others)) ||
+        Int128_isZero(Int128_truncate(Int128_and(Int128_not(v), others), width, false)))
+      continue;
+    StringBuffer type;
+    StringBuffer_init(&type);
+    Sema_appendTagName(s, tag, &type);
+    SourceMgr_reportWarning(
+        s->sm,
+        c->nameRange.start,
+        WARN_FLAG_ENUM,
+        "enumeration value '%s' is out of range of flags in enumeration type %s",
+        Decl_name(c),
+        type.data);
+    StringBuffer_done(&type);
+  }
 }
 
 void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
@@ -342,9 +410,14 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   Decl *first = TagType_decl(tag->type);
   if (first) {
     Sema_recordTagAttrs(first, &f->keywordAttrs);
+    // As in Clang the first one counts: after the keyword, inherited, then after the brace.
+    if (first->u.tag.attrBits & TAG_ATTR_ENUM_EXTENSIBILITY)
+      after.enumExtensibility = false;
     Sema_recordTagAttrs(first, &after);
     first->u.tag.definition = tag;
   }
+  if (Sema_isFlagEnum(tag))
+    warnFlagEnum(s, tag);
   tags->enumConsts_.used = f->memberStart * sizeof(Decl *);
   Sema_popTagFrame(s);
 }

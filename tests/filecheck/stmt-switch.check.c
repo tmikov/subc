@@ -153,8 +153,9 @@ void a054(void) { switch (i) { case EB: case 1: case EB: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:54: error: duplicate case value: '1' and 'EB' both equal '1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:46: note: previous case defined here{{$}}
 void a055(void) { switch (i) { case 0x100000000: ; case 0: ; } }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: error: duplicate case value '0'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: note: previous case defined here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: warning: overflow converting case value to switch condition type (4294967296 to 0){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:57: error: duplicate case value '0'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: note: previous case defined here{{$}}
 void a056(void) { switch (i) { case -1: ; case 0xffffffff: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:48: error: duplicate case value '-1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: note: previous case defined here{{$}}
@@ -426,14 +427,14 @@ void a126(void) { while (i) 1: ; }
 // After names that typo correction takes for something.
 void a127(void) { switch (i) { case EAA: ; case EA: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'EAA'; did you mean 'EA'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-420]]:78: note: 'EA' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-421]]:78: note: 'EA' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: duplicate case value 'EA'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: note: previous case defined here{{$}}
 // Clang does not try what is no constant for it.
 void a128(void) { switch (i) { case cii: ; case arrr: ; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: use of undeclared identifier 'cii'; did you mean 'ci'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-427]]:11: note: 'ci' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-428]]:11: note: 'ci' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: use of undeclared identifier 'arrr'; did you mean 'arr'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-429]]:56: note: 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-430]]:56: note: 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:49: error: integer constant expression must have integer type, not 'int[3]'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

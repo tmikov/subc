@@ -62,8 +62,11 @@ COMPILER_NEVER_INLINE bool Parser_parseCase(Parser *p, StmtPlace place) {
   if (e)
     Sema_checkCaseValue(p->sema_, target, e, &value);
   bool isRange = Parser_kind(p) == TOK_DOTDOTDOT;
-  if (isRange)
+  if (isRange) {
     Parser_reportUnsupported(p, "ranges of 'case' are");
+    if (target)
+      target->u.switchOn.lacksCase = true;
+  }
   if ((isRange || !value.expr) && !skipCaseValue(p)) {
     Parser_dropCases(p, place);
     return false;

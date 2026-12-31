@@ -70,6 +70,14 @@ void Sema_pushTagFrame(Sema *s, const TagFrame *frame);
 /// \param s The state, with a definition being parsed.
 void Sema_popTagFrame(Sema *s);
 
+/// Append a tag as Clang quotes its declaration in a diagnostic: `'E'`, or for an anonymous one
+/// `'enum (unnamed at t.c:1:8)'`.
+///
+/// \param s The state.
+/// \param tag The declaration that defines it, before a typedef names it.
+/// \param out Receives the text.
+void Sema_appendTagName(Sema *s, const Decl *tag, StringBuffer *out);
+
 /// Give the declaration that defines a tag its children (Decl::u.tag.children), copied to the
 /// compilation's arena.
 ///

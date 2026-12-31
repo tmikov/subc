@@ -777,6 +777,11 @@ static inline SMRange Sema_spanning(const Expr *a, const Expr *b) {
   return r;
 }
 
+/// \param t An enumeration type.
+/// \return whether it has a name for linkage: a tag, or a typedef name. Clang does not warn of the
+///   mix of an enumeration without one with another (SemaExprConv.c).
+bool Sema_enumHasName(QualType t);
+
 /// \param e An expression (must not be NULL).
 /// \return where Clang's diagnostics about it as an operand point (its getExprLoc()): Expr::loc,
 ///   but for a conditional operator its start rather than its `?`, and for a subscript the start of

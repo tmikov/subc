@@ -381,6 +381,37 @@ static bool alignedValue(
   return true;
 }
 
+/// `enum_extensibility` on an enumeration. Of several the first one counts, as in Clang.
+///
+/// \param s The state.
+/// \param a The attribute.
+/// \param out What the attributes give.
+/// \return whether Clang keeps the attribute.
+static bool actOnEnumExtensibility(Sema *s, const Attr *a, DeclAttrs *out) {
+  const Ident *name = Attr_firstArg(a)->ident;
+  if (!name) {
+    SourceMgr_reportError(
+        s->sm, a->loc, "'%s' attribute requires parameter 0 to be an identifier", nameOf(a));
+    return false;
+  }
+  const char *kind = name->name->str.data;
+  bool open = !strcmp(kind, "open");
+  if (!open && strcmp(kind, "closed") != 0) {
+    SourceMgr_reportWarning(
+        s->sm,
+        a->loc,
+        WARN_IGNORED_ATTRIBUTE,
+        "'%s' attribute argument not supported: '%s'",
+        nameOf(a),
+        kind);
+    return false;
+  }
+  if (!out->enumExtensibility)
+    out->enumOpen = open;
+  out->enumExtensibility = true;
+  return true;
+}
+
 bool Sema_actOnAttr(
     Sema *s,
     const AttrOwner *owner,
@@ -472,6 +503,11 @@ bool Sema_actOnAttr(
       return true;
     }
     return actOnMode(s, a, type, out);
+  case ATTR_FLAG_ENUM:
+    out->flagEnum = true;
+    return true;
+  case ATTR_ENUM_EXTENSIBILITY:
+    return actOnEnumExtensibility(s, a, out);
   case ATTR_CLEANUP:
   case ATTR_SECTION:
   case ATTR_ALIAS:

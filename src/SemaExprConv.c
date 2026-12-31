@@ -526,9 +526,7 @@ static QualType enumCoercedType(const Expr *e) {
   return e->type;
 }
 
-/// \param t An enumeration type.
-/// \return whether it has a name for linkage: a tag, or a typedef name.
-static bool enumHasName(QualType t) {
+bool Sema_enumHasName(QualType t) {
   return TagType_tag(t) || TagType_typedefName(t);
 }
 
@@ -578,8 +576,8 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
   }
   QualType st = enumCoercedType(e);
   if (QualType_kind(st) == TY_ENUM && QualType_kind(target) == TY_ENUM &&
-      !QualType_isSame(canonicalUnqualified(st), target) && enumHasName(st) &&
-      enumHasName(target) && !Sema_isInSystemMacro(s, ctx)) {
+      !QualType_isSame(canonicalUnqualified(st), target) && Sema_enumHasName(st) &&
+      Sema_enumHasName(target) && !Sema_isInSystemMacro(s, ctx)) {
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_append(&msg, "implicit conversion from enumeration type ");

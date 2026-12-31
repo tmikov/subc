@@ -68,6 +68,12 @@ typedef struct DeclAttrs {
   bool packed;
   /// The `mode` attribute of an enumeration, which its code applies; NULL for none.
   const Attr *mode;
+  /// Whether an enumeration has `flag_enum`.
+  bool flagEnum;
+  /// Whether an enumeration has `enum_extensibility`.
+  bool enumExtensibility;
+  /// Whether the first `enum_extensibility` is `open`.
+  bool enumOpen;
   /// Whether an attribute subc rejects (ATTR_REJECT, a mode it does not support) makes the
   /// declaration invalid.
   bool invalid;
@@ -347,10 +353,14 @@ enum {
   TAG_ATTR_WARN_UNUSED_RESULT = 128,
   /// `unavailable`, which such a declaration loses without a word.
   TAG_ATTR_UNAVAILABLE = 256,
+  /// `flag_enum`.
+  TAG_ATTR_FLAG_ENUM = 512,
+  /// `enum_extensibility` (see Decl::u.tag.isOpenEnum).
+  TAG_ATTR_ENUM_EXTENSIBILITY = 1024,
 };
 
 /// Record on the first declaration of a tag the attributes that its definition has: their
-/// TAG_ATTR_* bits (Decl::u.tag.attrBits) and Decl::warnUnusedResult.
+/// TAG_ATTR_* bits (Decl::u.tag.attrBits), Decl::warnUnusedResult and Decl::u.tag.isOpenEnum.
 ///
 /// \param first The declaration (must not be NULL).
 /// \param a What the attributes of a declaration of the tag give (must not be NULL).

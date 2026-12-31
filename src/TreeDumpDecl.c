@@ -116,6 +116,8 @@ static void writeTagAttrs(TreeWriter *w, unsigned depth, const Decl *tag) {
       {TAG_ATTR_MAY_ALIAS, "may_alias"},
       {TAG_ATTR_MODE, "mode"},
       {TAG_ATTR_WARN_UNUSED_RESULT, "warn_unused_result"},
+      {TAG_ATTR_FLAG_ENUM, "flag_enum"},
+      {TAG_ATTR_ENUM_EXTENSIBILITY, "enum_extensibility"},
   };
   unsigned bits = tag->first->u.tag.attrBits;
   for (size_t i = 0; i < sizeof(kAttrs) / sizeof(kAttrs[0]); ++i) {

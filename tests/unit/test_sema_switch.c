@@ -1,7 +1,7 @@
 /// \file test_sema_switch.c
 /// Unit tests of `switch` and of labels in sema: the list of the labels of a `switch`, their
-/// constants, `goto` and its label, the names of labels from one function to the next, and any
-/// number of each in linear time.
+/// constants, those of an enumeration it selects by, `goto` and its label, the names of labels from
+/// one function to the next, and any number of each in linear time.
 
 #include "BodyReader.h"
 
@@ -97,10 +97,12 @@ static const LabelRow kLabels[] = {
      ""},
     // Each constant has the value it is converted to.
     {"switch (i) { case 0xffffffff: ; case 0x100000005: ; case 'a': ; case EC: ; }",
-     "[-1 5 97 7]", ""},
+     "[-1 5 97 7]",
+     "warning 2:53 overflow converting case value to switch condition type (4294967301 to 5)"},
     {"switch (u) { case -1: ; case EC: ; }", "[4294967295 7]", ""},
     {"switch (l) { case -1: ; case 0xffffffff: ; }", "[-1 4294967295]", ""},
-    {"switch (c) { case 300: ; }", "[300]", ""},
+    {"switch (c) { case 300: ; }", "[300]",
+     "warning 2:34 overflow converting case value to switch condition type (300 to 44)"},
     // One with an error is a label without a value, or none; nothing is left of a `switch` with a
     // label that is there twice.
     {"switch (nope) { case 1: ; case 1: ; }", "[? ?]",
@@ -223,6 +225,122 @@ static void testDumpManyLabels(void) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The constants of an enumeration
+
+/// A BodyReader::read: write for each `switch` whether each constant of its enumeration has a
+/// `case`.
+static void writeCovers(BodyReader *r, Stmt *body) {
+  StmtWalk w;
+  StmtWalk_init(&w, body);
+  Stmt *s;
+  bool entering;
+  while (StmtWalk_next(&w, &s, &entering)) {
+    if (entering && s->kind == STMT_SWITCH)
+      StringBuffer_append(&r->text, s->u.switchOn.coversEnum ? "covers" : "leaves out");
+  }
+  StmtWalk_done(&w);
+}
+
+/// Parse a `switch` over an enumeration of 100,000 constants, the `case`s in another order than
+/// the constants and neither in that of the values.
+///
+/// \param what What it is, for the messages.
+/// \param cond What the `switch` selects by; `e` is of the enumeration.
+/// \param every How many of the constants have a `case`: each one whose value is a multiple of it;
+///   0 for none.
+/// \param without The value of one that has none all the same; -1 if there is no such one.
+/// \param covers The expected text of writeCovers().
+/// \param diags The expected diagnostics.
+static void checkManyConstants(
+    const char *what,
+    const char *cond,
+    int every,
+    int without,
+    const char *covers,
+    const char *diags) {
+  enum { COUNT = 100000 };
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "enum E {\n");
+  for (int i = 0; i < COUNT; ++i) {
+    int value = (int)((long long)i * 70001 % COUNT);
+    StringBuffer_appendSprintf(&src, "E%d = %d,\n", value, value);
+  }
+  StringBuffer_appendSprintf(&src, "};\nvoid f(enum E e) { switch (%s) {\n", cond);
+  for (int i = 0; every && i < COUNT; ++i) {
+    int value = (int)((long long)i * 30011 % COUNT);
+    if (value % every == 0 && value != without)
+      StringBuffer_appendSprintf(&src, "case E%d: ;\n", value);
+  }
+  StringBuffer_append(&src, "} }\n");
+  ParserFixture f;
+  BodyReader r;
+  parseInTime(what, &f, src.data, &r, writeCovers, diags);
+  TEST_ASSERT(strcmp(r.text.data, covers) == 0, "what the `case`s cover");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// The constants of an enumeration are compared with the `case`s in one pass over both, sorted, and
+/// only the names that are told are looked at.
+static void testManyConstants(void) {
+  checkManyConstants("100,000 constants and cases", "e", 1, -1, "covers", "");
+  checkManyConstants(
+      "100,000 constants, one left out",
+      "e",
+      1,
+      77777,
+      "leaves out",
+      "warning 100003:28 enumeration value 'E77777' not handled in switch");
+  checkManyConstants(
+      "100,000 constants, half of them left out",
+      "e",
+      2,
+      -1,
+      "leaves out",
+      "warning 100003:28 50000 enumeration values not handled in switch: 'E1', 'E3', 'E5'...");
+  checkManyConstants(
+      "100,000 constants and no case",
+      "e",
+      0,
+      -1,
+      "leaves out",
+      "warning 100003:28 100000 enumeration values not handled in switch: 'E0', 'E1', 'E2'...");
+  checkManyConstants(
+      "100,000 cases and a constant",
+      "4 + 5",
+      1,
+      9,
+      "leaves out",
+      "warning 100003:30 no case matching constant switch condition '9'");
+  TEST_PASS();
+}
+
+/// A small `switch` over a large enumeration takes the time of the enumeration, and no more.
+static void testManySwitches(void) {
+  enum { CONSTANTS = 10000, SWITCHES = 100 };
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "enum E {\n");
+  for (int i = 0; i < CONSTANTS; ++i) {
+    int value = (int)((long long)i * 7001 % CONSTANTS);
+    StringBuffer_appendSprintf(&src, "E%d = %d,\n", value, value);
+  }
+  StringBuffer_append(&src, "};\nvoid f(enum E e) {\n");
+  for (int i = 0; i < SWITCHES; ++i)
+    StringBuffer_append(&src, "switch (e) { case E1: default: ; }\n");
+  StringBuffer_append(&src, "}\n");
+  ParserFixture f;
+  BodyReader r;
+  parseInTime("100 switches over 10,000 constants", &f, src.data, &r, NULL, "");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+  TEST_PASS();
+}
+
+// ---------------------------------------------------------------------------------------------
 // Labels and `goto`
 
 /// Check that each `goto` of a body goes to the statement of its name in the body, and count them.
@@ -337,6 +455,8 @@ int test_sema_switch_main(void) {
   testLabelLists();
   testManyLabels();
   testDumpManyLabels();
+  testManyConstants();
+  testManySwitches();
   testManyGotos();
   testFunctionsApart();
   testReleased();

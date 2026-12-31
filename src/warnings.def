@@ -380,6 +380,15 @@ WARNING_KIND(WARN_BITFIELD_CONSTANT_CONVERSION, WARNING)
 WARNING_KIND(WARN_SINGLE_BIT_BITFIELD_CONSTANT_CONVERSION, WARNING)
 /// `implicit conversion from enumeration type 'enum E' to different enumeration type 'enum F'`.
 WARNING_KIND(WARN_ENUM_CONVERSION, WARNING)
+/// `enumeration value 'A' not handled in switch` and its kin, `case value not in enumerated type
+/// 'enum E'`, `overflow converting case value to switch condition type (256 to 0)`.
+WARNING_KIND(WARN_SWITCH, WARNING)
+/// `comparison of different enumeration types in switch statement ('enum E' and 'enum F')`.
+WARNING_KIND(WARN_ENUM_COMPARE_SWITCH, WARNING)
+/// `no case matching constant switch condition '3'`.
+WARNING_KIND(WARN_NO_MATCHING_CASE, WARNING)
+/// `enumeration value 'A' is out of range of flags in enumeration type 'E'`.
+WARNING_KIND(WARN_FLAG_ENUM, WARNING)
 /// `address of 'g' will always evaluate to 'true'` and its function form.
 WARNING_KIND(WARN_POINTER_BOOL_CONVERSION, WARNING)
 /// `comparison of address of 'g' equal to a null pointer is always false` and its kin.

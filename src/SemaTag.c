@@ -320,6 +320,13 @@ static void appendTagTypeQuoted(Sema *s, QualType type, SMLoc loc, StringBuffer 
   StringBuffer_append(out, ")'");
 }
 
+void Sema_appendTagName(Sema *s, const Decl *tag, StringBuffer *out) {
+  if (tag->ident)
+    StringBuffer_appendSprintf(out, "'%s'", Decl_name(tag));
+  else
+    appendTagTypeQuoted(s, tag->type, tag->nameRange.start, out);
+}
+
 Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
   TypeKind kind = kindOfKeyword(head->keyword);
   QualType fixedType = head->fixed ? checkUnderlyingType(s, head) : (QualType){NULL, 0};

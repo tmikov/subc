@@ -162,7 +162,8 @@ int coveredUnknown(int n) {
   }
 }
 int coveredKnown(void) {
-  switch ((g(), (enum E)5)) { // Clang also says that there is no such `case`.
+  switch ((g(), (enum E)5)) {
+// CHECK-NEXT: :[[@LINE-1]]:11: warning: no case matching constant switch condition '5'
   case A:
     return 1;
   case B:

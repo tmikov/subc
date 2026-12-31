@@ -216,12 +216,16 @@ static unsigned tagBits(const DeclAttrs *a) {
       (a->alignedAttr || a->alignHasError ? TAG_ATTR_ALIGNED : 0) |
       (a->deprecated ? TAG_ATTR_DEPRECATED : 0) | (a->unavailable ? TAG_ATTR_UNAVAILABLE : 0) |
       (a->unused ? TAG_ATTR_UNUSED : 0) | (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) |
-      (a->mode ? TAG_ATTR_MODE : 0) | (a->warnUnusedResult ? TAG_ATTR_WARN_UNUSED_RESULT : 0);
+      (a->mode ? TAG_ATTR_MODE : 0) | (a->warnUnusedResult ? TAG_ATTR_WARN_UNUSED_RESULT : 0) |
+      (a->flagEnum ? TAG_ATTR_FLAG_ENUM : 0) |
+      (a->enumExtensibility ? TAG_ATTR_ENUM_EXTENSIBILITY : 0);
 }
 
 void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a) {
   first->u.tag.attrBits |= tagBits(a);
   first->warnUnusedResult = first->warnUnusedResult || a->warnUnusedResult;
+  if (a->enumExtensibility)
+    first->u.tag.isOpenEnum = a->enumOpen;
 }
 
 void Sema_applyTagAttrs(Sema *s, Decl *tag, const DeclAttrs *a) {

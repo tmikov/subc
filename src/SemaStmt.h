@@ -338,6 +338,17 @@ bool Sema_actOnDefault(Sema *s, Stmt *label, Stmt *target);
 /// least one first. Nothing is reported if what the `switch` selects by has an error; one in a
 /// `case` hides the values of the others, and the `default`s before it.
 ///
+/// Clang's warnings, whether control comes to the `switch` or not. Among the `default`s, from the
+/// last label back: `overflow converting case value to switch condition type (256 to 0)`, then
+/// `comparison of different enumeration types in switch statement ('enum E' and 'enum F')`. After
+/// the values, if none is there twice and no `case` was lost to an error: without a `default`, `no
+/// case matching constant switch condition '3'`, and then nothing about an enumeration; over an
+/// enumeration, `case value not in enumerated type 'enum E'` for each such `case`, by value, then,
+/// without a `default`, the constants that have none, by value: `enumeration value 'A' not handled
+/// in switch`, or two or three of them, or their number and the first three. This is where
+/// Stmt::u.switchOn.coversEnum is set. The constants are sorted once, in memory of the heap that is
+/// freed here.
+///
 /// \param s The state (must not be NULL).
 /// \param stmt The statement, its body there.
 /// \return false after an error: nothing is left of the statement then, as in Clang.

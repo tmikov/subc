@@ -454,6 +454,9 @@ typedef struct Decl {
       /// Whether a `switch` over its enumeration has every constant without it, as in Clang: it has
       /// the attribute `deprecated`, `unavailable` or `unused`.
       bool mayBeMissing;
+      /// Whether subc does not know that of it: it has the attribute `availability`, which it
+      /// drops, on a target where that may make it deprecated or unavailable.
+      bool hasUnknownAvailability;
     } enumConst;
     /// DECL_TAG.
     struct {
@@ -468,6 +471,9 @@ typedef struct Decl {
       /// has, its own or those of its declarations before it, which a declaration after the
       /// definition does not report (see Sema_processTagDeclarationAttrs()).
       unsigned attrBits;
+      /// On the first declaration of an enumeration: whether its definition has
+      /// `enum_extensibility(open)`: values that none of its constants has are values of it.
+      bool isOpenEnum;
       /// On the first declaration of a tag: the declaration that defines it, once its body is
       /// complete; NULL before.
       struct Decl *definition;

@@ -104,6 +104,10 @@ typedef enum AttrKind {
   ATTR_NOMERGE,
   /// `opencl_unroll_hint` on a loop.
   ATTR_UNROLL_HINT,
+  /// `flag_enum`: the constants of the enumeration are the bits of a set.
+  ATTR_FLAG_ENUM,
+  /// `enum_extensibility(open)` or `(closed)`: AttrArg::ident.
+  ATTR_ENUM_EXTENSIBILITY,
   /// `_Alignas(N)` or `_Alignas(type-name)` among declaration specifiers.
   ATTR_ALIGNAS,
 } AttrKind;
