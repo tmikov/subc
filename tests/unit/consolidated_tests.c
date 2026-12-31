@@ -89,6 +89,7 @@ extern int test_sema_flow_cond_main(void);
 extern int test_sema_unused_main(void);
 extern int test_sema_stmt_warn_main(void);
 extern int test_sema_compare_warn_main(void);
+extern int test_sema_waiting_main(void);
 extern int test_sema_warned_value_main(void);
 extern int test_sema_jump_main(void);
 extern int test_sema_init_main(void);
@@ -207,6 +208,7 @@ static Test tests[] = {
     {"sema_unused", test_sema_unused_main},
     {"sema_stmt_warn", test_sema_stmt_warn_main},
     {"sema_compare_warn", test_sema_compare_warn_main},
+    {"sema_waiting", test_sema_waiting_main},
     {"sema_warned_value", test_sema_warned_value_main},
     {"sema_jump", test_sema_jump_main},
     {"sema_init", test_sema_init_main},

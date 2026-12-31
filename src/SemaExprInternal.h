@@ -381,6 +381,24 @@ void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
 /// \param format The format, as for Sema_error().
 void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...);
 
+/// Sema_warnWhenRun() for a warning about two expressions, which is of use only if control comes to
+/// both.
+///
+/// \param s The state.
+/// \param e One of them (must not be NULL).
+/// \param other The other one, perhaps the same (must not be NULL).
+/// \param loc Where the warning is.
+/// \param id The warning.
+/// \param format The format, as for Sema_error().
+void Sema_warnWhenBothRun(
+    Sema *s,
+    const Expr *e,
+    const Expr *other,
+    SMLoc loc,
+    WarningID id,
+    const char *format,
+    ...);
+
 /// Give a note to the warning last given to Sema_warnWhenRun(): it is reported after it, when it
 /// is.
 ///

@@ -36,6 +36,8 @@ typedef struct WaitingWarning {
   /// What must be reached for the warning to be given; NULL if it is given whether it is or not,
   /// and so does not wait for the end of a body.
   const Expr *e;
+  /// What must be reached too; NULL if nothing.
+  const Expr *other;
   /// The warning.
   WarningID id;
   /// Where it is.
@@ -219,15 +221,28 @@ static void pushAgain(Sema *s, WaitingEntry entry) {
   GrowableBuffer_append(&s->again_, &entry, sizeof(entry));
 }
 
-void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...) {
+/// Give a warning that waits (see Sema_warnWhenBothRun()).
+///
+/// \param s The state.
+/// \param e What must be reached, or NULL.
+/// \param other What must be reached too, or NULL.
+/// \param loc Where the warning is.
+/// \param id The warning.
+/// \param format The format, as for Sema_error().
+/// \param ap Its arguments.
+static void warnWhen(
+    Sema *s,
+    const Expr *e,
+    const Expr *other,
+    SMLoc loc,
+    WarningID id,
+    const char *format,
+    va_list ap) {
   s->lastWaiting_ = NULL;
   if (SourceMgr_isSilenced(s->sm))
     return;
-  va_list ap;
-  va_start(ap, format);
   WaitingWarning *w = BumpAlloc_alloc(s->cur, sizeof(WaitingWarning));
-  *w = (WaitingWarning){e, id, loc, keepText(s, format, ap), {NULL, NULL}, false};
-  va_end(ap);
+  *w = (WaitingWarning){e, other, id, loc, keepText(s, format, ap), {NULL, NULL}, false};
   WaitingEntry entry = {WAITING_WARNING, EVAL_AGAIN_NEVER, false, false, 0, {.warning = w}};
   bool again = s->context.again >= EVAL_AGAIN_OPEN;
   bool now = s->context.kind == EVAL_EVALUATED ||
@@ -242,6 +257,28 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
     DiagRecorder_addItem(&s->recorder, w);
     s->lastWaiting_ = w;
   }
+}
+
+void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...) {
+  va_list ap;
+  va_start(ap, format);
+  warnWhen(s, e, NULL, loc, id, format, ap);
+  va_end(ap);
+}
+
+void Sema_warnWhenBothRun(
+    Sema *s,
+    const Expr *e,
+    const Expr *other,
+    SMLoc loc,
+    WarningID id,
+    const char *format,
+    ...) {
+  assert(e && other && "two expressions");
+  va_list ap;
+  va_start(ap, format);
+  warnWhen(s, e, other, loc, id, format, ap);
+  va_end(ap);
 }
 
 void Sema_pushUse(Sema *s, Decl *d, SMLoc loc) {
@@ -268,14 +305,15 @@ void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
   va_end(ap);
 }
 
-/// \param w A warning that waits for the end of a body.
+/// \param e What must be reached for a warning to be given (WaitingWarning::e or
+///   WaitingWarning::other), or NULL.
 /// \param isReplaced WaitingEntry::isReplaced of its entry.
-/// \return the node whose mark decides whether it is given, as the walk has it: Clang looks through
-///   the parentheses too. NULL if none does: it is given.
-static const Expr *decidingNode(const WaitingWarning *w, bool isReplaced) {
-  if (!w->e)
+/// \return the node whose mark decides whether it is, as the walk has it: Clang looks through the
+///   parentheses too. NULL if none does: it counts as reached.
+static const Expr *decidingNode(const Expr *e, bool isReplaced) {
+  if (!e)
     return NULL;
-  const Expr *e = Expr_ignoreParensAndSelections(w->e);
+  e = Expr_ignoreParensAndSelections(e);
   bool isLiteral = e->kind == EXPR_INT_LITERAL || e->kind == EXPR_CHAR_LITERAL ||
       e->kind == EXPR_FLOAT_LITERAL || e->kind == EXPR_STRING_LITERAL;
   return isReplaced && !isLiteral ? NULL : e;
@@ -299,9 +337,13 @@ typedef struct WaitingJudge {
 /// \param context The WaitingJudge.
 static void enterMark(const void *item, void *context) {
   const WaitingJudge *judge = context;
-  const Expr *e = decidingNode(item, judge->isReplaced);
-  if (e)
-    UintptrVoidTable_insertKey(judge->marks, (uintptr_t)e, NULL);
+  const WaitingWarning *w = item;
+  const Expr *const both[] = {w->e, w->other};
+  for (int i = 0; i < 2; ++i) {
+    const Expr *e = decidingNode(both[i], judge->isReplaced);
+    if (e)
+      UintptrVoidTable_insertKey(judge->marks, (uintptr_t)e, NULL);
+  }
 }
 
 bool Sema_collectWaiting(Sema *s, UintptrVoidTable *marks) {
@@ -318,12 +360,19 @@ bool Sema_collectWaiting(Sema *s, UintptrVoidTable *marks) {
 }
 
 /// \param judge The marks.
-/// \param w A warning.
-/// \return whether it is given: not if control never comes to what it keeps.
-static bool isGiven(const WaitingJudge *judge, const WaitingWarning *w) {
-  const Expr *e = decidingNode(w, judge->isReplaced);
+/// \param e What must be reached, or NULL.
+/// \return whether control never comes to it.
+static bool isDead(const WaitingJudge *judge, const Expr *e) {
+  e = decidingNode(e, judge->isReplaced);
   const UintptrVoidTableEntry *entry = e ? UintptrVoidTable_find(judge->marks, (uintptr_t)e) : NULL;
-  return !entry || (uintptr_t)entry->value != FLOW_DEAD;
+  return entry && (uintptr_t)entry->value == FLOW_DEAD;
+}
+
+/// \param judge The marks.
+/// \param w A warning.
+/// \return whether it is given: not if control never comes to one of the expressions it keeps.
+static bool isGiven(const WaitingJudge *judge, const WaitingWarning *w) {
+  return !isDead(judge, w->e) && !isDead(judge, w->other);
 }
 
 /// Note in WaitingJudge::any whether a warning is given.
