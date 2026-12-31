@@ -163,6 +163,7 @@ static bool checkFieldDesignator(
     Init_release(other);
   }
   const RecordMember *m = RecordType_member(*curType, field);
+  InitChecker_useMember(c, m, d->nameLoc);
   InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
   if (RecordMember_isFlexibleArray(m)) {
     bool invalid = false;

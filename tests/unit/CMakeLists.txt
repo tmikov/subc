@@ -119,6 +119,7 @@ add_executable(all_tests
     test_parse_atomic.c
     test_body_expr.c
     test_sema_attr.c
+    test_sema_availability.c
     test_sema_knr.c
     test_parse_body_errors.c
     test_parse_stmt.c
@@ -214,6 +215,7 @@ add_test(NAME tree COMMAND all_tests tree)
 add_test(NAME tree_dump COMMAND all_tests tree_dump)
 add_test(NAME body_expr COMMAND all_tests body_expr)
 add_test(NAME sema_attr COMMAND all_tests sema_attr)
+add_test(NAME sema_availability COMMAND all_tests sema_availability)
 add_test(NAME sema_knr COMMAND all_tests sema_knr)
 add_test(NAME parse_body_errors COMMAND all_tests parse_body_errors)
 add_test(NAME parse_stmt COMMAND all_tests parse_stmt)

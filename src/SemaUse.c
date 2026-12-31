@@ -1,12 +1,14 @@
 /// \file SemaUse.c
-/// The uses of objects and functions, as Clang 18 keeps account of them: whether each is used where
-/// an expression may be evaluated (its isUsed()), those used that this translation unit must
-/// define and does not (its UndefinedButUsed and checkUndefinedButUsed()), and names with internal
-/// linkage in inline functions with external linkage
-/// (diagnoseUseOfInternalDeclInInlineFunction()).
+/// The uses of declarations in expressions. Of objects and functions, as Clang 18 keeps account of
+/// them: whether each is used where an expression may be evaluated (its isUsed()), those used that
+/// this translation unit must define and does not (its UndefinedButUsed and
+/// checkUndefinedButUsed()), and names with internal linkage in inline functions with external
+/// linkage (diagnoseUseOfInternalDeclInInlineFunction()). What is deprecated or unavailable is
+/// reported by SemaAvailability.c.
 
 #include "SemaFunction.h"
 
+#include "SemaAvailability.h"
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
 
@@ -91,16 +93,32 @@ static void warnInternalInInline(Sema *s, const Decl *d, SMLoc loc) {
 }
 
 void Sema_useDecl(Sema *s, Decl *d, SMLoc loc) {
-  if (d->kind != DECL_VAR && d->kind != DECL_FUNCTION)
-    return;
-  warnInternalInInline(s, d, loc);
-  if (Sema_isUse(s))
-    Sema_markUsed(s, d, loc);
-  if (s->context.again != EVAL_AGAIN_NEVER && (!isUseKnown(d) || isInternalInInline(s, d)))
+  Sema_checkAvailability(s, d, loc);
+  Sema_useChosen(s, d, loc);
+}
+
+void Sema_useChosen(Sema *s, Decl *d, SMLoc loc) {
+  bool isKnown = true;
+  if (d->kind == DECL_VAR || d->kind == DECL_FUNCTION) {
+    warnInternalInInline(s, d, loc);
+    if (Sema_isUse(s))
+      Sema_markUsed(s, d, loc);
+    isKnown = isUseKnown(d) && !isInternalInInline(s, d);
+  }
+  if (s->context.again != EVAL_AGAIN_NEVER && (!isKnown || Sema_isUseReported(s, d)))
     Sema_pushUse(s, d, loc);
 }
 
+void Sema_useCorrected(Sema *s, Decl *d, SMLoc loc) {
+  if (s->usesWait_)
+    Sema_checkAvailability(s, d, loc);
+  Sema_useChosen(s, d, loc);
+}
+
 void Sema_useAgain(Sema *s, Decl *d, SMLoc loc, bool evaluated) {
+  Sema_checkAvailability(s, d, loc);
+  if (d->kind != DECL_VAR && d->kind != DECL_FUNCTION)
+    return;
   warnInternalInInline(s, d, loc);
   if (evaluated)
     Sema_markUsed(s, d, loc);

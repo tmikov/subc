@@ -315,18 +315,36 @@ bool Sema_mayRun(const Sema *s);
 ///   in every association of `_Generic` and operand of `__builtin_choose_expr`, selected or not.
 bool Sema_isUse(const Sema *s);
 
-/// A reference to an object or a function where the parser is, once it is known which one of an
-/// overload set it is (Clang's DiagnoseUseOfDecl() and MarkAnyDeclReferenced()): it is used
-/// (Decl::used) if Sema_isUse(), or once the operand it is in turns out to run; in an inline
-/// function with external linkage, one with internal linkage is `static function 'g' is used in an
-/// inline function with external linkage`, with the notes `use 'static' to give inline function 'f'
-/// internal linkage` and `'g' declared here`, evaluated or not (SemaUse.c). Nothing for a
-/// declaration of another kind.
+/// The use of a declaration that an expression, or an initializer without a designator, names
+/// (Clang's DiagnoseUseOfDecl() and MarkAnyDeclReferenced()): the warning or the error about one
+/// that is deprecated or unavailable (see Sema_checkAvailability()), then Sema_useChosen()
+/// (SemaUse.c).
+///
+/// \param s The state.
+/// \param d The declaration, of any kind.
+/// \param loc Where it is named.
+void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
+
+/// Sema_useDecl() for the member of an overload set whose address is taken: Clang does not look at
+/// its attributes then, as it does in a call. An object or a function is used (Decl::used) if
+/// Sema_isUse(), or once the operand it is in turns out to run; in an inline function with external
+/// linkage, one with internal linkage is `static function 'g' is used in an inline function with
+/// external linkage`, with the notes `use 'static' to give inline function 'f' internal linkage`
+/// and `'g' declared here`, evaluated or not (SemaUse.c).
 ///
 /// \param s The state.
 /// \param d The declaration.
 /// \param loc Where it is named.
-void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
+void Sema_useChosen(Sema *s, Decl *d, SMLoc loc);
+
+/// Sema_useDecl() for what the correction of a typo names. Clang tries a correction with its
+/// diagnostics off, so that nothing is said of a deprecated one, unless its use waits for a
+/// declaration; an unavailable one is then none (see Sema_isCorrectionRefused(); SemaUse.c).
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param loc Where the typo is.
+void Sema_useCorrected(Sema *s, Decl *d, SMLoc loc);
 
 /// Keep a use for when the operand the parser is in is built again (SemaWaiting.c):
 /// Sema_useAgain() is called for it then.
@@ -929,11 +947,22 @@ Sema_resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count
 ///   the address of a builtin function.
 Expr *Sema_referToChosen(Sema *s, const Expr *from, Decl *chosen);
 
+/// Sema_makeDeclRef() without the use of what it names (SemaExprRef.c).
+///
 /// \param s The state.
 /// \param d A declaration of an object, a function or a parameter.
 /// \param range Where it is named.
 /// \return the reference: EXPR_OVERLOAD_REF for a function whose name is an overload set of more
-///   than one function, else EXPR_DECL_REF (SemaExprRef.c).
+///   than one function, else EXPR_DECL_REF.
+Expr *Sema_createDeclRef(Sema *s, Decl *d, SMRange range);
+
+/// Refer to a declaration by its name, which uses it (see Sema_useDecl()); a member of an overload
+/// set is used once it is chosen (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param d A declaration of an object, a function or a parameter.
+/// \param range Where it is named.
+/// \return the reference, as Sema_createDeclRef() makes it.
 Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range);
 
 /// Report the diagnostics of undeclared identifiers Sema_endDeferTypos() kept for the end of the
@@ -975,6 +1004,14 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 /// \param addressOfOperand Whether the `*` is the operand of a unary `&` (`&*p`).
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand);
+
+/// Append a message the program has written as Clang's diagnostics print a string argument (its
+/// EscapeStringForDiagnostic()): printable characters, white space and printable UTF-8 as they
+/// are; another code point as `<U+0007>`; a byte that is not UTF-8 as `<FF>` (SemaStaticAssert.c).
+///
+/// \param text The message.
+/// \param out Receives the text.
+void Sema_appendEscaped(StringRef text, StringBuffer *out);
 
 /// \param e An expression (must not be NULL).
 /// \return whether it is the name of a builtin function, in parentheses or selected perhaps, that

@@ -63,6 +63,7 @@ extern int test_parse_expr_warn_main(void);
 extern int test_parse_expr_forms_main(void);
 extern int test_body_expr_main(void);
 extern int test_sema_attr_main(void);
+extern int test_sema_availability_main(void);
 extern int test_sema_knr_main(void);
 extern int test_parse_body_errors_main(void);
 extern int test_parse_stmt_main(void);
@@ -183,6 +184,7 @@ static Test tests[] = {
     {"parse_expr_forms", test_parse_expr_forms_main},
     {"body_expr", test_body_expr_main},
     {"sema_attr", test_sema_attr_main},
+    {"sema_availability", test_sema_availability_main},
     {"sema_knr", test_sema_knr_main},
     {"parse_body_errors", test_parse_body_errors_main},
     {"parse_stmt", test_parse_stmt_main},

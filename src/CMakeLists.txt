@@ -70,6 +70,7 @@ add_library(c99core STATIC
     SemaAttrEntity.c
     SemaAttrStmt.c
     SemaAttrTag.c
+    SemaAvailability.c
     SemaBlockDecl.c
     SemaBuiltin.c
     SemaBuiltinTable.c

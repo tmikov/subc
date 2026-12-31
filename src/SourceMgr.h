@@ -551,7 +551,8 @@ void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state);
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param report Whether warnings in system headers are reported
-void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report);
+/// \return whether they were until now
+bool SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report);
 
 /// Make extensions (WARN_KIND_EXT_WARN, WARN_KIND_EXTENSION) warnings or errors: -pedantic and
 /// -pedantic-errors (see WarningKind). Neither by default.

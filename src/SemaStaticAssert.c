@@ -209,15 +209,9 @@ static size_t utf8Length(const unsigned char *s, const unsigned char *end) {
   return n;
 }
 
-/// Append a message as Clang's diagnostics print a string argument (its
-/// EscapeStringForDiagnostic()): printable characters, white space and printable UTF-8 as they
-/// are; another code point as `<U+0007>`; a byte that is not UTF-8 as `<FF>`.
-///
-/// \param msg The message.
-/// \param out Receives the text.
-static void appendEscaped(const StringBuffer *msg, StringBuffer *out) {
-  const unsigned char *c = (const unsigned char *)msg->data;
-  const unsigned char *end = c + msg->length;
+void Sema_appendEscaped(StringRef text, StringBuffer *out) {
+  const unsigned char *c = (const unsigned char *)text.data;
+  const unsigned char *end = c + text.length;
   while (c < end) {
     if ((*c >= 0x20 && *c < 0x7F) || *c == ' ' || (*c >= '\t' && *c <= '\r')) {
       StringBuffer_pushBack(out, (char)*c++);
@@ -299,7 +293,7 @@ Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffe
   StringBuffer escaped;
   StringBuffer_init(&escaped);
   if (message)
-    appendEscaped(message, &escaped);
+    Sema_appendEscaped((StringRef){message->data, message->length}, &escaped);
   const char *text = escaped.data;
   const Expr *failed = failedCondition(s, cond);
   if (failed->kind == EXPR_INT_LITERAL) {

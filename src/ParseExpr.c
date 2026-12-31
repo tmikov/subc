@@ -107,6 +107,11 @@ typedef struct PendingPrefix {
   QualType type;
   /// What the type name of PREFIX_CAST gave.
   TypeNameResult typeResult;
+  /// The structure, union or enumeration that PREFIX_CAST uses, once its operand is parsed; NULL if
+  /// none.
+  const Decl *usedTag;
+  /// Where.
+  SMLoc usedLoc;
   /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST or PREFIX_TRAIT.
   UndeclaredMark open;
   /// The context around the operand of PREFIX_TRAIT.
@@ -342,9 +347,11 @@ Expr *Parser_blockLiteral(Parser *p) {
 /// \param type Receives the type.
 /// \param openLoc Receives the `(`.
 /// \param compound Receives whether a `{` follows: the type name is that of a compound literal.
+/// \param cast For a cast, receives the use of a structure, union or enumeration that waits for the
+///   operand; NULL otherwise.
 /// \return what the type name gives; \p type is NULL but for TYPE_NAME_VALID.
 static COMPILER_NEVER_INLINE TypeNameResult
-parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
+parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound, PendingPrefix *cast) {
   *type = (QualType){NULL, 0};
   *compound = false;
   ParserBracket br;
@@ -358,11 +365,16 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   Parser_beginTypeName(p, tn);
   Parser_setColonTaken(p, colonTaken);
   Parser_closeBracket(p, &br);
+  *compound = Parser_kind(p) == TOK_LBRACE;
+  if (cast && !*compound) {
+    tn->ds.isUsedLater = true;
+    cast->usedTag = Sema_specifiedTag(p->sema_, &tn->ds);
+    cast->usedLoc = tn->ds.usedLoc;
+  }
   TypeNameResult result = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
   if (result != TYPE_NAME_VALID)
     *type = (QualType){NULL, 0};
-  *compound = Parser_kind(p) == TOK_LBRACE;
   return result;
 }
 
@@ -484,7 +496,8 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   QualType type;
   SMLoc loc;
   bool compound;
-  TypeNameResult result = parseParenTypeName(p, &type, &loc, &compound);
+  PendingPrefix used;
+  TypeNameResult result = parseParenTypeName(p, &type, &loc, &compound, &used);
   if (p->cutOff_)
     return false;
   if (compound) {
@@ -497,6 +510,8 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   PendingPrefix *pp = pushPrefix(p, PREFIX_CAST, loc);
   pp->type = type;
   pp->typeResult = result;
+  pp->usedTag = used.usedTag;
+  pp->usedLoc = used.usedLoc;
   pp->open = Sema_openUndeclared(p->sema_);
   return true;
 }
@@ -539,7 +554,7 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   bool compound;
   size_t mark = Sema_markAgain(p->sema_);
   EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
-  TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound);
+  TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound, NULL);
   if (compound && !p->cutOff_) {
     Expr *operand = Parser_parseCompoundLiteral(p, type, openLoc);
     if (operand)
@@ -640,6 +655,10 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
       break;
     }
     case PREFIX_CAST:
+      // As in Clang, which makes the type of a cast now: also with an undeclared identifier in the
+      // operand, but not where nothing is left of that for another reason.
+      if (pp->usedTag && e)
+        Sema_checkAvailability(p->sema_, pp->usedTag, pp->usedLoc);
       e = Sema_closeUndeclared(p->sema_, pp->open, e);
       if (pp->typeResult == TYPE_NAME_VALID)
         e = Sema_actOnCast(p->sema_, pp->loc, pp->type, e);
@@ -959,8 +978,11 @@ static Expr *parseBinary(Parser *p, int minPrec) {
     op = EXPR_OP_COMMA;
     int prec = binaryPrec(kind, &op);
     bool taken = prec != PREC_NONE && prec >= (questions ? PREC_COMMA : minPrec);
-    if (taken && prec == PREC_COMMA)
+    if (taken && prec == PREC_COMMA) {
       taken = !cannotStartOperand(p, Parser_peekNext(p));
+      if (!taken)
+        Parser_useTypeName(p, Parser_peekNext(p));
+    }
     if (!taken) {
       if (!questions)
         break;

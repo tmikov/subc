@@ -32,6 +32,7 @@ void Sema_doneTags(Sema *s);
 /// \param tst TST_STRUCT, TST_UNION or TST_ENUM.
 /// \param tag The declaration of the tag (must not be NULL).
 /// \param range From the keyword to the end of the specifier.
+/// \param nameLoc Where the tag is, the keyword if there is none (DeclSpec::usedLoc).
 /// \param braceEnd For a specifier with a body, the end of its closing brace (DeclSpec::tagEnd);
 ///   NULL for one without.
 void Sema_declSpecTag(
@@ -40,6 +41,7 @@ void Sema_declSpecTag(
     TypeSpecType tst,
     Decl *tag,
     SMRange range,
+    SMLoc nameLoc,
     SMLoc braceEnd);
 
 /// Forget the type specifier, keeping the others, as Clang's DeclSpec::ClearTypeSpecType():
@@ -161,7 +163,8 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *ds, Declarator *d, Expr *bitWidth
 ///
 /// \param s The state, a structure or union being defined (must not be NULL).
 /// \param ds The specifiers, checked as a specifier-qualifier list (must not be NULL).
-void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds);
+/// \return what it declares, the anonymous member or the enumeration; NULL if nothing.
+Decl *Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds);
 
 /// Complete the structure or union being defined at its closing brace, as Clang's ActOnFields()
 /// does: in each valid member, in order, a function type (`field 'f' declared as a function`), a
@@ -215,7 +218,8 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head);
 /// \param range Where it is written.
 /// \param value Its value expression; NULL for none, or if an error leaves nothing of it.
 /// \param attrs The GNU attributes after its name (must not be NULL).
-void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs);
+/// \return the constant; NULL if it is dropped.
+Decl *Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs);
 
 /// Complete the enumeration being defined at its closing brace, as Clang's ActOnEnumBody() does:
 /// take the attributes after the brace (`aligned` on a fixed underlying type, see

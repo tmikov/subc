@@ -5,6 +5,7 @@
 /// sensitive), and the closest one is suggested if it is close enough and the only one that
 /// close.
 
+#include "SemaAvailability.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
@@ -260,7 +261,8 @@ bool Sema_correctIdentifier(
     // The declaration lookup finds, not one hidden since; an implicit one too. An invalid one is
     // not suggested, as in Clang, nor a builtin that must be called: Clang takes that back wherever
     // an operator is around it.
-    if (d->invalid || Sema_builtinMustBeCalled(d) || Scope_lookup(d->ident, NS_ORDINARY) != d)
+    if (d->invalid || Sema_builtinMustBeCalled(d) || Scope_lookup(d->ident, NS_ORDINARY) != d ||
+        Sema_isCorrectionRefused(s, d))
       continue;
     consider(&t, d->ident->name->str.data, d, NULL);
   }
@@ -399,11 +401,13 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
 }
 
 /// Add the named members of \p record, and those of its anonymous members at any depth, to the
-/// search. As in Clang, an invalid one is not suggested; it is a candidate all the same.
+/// search. As in Clang, an invalid one is not suggested, nor one whose use is an error; it is a
+/// candidate all the same.
 ///
+/// \param s The state.
 /// \param t The search.
 /// \param record A structure or union type.
-static void considerMembers(TypoSearch *t, QualType record) {
+static void considerMembers(Sema *s, TypoSearch *t, QualType record) {
   // The records still to look into: anonymous members may nest deeply, so off the machine stack.
   size_t count = 0, capacity = 8;
   QualType *pending = xmalloc(capacity * sizeof(QualType));
@@ -415,7 +419,7 @@ static void considerMembers(TypoSearch *t, QualType record) {
       const RecordMember *m = RecordType_member(r, i);
       TypeKind k = QualType_kind(m->type);
       if (m->name) {
-        if (!m->decl || !m->decl->invalid)
+        if (!m->decl || !(m->decl->invalid || Sema_isCorrectionRefused(s, m->decl)))
           consider(t, m->name->str.data, NULL, m);
         else
           candidateDistance(t, m->name->str.data);
@@ -452,6 +456,6 @@ bool Sema_correctMember(Sema *s, QualType record, const UniqString *name, TypoCo
     return false;
   TypoSearch t;
   beginSearch(&t, name->str.data);
-  considerMembers(&t, record);
+  considerMembers(s, &t, record);
   return endSearch(&t, true, out);
 }

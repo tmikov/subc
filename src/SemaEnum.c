@@ -5,6 +5,7 @@
 /// Clang 18's diagnostics. The final types are not Clang 18's but C23's (see
 /// TypeTable_completeEnum()).
 
+#include "SemaAvailability.h"
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
 
@@ -24,6 +25,7 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head) {
   f.memberStart = s->tags_.enumConsts_.used / sizeof(Decl *);
   f.packAtOpen = PragmaPack_current(&s->pack);
   f.invalid = tag->invalid;
+  f.usesStart = s->uses_.used;
   Sema_processTagAttrs(s, &head->attrs, tag->type, &f.keywordAttrs);
   Sema_takeForwardAttrs(s, tag->type, &f.keywordAttrs);
   Sema_applyTagAttrs(s, tag, &f.keywordAttrs);
@@ -188,7 +190,7 @@ static Int128 valueOf(Sema *s, SMLoc loc, const ConstValue *v, QualType fixedTyp
   return value;
 }
 
-void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs) {
+Decl *Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs) {
   TagFrame *f = Sema_tagFrame(s);
   bool fixed = EnumType_isFixed(f->type);
   QualType headType = f->headType;
@@ -233,7 +235,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   d->u.enumConst.hasUnknownAvailability = false;
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
-    return;
+    return NULL;
   }
   if (attrs->first) {
     DeclSpec ds;
@@ -259,6 +261,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   }
   GrowableBuffer_append(&s->tags_.enumConsts_, &d, sizeof(d));
   f->lastConst = d;
+  return d;
 }
 
 /// \param s The state.
@@ -314,7 +317,7 @@ static void warnFlagEnum(Sema *s, const Decl *tag) {
       continue;
     StringBuffer type;
     StringBuffer_init(&type);
-    Sema_appendTagName(s, tag, &type);
+    Sema_appendTagName(s, tag, false, &type);
     SourceMgr_reportWarning(
         s->sm,
         c->nameRange.start,
@@ -427,6 +430,7 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   }
   if (Sema_isFlagEnum(tag) && !tag->first->u.tag.hasUnknownConst)
     warnFlagEnum(s, tag);
+  Sema_giveEnumeratorUses(s, f->usesStart);
   tags->enumConsts_.used = f->memberStart * sizeof(Decl *);
   Sema_popTagFrame(s);
 }

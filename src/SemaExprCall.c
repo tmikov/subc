@@ -5,6 +5,7 @@
 /// parameter, the default argument promotions of the others, calls to functions without a
 /// prototype. The member of an overload set a call calls is SemaOverload.c's to choose.
 
+#include "SemaAvailability.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
@@ -392,6 +393,7 @@ static Expr *checkedCall(
     free(converted);
     if (!chosen)
       return NULL;
+    Sema_checkAvailability(s, chosen, named->range.start);
     callee = Sema_referToChosen(s, callee, chosen);
   }
   const Decl *noted = calleeDecl(callee);

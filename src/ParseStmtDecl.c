@@ -149,6 +149,11 @@ COMPILER_NEVER_INLINE bool Parser_parseAttributed(Parser *p, StmtPlace place, St
 
 COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, StmtPlace place) {
   const Ident *id = Parser_tok(p)->u.ident;
+  // The name of a declaration with an error makes no reference, but as the first of a statement
+  // Clang has looked at it before.
+  const Decl *d = Scope_lookup(id, NS_ORDINARY);
+  if (d && d->invalid && Parser_peekNext(p)->kind != TOK_COLON)
+    Sema_checkAvailability(p->sema_, d, Parser_tokLoc(p));
   if (!Sema_isUndeclared(id) && !Scope_lookup(id, NS_TAG))
     return;
   StatementNameContext ctx = {

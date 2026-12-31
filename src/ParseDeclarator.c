@@ -181,9 +181,11 @@ static void parseIdentifierList(Parser *p, DeclChunk *c) {
     IdentListName item = {tok->u.ident, tok->range};
     Ident *id = item.ident;
     const char *name = id->name->str.data;
-    if (Sema_lookupTypedef(p->sema_, id))
+    if (Sema_lookupTypedef(p->sema_, id)) {
+      Parser_useTypeName(p, tok);
       SourceMgr_reportError(
           p->sm_, tok->range.start, "unexpected type name '%s': expected identifier", name);
+    }
     bool seen = false;
     const IdentListName *names = (const IdentListName *)p->identNames_.data;
     for (size_t i = 0; i < ParserStack_count(&p->identNames_, sizeof(item)) && !seen; ++i)
@@ -625,6 +627,9 @@ TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type)
   Declarator *d = &tn->d;
   bool malformed = (ds->invalid && !ds->typeHasError) || d->invalid;
   Parser_finishDeclarator(p, d, tn->base);
+  // Clang makes no type then, and so has no use of what the specifiers name.
+  if (malformed)
+    ds->isUsedLater = true;
   QualType base = Sema_declSpecToType(p->sema_, ds, d->nameRange.start, &d->invalid);
   *type = Sema_typeForDeclarator(p->sema_, ds, base, d);
   Sema_checkTypeNameAttrs(p->sema_, ds, d, *type);

@@ -3,6 +3,7 @@
 /// (Clang's ConvertDeclSpecToType()), with Clang 18's diagnostics and recovery. The types of
 /// declarators are SemaType.c's.
 
+#include "SemaAvailability.h"
 #include "SemaExprInternal.h"
 #include "SemaQual.h"
 #include "SemaTag.h"
@@ -364,12 +365,14 @@ void Sema_declSpecTag(
     TypeSpecType tst,
     Decl *tag,
     SMRange range,
+    SMLoc nameLoc,
     SMLoc braceEnd) {
   assert((tst == TST_STRUCT || tst == TST_UNION || tst == TST_ENUM) && "a tag specifier");
   extendRange(ds, range);
   if (!setTypeSpec(s, ds, tst, range.start))
     return;
   ds->typeName = tag->type;
+  ds->usedLoc = nameLoc;
   ds->tagDecl = tag;
   ds->tagIsNew = tag->range.start == range.start;
   ds->tagDefinition = braceEnd != NULL;
@@ -549,9 +552,21 @@ static void functionQualifierWarning(Sema *s, SMLoc loc, const char *name, QualT
       t);
 }
 
+Decl *Sema_specifiedTag(const Sema *s, const DeclSpec *ds) {
+  if (ds->type == TST_STRUCT || ds->type == TST_UNION || ds->type == TST_ENUM)
+    return ds->tagDecl;
+  return ds->type == TST_TYPEOF ? Sema_tagOfType(s, ds->typeName) : NULL;
+}
+
 QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *invalid) {
   if (ds->typeHasError)
     *invalid = true;
+  Decl *tag = ds->isUsedLater ? NULL : Sema_specifiedTag(s, ds);
+  if (tag) {
+    Sema_checkAvailability(s, tag, ds->usedLoc);
+    if (ds->isTypeofExpr && s->context.again != EVAL_AGAIN_NEVER && Sema_isUseReported(s, tag))
+      Sema_pushUse(s, tag, ds->usedLoc);
+  }
   TypeTable *tt = s->types;
   bool isUnsigned = ds->sign == TSS_UNSIGNED;
   QualType t;

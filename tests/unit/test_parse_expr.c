@@ -422,6 +422,7 @@ static void testEnumConstant(void) {
   Decl *d =
       Decl_create(&f.pp.alloc, DECL_ENUM_CONST, IdentTable_get(&f.idents, s), none, none, longType);
   d->implicit = true;
+  d->u.enumConst.enumType = longType;
   Decl_setEnumValue(d, &f.types, longType, Int128_fromS64(42));
   TEST_ASSERT(Sema_declare(&f.sema, d), "the constant is declared");
   Expr *e = ParserFixture_parseExpr(&f);

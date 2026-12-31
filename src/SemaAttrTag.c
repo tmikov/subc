@@ -300,9 +300,6 @@ static void attrsAfterDefinition(
         out->kept[out->keptCount++] = a;
       continue;
     }
-    // Clang warns about it too: issue 01a2ca68-dd69.
-    if (bits == TAG_ATTR_UNAVAILABLE)
-      continue;
     SourceMgr_reportWarning(
         s->sm,
         a->loc,

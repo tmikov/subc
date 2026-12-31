@@ -15,6 +15,7 @@
 
 #include "SemaExprInternal.h"
 
+#include "SemaAvailability.h"
 #include "SemaFlow.h"
 #include "StringBuffer.h"
 
@@ -50,12 +51,20 @@ typedef struct WaitingWarning {
   bool isReported;
 } WaitingWarning;
 
+/// The use of an object or a function in an operand that may be built again.
+typedef struct RepeatedUse {
+  /// What is used.
+  Decl *decl;
+  /// Where.
+  SMLoc loc;
+} RepeatedUse;
+
 /// What an entry of Sema::waiting_ or Sema::again_ is.
 typedef enum WaitingKind {
   /// A warning.
   WAITING_WARNING,
   /// The warnings of a record of diagnostics a number of times over, which are one entry whatever
-  /// that number is.
+  /// that number is; in Sema::again_ the uses in it too.
   WAITING_RECORD,
   /// In Sema::again_ alone: the start of the bound of an array, or of the parameters of a function,
   /// whose entries follow, until the end of the type name.
@@ -85,17 +94,13 @@ typedef struct WaitingEntry {
   union {
     /// WAITING_WARNING.
     const WaitingWarning *warning;
-    /// WAITING_RECORD: the record, whose items are WaitingWarning.
+    /// WAITING_RECORD: the record; its items of the kind DIAG_ITEM_WARNING are WaitingWarning, of
+    /// the kind DIAG_ITEM_AGAIN RepeatedUse.
     const DiagRecord *record;
     /// WAITING_BOUND and WAITING_CHECK: the bound; NULL for parameters.
     const Expr *bound;
     /// WAITING_USE.
-    struct {
-      /// What is used.
-      Decl *decl;
-      /// Where.
-      SMLoc loc;
-    } use;
+    RepeatedUse use;
   } u;
 } WaitingEntry;
 
@@ -196,7 +201,8 @@ static void reportEntry(Sema *s, const WaitingEntry *entry) {
   if (entry->kind == WAITING_WARNING)
     report(entry->u.warning, s);
   else
-    DiagRecorder_replayItems(&s->recorder, entry->u.record, entry->count, report, s);
+    DiagRecorder_replayItems(
+        &s->recorder, entry->u.record, DIAG_ITEM_WARNING, entry->count, report, s);
 }
 
 /// Give the warnings of an entry to what gives them now: the queue of a function body, or
@@ -254,7 +260,7 @@ static void warnWhen(
     pushAgain(s, entry);
   if (waits || again) {
     w->isReported = now && !waits;
-    DiagRecorder_addItem(&s->recorder, w);
+    DiagRecorder_addItem(&s->recorder, DIAG_ITEM_WARNING, w);
     s->lastWaiting_ = w;
   }
 }
@@ -283,6 +289,11 @@ void Sema_warnWhenBothRun(
 
 void Sema_pushUse(Sema *s, Decl *d, SMLoc loc) {
   pushAgain(s, (WaitingEntry){WAITING_USE, EVAL_AGAIN_NEVER, false, false, 0, {.use = {d, loc}}});
+  if (DiagRecorder_isOpen(&s->recorder)) {
+    RepeatedUse *item = BumpAlloc_alloc(s->cur, sizeof(*item));
+    *item = (RepeatedUse){d, loc};
+    DiagRecorder_addItem(&s->recorder, DIAG_ITEM_AGAIN, item);
+  }
 }
 
 void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
@@ -354,7 +365,8 @@ bool Sema_collectWaiting(Sema *s, UintptrVoidTable *marks) {
     if (entries[i].kind == WAITING_WARNING)
       enterMark(entries[i].u.warning, &judge);
     else
-      DiagRecorder_visitItems(&s->recorder, entries[i].u.record, enterMark, &judge);
+      DiagRecorder_visitItems(
+          &s->recorder, entries[i].u.record, DIAG_ITEM_WARNING, enterMark, &judge);
   }
   return !UintptrVoidTable_isEmpty(marks);
 }
@@ -408,10 +420,10 @@ void Sema_flushWaiting(Sema *s, WaitingVerdict verdict, UintptrVoidTable *marks)
       reportIfGiven(entry->u.warning, &judge);
     } else {
       // The elements of a range may be any number, all of them dead.
-      DiagRecorder_visitItems(&s->recorder, entry->u.record, judgeItem, &judge);
+      DiagRecorder_visitItems(&s->recorder, entry->u.record, DIAG_ITEM_WARNING, judgeItem, &judge);
       if (judge.any)
         DiagRecorder_replayItems(
-            &s->recorder, entry->u.record, entry->count, reportIfGiven, &judge);
+            &s->recorder, entry->u.record, DIAG_ITEM_WARNING, entry->count, reportIfGiven, &judge);
     }
   }
   s->waiting_.used = 0;
@@ -422,12 +434,15 @@ void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times) {
   if (!diags || !times)
     return;
   DiagRecorder_replay(&s->recorder, diags, times);
-  if (!DiagRecord_hasItems(diags))
+  if (DiagRecord_hasItems(diags, DIAG_ITEM_USE))
+    Sema_replayDeclUses(s, diags, times);
+  bool hasWarnings = DiagRecord_hasItems(diags, DIAG_ITEM_WARNING);
+  if (!hasWarnings && !DiagRecord_hasItems(diags, DIAG_ITEM_AGAIN))
     return;
   WaitingEntry entry = {WAITING_RECORD, EVAL_AGAIN_NEVER, false, false, times, {.record = diags}};
   if (s->context.again >= EVAL_AGAIN_OPEN)
     pushAgain(s, entry);
-  else
+  else if (hasWarnings)
     give(s, entry);
 }
 
@@ -474,7 +489,8 @@ static bool settle(WaitingEntry *entry, EvalAgain as) {
   if (entry->again == EVAL_AGAIN_OPEN)
     entry->again = as;
   return entry->again != EVAL_AGAIN_UNEVALUATED || entry->kind == WAITING_CHECK ||
-      entry->kind == WAITING_USE;
+      entry->kind == WAITING_USE ||
+      (entry->kind == WAITING_RECORD && DiagRecord_hasItems(entry->u.record, DIAG_ITEM_AGAIN));
 }
 
 void Sema_finishTypeName(Sema *s, size_t mark) {
@@ -520,6 +536,24 @@ void Sema_finishTypeName(Sema *s, size_t mark) {
   GrowableBuffer_done(&all);
 }
 
+/// Where the uses in a record are given again.
+typedef struct AgainContext {
+  /// The state of sema.
+  Sema *s;
+  /// Whether what is built again there is evaluated.
+  bool evaluated;
+} AgainContext;
+
+/// Give a use that is there again.
+///
+/// \param item The use (RepeatedUse).
+/// \param context The AgainContext.
+static void giveUseAgain(const void *item, void *context) {
+  const RepeatedUse *use = item;
+  const AgainContext *at = context;
+  Sema_useAgain(at->s, use->decl, use->loc, at->evaluated);
+}
+
 /// Give what an operand gives when it is built again.
 ///
 /// \param s The state, in the context around the operand.
@@ -543,10 +577,15 @@ static void giveAgain(Sema *s, size_t mark) {
       s->context = around;
     } else if (entry.kind == WAITING_USE) {
       Sema_useAgain(s, entry.u.use.decl, entry.u.use.loc, kind != EVAL_UNEVALUATED);
-    } else if (
-        kind == EVAL_EVALUATED ||
-        (entry.kind == WAITING_WARNING && isForConstants(entry.u.warning))) {
-      give(s, entry);
+    } else if (entry.kind == WAITING_WARNING) {
+      if (kind == EVAL_EVALUATED || isForConstants(entry.u.warning))
+        give(s, entry);
+    } else {
+      AgainContext at = {s, kind != EVAL_UNEVALUATED};
+      DiagRecorder_replayItems(
+          &s->recorder, entry.u.record, DIAG_ITEM_AGAIN, entry.count, giveUseAgain, &at);
+      if (kind == EVAL_EVALUATED && DiagRecord_hasItems(entry.u.record, DIAG_ITEM_WARNING))
+        give(s, entry);
     }
   }
   // Also what the checks of the bounds gave, in a context of their own.

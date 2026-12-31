@@ -25,3 +25,5 @@ Clang 18.1.3 and 23.1.4 are the same in both.
 ## Log
 
 - 2026-12-31T04:43:19.785Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-31T18:49:14.839Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    Item 1 is done: 'unavailable' after the definition is warned about like the others. Item 2 is open. Now that uses are reported it also shows in the note: after 'struct __attribute__((unavailable)) S; struct __attribute__((unavailable)) S *p;' Clang's note is at the second S, subc's at the first; and a structure that only a reference marks is not reported. No use is reported that Clang does not report.

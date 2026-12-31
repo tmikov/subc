@@ -617,11 +617,11 @@ static void warnTagDeclAttrs(Sema *s, const DeclSpec *ds) {
   }
 }
 
-void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds) {
+Decl *Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds) {
   bool isTag = ds->type == TST_STRUCT || ds->type == TST_UNION || ds->type == TST_ENUM;
   // As Clang's ParsedFreeStandingDeclSpec(), in its order: an invalid tag says nothing more.
   if (isTag && ds->tagDecl->invalid)
-    return;
+    return NULL;
   if (ds->isInline)
     errorFunctionSpecifier(s, ds->inlineLoc, "inline");
   if (ds->quals & QUAL_RESTRICT)
@@ -634,7 +634,7 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds) {
         ds->tagDefinition && ds->storageClass != SC_TYPEDEF);
   // After a type specifier reported as an error, Clang says nothing more.
   if (ds->type == TST_ERROR && !ds->typeHasError)
-    return;
+    return NULL;
   if (!isTag || ds->storageClass == SC_TYPEDEF) {
     if (ds->storageClass == SC_TYPEDEF) {
       SourceMgr_reportWarningWithRange(
@@ -646,9 +646,10 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds) {
   if (!declaresAnything) {
     SourceMgr_reportWarningWithRange(
         s->sm, ds->range, WARN_NO_DECLARATORS, "declaration does not declare anything");
-    return;
+    return NULL;
   }
   Sema_warnTagDeclSpecifiers(s, ds);
+  return isTag ? ds->tagDecl : NULL;
 }
 
 void Sema_warnTagDeclSpecifiers(Sema *s, const DeclSpec *ds) {

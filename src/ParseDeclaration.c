@@ -155,9 +155,12 @@ static Decl *parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decl
 /// \param ds The specifiers.
 /// \param d The declarator, named.
 /// \param group Whether the group is kept.
+/// \param uses What the declaration uses.
 /// \return false after an error in the asm label.
-static bool parseGroupMember(Parser *p, const DeclSpec *ds, Declarator *d, bool group) {
+static bool
+parseGroupMember(Parser *p, const DeclSpec *ds, Declarator *d, bool group, DeclUses *uses) {
   Decl *decl = parseDeclarationAfterDeclarator(p, ds, d);
+  Sema_giveDeclUses(p->sema_, uses, decl);
   if (decl && group)
     ParserStack_push(&p->groupDecls_, &decl, sizeof(decl));
   return decl != NULL;
@@ -207,8 +210,14 @@ static bool missingSemiAfterTagDefinition(Parser *p, DeclSpec *ds) {
 /// \param context Where the declaration is.
 /// \param ds The specifiers.
 /// \param d The declarator, of a function.
+/// \param uses What the declaration uses.
 /// \return whether the declaration ends there; if not, it goes on as one without a body.
-static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds, Declarator *d) {
+static bool parseFunctionRest(
+    Parser *p,
+    DeclaratorContext context,
+    DeclSpec *ds,
+    Declarator *d,
+    DeclUses *uses) {
   Parser_parseDeclaratorAttributes(p, d, true);
   if (Parser_keyword(p) == KW__Noreturn)
     misplacedNoreturn(p, ds, d);
@@ -225,9 +234,10 @@ static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds
   // As in Clang a `:` starts a definition, where C++ has the initializers of a constructor; not
   // after an identifier list.
   bool isSpecifier = Parser_isDeclarationSpecifier(p, tok);
+  Parser_useTypeName(p, tok);
   bool startsRest = d->chunks[0].u.function.identList ? isSpecifier : tok->kind == TOK_COLON;
   if (tok->kind == TOK_LBRACE || startsRest) {
-    Parser_parseFunctionDefinition(p, ds, d);
+    Parser_parseFunctionDefinition(p, ds, d, uses);
     return true;
   }
   // A declaration specifier is a missing `;`, reported below.
@@ -243,8 +253,10 @@ static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds
 /// \param p The parser.
 /// \param context Where the declaration is.
 /// \param ds The specifiers.
-static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds) {
+/// \param uses What the declaration uses.
+static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds, DeclUses *uses) {
   Declarator d;
+  Sema_startDeclaratorUses(p->sema_, uses);
   size_t base = Parser_parseDeclarator(p, ds, &d, context);
   Parser_finishDeclarator(p, &d, base);
   if (!d.ident) {
@@ -252,12 +264,13 @@ static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds)
     Parser_skipMalformedDecl(p);
     return;
   }
-  if (d.chunkCount && d.chunks[0].kind == CHUNK_FUNCTION && parseFunctionRest(p, context, ds, &d)) {
+  if (d.chunkCount && d.chunks[0].kind == CHUNK_FUNCTION &&
+      parseFunctionRest(p, context, ds, &d, uses)) {
     Parser_popChunks(p, base);
     return;
   }
   bool group = context != DECLARATOR_FILE;
-  bool declared = parseGroupMember(p, ds, &d, group);
+  bool declared = parseGroupMember(p, ds, &d, group, uses);
   Parser_popChunks(p, base);
   // After an error in its asm label, Clang gives up the declaration where it stands: the `;`
   // is left for the next one.
@@ -283,16 +296,19 @@ static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds)
     d.attrs = attrs;
     d.attrBatches = d.leadingAttrs = attrs.first != NULL;
     if (!spoiled && !d.invalid && d.ident)
-      parseGroupMember(p, ds, &d, group);
+      parseGroupMember(p, ds, &d, group, uses);
     spoiled = spoiled || (canSpoil && d.invalid);
     Parser_popChunks(p, base);
   }
   const char *message = context == DECLARATOR_FILE ? "expected ';' after top level declarator"
                                                    : "expected ';' at end of declaration";
-  if (semiExpected && !Parser_expectSemi(p, message) &&
-      !Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
+  if (!semiExpected || Parser_expectSemi(p, message))
+    return;
+  // As in Clang, the type of a declaration after a missing `;` is a use in this one, where it is
+  // dropped.
+  Parser_useTypeName(p, Parser_tok(p));
+  if (!Parser_isDeclarationSpecifier(p, Parser_tok(p)))
     Parser_skipMalformedDecl(p);
-  }
 }
 
 void Parser_parseDeclaration(
@@ -302,6 +318,11 @@ void Parser_parseDeclaration(
     SMRange leadingRange,
     DeclGroup *out) {
   assert((context == DECLARATOR_FILE) == !out && "the file scope keeps its declarations");
+  // Clang looks a typedef name at the start of a statement, or of a `for`, up before it knows that
+  // a declaration starts there: its use is one of the function.
+  if (context != DECLARATOR_FILE)
+    Parser_useTypeName(p, Parser_tok(p));
+  DeclUses uses = Sema_openDeclUses(p->sema_);
   DeclSpec ds;
   DeclSpec_init(&ds, Parser_tokLoc(p));
   if (leading->first) {
@@ -320,10 +341,11 @@ void Parser_parseDeclaration(
   if (Parser_kind(p) == TOK_SEMI) {
     if (context != DECLARATOR_FOR)
       Parser_consume(p);
-    Sema_actOnNoDeclarators(p->sema_, &ds);
+    Sema_giveDeclUses(p->sema_, &uses, Sema_actOnNoDeclarators(p->sema_, &ds));
   } else {
-    parseDeclarators(p, context, &ds);
+    parseDeclarators(p, context, &ds, &uses);
   }
+  Sema_closeDeclUses(p->sema_, &uses);
   if (!out)
     return;
   size_t count = ParserStack_count(&p->groupDecls_, sizeof(Decl *)) - first;

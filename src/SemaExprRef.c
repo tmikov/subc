@@ -72,7 +72,7 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
   return d;
 }
 
-Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
+Expr *Sema_createDeclRef(Sema *s, Decl *d, SMRange range) {
   bool fn = d->kind == DECL_FUNCTION;
   ExprKind kind = fn && Sema_isOverloadSet(d) ? EXPR_OVERLOAD_REF : EXPR_DECL_REF;
   QualType type = d->type;
@@ -83,29 +83,44 @@ Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
   Expr *e = Expr_create(s->cur, kind, type, range, range.start);
   e->category = fn ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.declRef.decl = d;
-  // One of an overload set is used once it is chosen.
-  if (kind == EXPR_DECL_REF)
-    Sema_useDecl(s, d, range.start);
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
+  Expr *e = Sema_createDeclRef(s, d, range);
+  // One of an overload set is used once it is chosen.
+  if (e->kind == EXPR_DECL_REF)
+    Sema_useDecl(s, d, range.start);
+  return e;
 }
 
 /// \param s The state.
 /// \param d A visible declaration of an object, a function, a parameter or an enumeration
 ///   constant.
 /// \param range Where it is named.
+/// \param use Called for the use of it: Sema_useDecl(), or Sema_useCorrected().
 /// \return the reference to it.
-static Expr *referTo(Sema *s, Decl *d, SMRange range) {
+static Expr *referToAs(Sema *s, Decl *d, SMRange range, void (*use)(Sema *s, Decl *d, SMLoc loc)) {
   if (d->kind == DECL_ENUM_CONST) {
     QualType type = d->u.enumConst.hasError ? TypeTable_unknown(s->types) : d->type;
     Expr *e = Expr_create(s->cur, EXPR_ENUM_CONST, type, range, range.start);
     e->u.enumConst.decl = d;
     e->u.enumConst.value = d->u.enumConst.value;
+    use(s, d, range.start);
     return Sema_finishExpr(e);
   }
   assert(
       (d->kind == DECL_VAR || d->kind == DECL_FUNCTION || d->kind == DECL_PARAM) &&
       "an object, a function or a parameter");
-  return Sema_makeDeclRef(s, d, range);
+  Expr *e = Sema_createDeclRef(s, d, range);
+  if (e->kind == EXPR_DECL_REF)
+    use(s, d, range.start);
+  return e;
+}
+
+/// referToAs() for a declaration named as it is.
+static Expr *referTo(Sema *s, Decl *d, SMRange range) {
+  return referToAs(s, d, range, Sema_useDecl);
 }
 
 /// An undeclared identifier's diagnostics, waiting (see Sema::deferTypos_).
@@ -248,7 +263,7 @@ static Expr *undeclared(
       t.note = arenaCopy(s, note.data);
       ++s->openCorrected_;
       if (QualType_isIntegerType(tc.decl->type))
-        e = referTo(s, (Decl *)tc.decl, range);
+        e = referToAs(s, (Decl *)tc.decl, range, Sema_useCorrected);
     }
     t.message = arenaCopy(s, msg.data);
     GrowableBuffer_append(&s->deferredTypos_, &t, sizeof(t));
@@ -265,7 +280,7 @@ static Expr *undeclared(
   if (tc.decl) {
     SourceMgr_reportNote(s->sm, tc.decl->nameRange.start, "'%s' declared here", tc.name);
     ++s->openCorrected_;
-    return referTo(s, (Decl *)tc.decl, range);
+    return referToAs(s, (Decl *)tc.decl, range, Sema_useCorrected);
   }
   if (!ctx->beforeRParen) {
     *replacement = tc.name;
@@ -742,6 +757,7 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
   size_t path[MEMBER_PATH_MAX];
   size_t depth = 0;
   uint64_t bitOffset = 0;
+  bool isCorrected = false;
   if (!RecordType_findMember(recordType, name->name, path, MEMBER_PATH_MAX, &depth, &bitOffset)) {
     QualType shown = QualType_unqualified(recordType);
     TypoCorrection tc;
@@ -759,6 +775,7 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     if (tc.member->decl)
       SourceMgr_reportNote(s->sm, tc.member->decl->nameRange.start, "'%s' declared here", tc.name);
     ++s->openCorrected_;
+    isCorrected = true;
     // Clang goes on with the member it suggests.
     if (!RecordType_findMember(
             recordType, tc.member->name, path, MEMBER_PATH_MAX, &depth, &bitOffset))
@@ -772,6 +789,8 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     return Sema_recoveryExpr(
         s, (SMRange){base->range.start, nameRange.end}, nameRange.start, &base, 1);
   }
+  if (found->decl)
+    (isCorrected ? Sema_useCorrected : Sema_useDecl)(s, found->decl, nameRange.start);
   unsigned quals = QualType_quals(recordType);
   bool lvalue = arrow || base->category == VALUE_LVALUE;
   QualType record = recordType;

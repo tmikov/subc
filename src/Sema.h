@@ -256,6 +256,13 @@ struct Sema {
   /// The last warning given to Sema_warnWhenRun(), if it waits: the notes that follow go with it.
   /// NULL if it was reported at once.
   struct WaitingWarning *lastWaiting_;
+  /// WaitingDeclUse[]: the uses of deprecated and unavailable declarations in the declarations
+  /// being parsed, which wait until what each of these declares is known, those of the innermost
+  /// declaration last (SemaAvailability.c). One buffer for the whole compilation, empty between
+  /// external declarations and in the statements of a body.
+  GrowableBuffer uses_;
+  /// Whether such uses wait now: a declaration is being parsed.
+  bool usesWait_;
 };
 
 /// Open the file scope and declare the built-in typedefs in it; start the `#pragma pack` state
@@ -690,7 +697,8 @@ void Sema_finishListedParams(Sema *s, DeclChunk *c);
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (must not be NULL).
-void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
+/// \return the structure, union or enumeration it declares; NULL if none.
+Decl *Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 
 /// An initializer after the declarator of \p decl, parsed after the declaration was made (its
 /// name is in scope in it), as Clang's AddInitializerToDecl() takes it: an invalid declaration

@@ -65,6 +65,8 @@ void Sema_init(
   GrowableBuffer_init(&s->waiting_, 64);
   GrowableBuffer_init(&s->again_, 64);
   s->lastWaiting_ = NULL;
+  GrowableBuffer_init(&s->uses_, 64);
+  s->usesWait_ = false;
   s->evaluatedNodes = 0;
   s->guessedConstantPs_ = 0;
   s->genericPairsCompared = 0;
@@ -95,6 +97,7 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->bodyLabels_);
   GrowableBuffer_done(&s->waiting_);
   GrowableBuffer_done(&s->again_);
+  GrowableBuffer_done(&s->uses_);
   GrowableBuffer_done(&s->deferredTypos_);
   GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);
@@ -118,7 +121,7 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
       !s->evalOverflows_.used && !s->openUndeclared_ && !s->openCorrected_ && !s->deferTypos_ &&
       !s->deferredTypos_.used && !s->initOwner && Sema_isInitialContext(s) && !s->function &&
       !DiagRecorder_isOpen(&s->recorder) && !s->bodyInits_.used && !s->bodyLabels_.used &&
-      !s->waiting_.used && !s->lastWaiting_;
+      !s->waiting_.used && !s->lastWaiting_ && !s->uses_.used && !s->usesWait_;
 }
 
 // ---------------------------------------------------------------------------------------------

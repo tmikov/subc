@@ -847,9 +847,10 @@ void InitChecker_checkStructUnion(
       continue;
     }
     InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
+    SMLoc valueStart = InitItem_valueStart(item);
+    InitChecker_useMember(c, m, valueStart);
     *si = field;
     Init *other = isUnion ? InitChecker_selectMember(c, sl, field) : NULL;
-    SMLoc valueStart = InitItem_valueStart(item);
     InitChecker_checkSubElement(c, &memberEnt, il, m->type, index, sl, si);
     if (other)
       diagnoseOtherMember(c, other, Init_slot(sl, field), valueStart);
@@ -923,6 +924,10 @@ Init *Sema_checkInitList(
   checkExplicitList(&c, entity, list, &valueType, c.full, true);
   if (!isAtomic)
     *type = valueType;
+  // As in Clang, whose list is lost if it is one in another or that of a compound literal, but not
+  // if it is that of an object.
+  if (c.usesUnavailable && (entity->parent || entity->kind == INIT_ENTITY_COMPOUND_LITERAL))
+    c.hadError = true;
   if (c.hadError)
     return NULL;
   list->errorMarks = c.errorMarks;

@@ -18,6 +18,7 @@
 
 #include "CompilerSupport.h"
 #include "Parser.h"
+#include "SemaAvailability.h"
 #include "SemaExpr.h"
 
 #include <assert.h>
@@ -309,6 +310,14 @@ void Parser_restoreDepths(Parser *p, BracketDepths depths);
 /// \return whether \p tok is an identifier that names a type here: a typedef name.
 bool Parser_isTypeIdentifier(Parser *p, const CToken *tok);
 
+/// Report the use of a typedef name (see Sema_checkAvailability()), once, where Clang looks it up
+/// first: that may be before the specifiers it is one of are parsed, at the start of a statement or
+/// after a declarator.
+///
+/// \param p The parser.
+/// \param tok A token; nothing for one that is not a typedef name here.
+void Parser_useTypeName(Parser *p, const CToken *tok);
+
 /// \param p The parser.
 /// \param tok A token.
 /// \return whether \p tok can start a type name: a type specifier or qualifier keyword, or a
@@ -426,7 +435,8 @@ void Parser_parseDeclarationList(Parser *p, DeclChunk *c);
 /// \param p The parser.
 /// \param ds The specifiers.
 /// \param d The declarator, whose first derivation is a function.
-void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d);
+/// \param uses What the declaration uses, which is given before the body.
+void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d, DeclUses *uses);
 
 /// Expect the `;` that ends a declaration, as Clang's ExpectAndConsumeSemi() does: a `)` or `]`
 /// right before it is `extraneous ')' before ';'` and both are consumed; a `:` or `,` instead of
