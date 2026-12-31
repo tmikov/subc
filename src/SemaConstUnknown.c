@@ -1,6 +1,7 @@
 /// \file SemaConstUnknown.c
 /// Whether a node has a value at all, where a value this host cannot compute decides it (see
-/// NodeResult::undecidedCause and SemaConst.c).
+/// NodeResult::undecidedCause and SemaConst.c), and whether one has none only for such a reason
+/// (NodeResult::notComputed).
 
 #include "SemaConstInternal.h"
 
@@ -89,4 +90,35 @@ QualType SemaConst_undecidedCause(const Expr *e, const NodeResult *kids, unsigne
   if (e->kind == EXPR_CALL)
     return undecidedCall(SemaConst_calledBuiltin(e), kids, count);
   return none;
+}
+
+/// \param r The result of an operand that a node without a value needs.
+/// \return whether it is one that subc does not compute, or that this host cannot.
+static bool isOperandNotComputed(const NodeResult *r) {
+  return r->hasValue ? !ConstValue_isKnown(&r->value) : r->notComputed;
+}
+
+bool SemaConst_isNotComputed(const Expr *e, const NodeResult *kids, unsigned count) {
+  bool truth;
+  if (e->kind == EXPR_CONDITIONAL)
+    return isOperandNotComputed(&kids[SemaConst_truth(&kids[0], &truth) ? (truth ? 1 : 2) : 0]);
+  if (e->kind == EXPR_BINARY) {
+    ExprOp op = e->u.binary.op;
+    // The left operand of a comma is passed over.
+    if (op == EXPR_OP_COMMA)
+      return isOperandNotComputed(&kids[kids[1].hasValue ? 0 : 1]);
+    // That of `&&` and `||` may decide it.
+    if (op == EXPR_OP_LAND || op == EXPR_OP_LOR)
+      return isOperandNotComputed(&kids[0]) || isOperandNotComputed(&kids[1]);
+    if (SemaConst_isIntegerDivision(e) && SemaConst_truth(&kids[1], &truth) && !truth)
+      return false;
+  }
+  bool any = false;
+  for (unsigned i = 0; i < count; ++i) {
+    // One that has none for Clang either decides it.
+    if (!kids[i].hasValue && !kids[i].notComputed)
+      return false;
+    any = any || isOperandNotComputed(&kids[i]);
+  }
+  return any;
 }

@@ -218,6 +218,20 @@ typedef struct InitEntry {
 /// that the memory of a list is bounded by its items and overrides, not by its elements.
 #define INIT_RUN_EXPAND 64u
 
+/// What Init::value and Init::source are in another mode.
+typedef struct InitReading {
+  /// The next one of the leaf.
+  struct InitReading *next;
+  /// Init::value.
+  const ConstValue *value;
+  /// Init::source.
+  const ConstAddress *source;
+  /// Init::sourceMode.
+  unsigned char sourceMode;
+  /// The mode (ConstMode).
+  unsigned char mode;
+} InitReading;
+
 /// A node of the typed initializer tree.
 ///
 /// A node may be held by several slots (or bases and updaters of updates): the elements of a GNU
@@ -238,6 +252,8 @@ typedef struct InitEntry {
 typedef struct Init {
   /// The kind; selects the member of \c u.
   InitKind kind;
+  /// With \c source: the mode (ConstMode) in which that object is read.
+  unsigned char sourceMode;
   /// INIT_LIST: whether its holes keep the value the base of an update gives them (the list is the
   /// updater of an INIT_UPDATE, or a list within one that designators made) rather than being
   /// zero. The list of a union is so only while the member it initializes is the one the union
@@ -260,13 +276,17 @@ typedef struct Init {
   SMRange range;
   /// For a leaf of the initializer of an object of a constant type or of a compound literal,
   /// once the constant evaluator computed it (see Sema_checkStaticInit()): its value, in
-  /// the arena of the leaf; NULL otherwise.
+  /// the arena of the leaf; NULL otherwise. Of a compound literal the one where a constant is
+  /// required (CONST_MODE_REQUIRED).
   const ConstValue *value;
   /// For such a leaf of a structure, union or array type whose expression reads an object (an
   /// lvalue converted, `cs` or `(struct S){1, 2}`), once the constant evaluator found where that
   /// object is: its address, in the arena of the leaf, through which a read of a subobject of the
   /// leaf goes on (Clang evaluates the copy); NULL otherwise.
   const ConstAddress *source;
+  /// For a leaf of the initializer of a compound literal: the same in the other modes whose values
+  /// were kept, a list.
+  InitReading *readings;
   /// What the kind needs.
   union {
     /// INIT_EXPR: the expression, converted to \c type.

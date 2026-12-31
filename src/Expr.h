@@ -319,6 +319,9 @@ enum {
   /// The evaluations for warnings have kept a value of it (see Sema::warnedValues_); the table is
   /// asked for no other node.
   EXPR_FLAG_HAS_KEPT_VALUE = 512,
+  /// With EXPR_FLAG_NO_WARNED_VALUE: it has none only because subc does not compute what Clang does
+  /// (see NodeResult::notComputed).
+  EXPR_FLAG_NOT_COMPUTED = 1024,
   /// The three marks of an expression with an error.
   EXPR_ERROR_MARKS = EXPR_FLAG_UNCHECKED | EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR,
 };

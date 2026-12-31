@@ -10,6 +10,26 @@
 
 #include <string.h>
 
+/// How the expressions of an initializer are evaluated, and what that gives.
+typedef struct InitCheck {
+  /// The state.
+  Sema *s;
+  /// The mode, under which the values are kept.
+  ConstMode mode;
+  /// Of an automatic compound literal: its evaluation, started in \c mode, which receives what
+  /// those of the expressions report; any expression with a value is then constant. NULL for an
+  /// object, whose expressions are evaluated each by itself, and whose values are kept as those of
+  /// its one evaluation, whatever \c mode is.
+  Evaluation *found;
+  /// Whether the expressions must be constant as in the initializer of a static object.
+  bool isStatic;
+  /// Whether the values are kept in the leaves (Init::value).
+  bool keepsValues;
+  /// Receives, if an expression has no value, whether that is only because subc does not compute it
+  /// (NodeResult::notComputed).
+  bool notComputed;
+} InitCheck;
+
 /// Evaluate \p e as a value where Clang's EvaluateAsRValue() with its checks of a constant
 /// expression does it (its isEvaluatable() allowing undefined behaviour, as in a static
 /// initializer, and VarDecl::evaluateValue()): the evaluation must succeed, a signed overflow and
@@ -17,33 +37,25 @@
 /// constant may have (see ConstAddress_isGlobal()), unless what it initializes is automatic. A
 /// value this host cannot compute counts.
 ///
-/// \param s The state.
+/// \param c How.
 /// \param e The expression, an rvalue.
-/// \param found If it initializes an automatic object, whether side effects are ignored, and
-///   receives what the evaluation reports, after what is there; NULL if not.
 /// \param out Receives the value (may be NULL).
 /// \return whether it is a constant.
-static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue *out) {
+static bool evaluateRvalue(InitCheck *c, const Expr *e, ConstValue *out) {
+  Evaluation *found = c->found;
   if (!found && Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
     return false;
   Evaluation ev;
   NodeResult r;
-  SemaConst_start(&ev, s);
-  if (found) {
-    ev.ignoreSideEffects = found->ignoreSideEffects;
-    ev.forWarning = found->forWarning;
-    ev.sideEffects = found->sideEffects;
-  }
+  SemaConst_startMode(&ev, c->s, found ? SemaConst_mode(found, true) : c->mode);
   SemaConst_evaluate(&ev, e, &r);
-  s->evalOverflows_.used = 0;
+  c->s->evalOverflows_.used = 0;
+  c->notComputed = !r.hasValue && r.notComputed;
   if (found) {
     if (!r.hasValue && !ev.state.failed)
       SemaConst_recordFailure(&ev, true, NULL);
-    ConstInitProblem problem = {
-        .state = ev.state, .loc = ev.noteLoc, .usesConstantP = ev.usesConstantP};
-    SemaConst_recordProblem(found, true, &problem);
-    // That of any operation, not only of the problem kept.
-    found->state.undefined = found->state.undefined || ev.state.undefined;
+    SemaConst_recordState(found, &ev.state, ev.noteLoc);
+    found->usesConstantP = found->usesConstantP || ev.usesConstantP;
     found->sideEffects = ev.sideEffects;
   }
   if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects))
@@ -55,13 +67,13 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
   return true;
 }
 
-/// \param s The state.
+/// \param c How.
 /// \param init An initializer converted to its object's type.
 /// \param literal Receives an automatic compound literal whose value is that of \p init: its own
 ///   initializer is still to be checked; NULL if there is none.
 /// \return where the first expression in it is that a static initializer may not have (see
 ///   Sema_checkStaticInitializer()); NULL if there is none.
-static SMLoc notConstantAt(Sema *s, const Expr *init, const Expr **literal) {
+static SMLoc notConstantAt(InitCheck *c, const Expr *init, const Expr **literal) {
   *literal = NULL;
   // Clang's isConstantInitializer(): through the nodes that do not change the value, to the first
   // that must evaluate; the last lvalue-to-rvalue conversion passed reads the lvalue there.
@@ -112,12 +124,12 @@ static SMLoc notConstantAt(Sema *s, const Expr *init, const Expr **literal) {
     }
     break;
   }
-  if (evaluateRvalue(s, e->category == VALUE_LVALUE && read ? read : e, NULL, NULL))
+  if (evaluateRvalue(c, e->category == VALUE_LVALUE && read ? read : e, NULL))
     return NULL;
   return SemaConst_exprLoc(e);
 }
 
-static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues);
+static SMLoc checkInit(InitCheck *c, Init *init);
 
 /// Report an expression that is not a constant in a static initializer.
 ///
@@ -128,10 +140,11 @@ static void reportNotConstant(Sema *s, SMLoc loc) {
 }
 
 bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
+  InitCheck c = {.s = s, .isStatic = true};
   const Expr *literal;
-  SMLoc loc = notConstantAt(s, init, &literal);
+  SMLoc loc = notConstantAt(&c, init, &literal);
   if (literal)
-    loc = checkInit(s, literal->u.compound.init, NULL, false);
+    loc = checkInit(&c, literal->u.compound.init);
   if (loc)
     reportNotConstant(s, loc);
   return !loc;
@@ -160,30 +173,47 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
   }
 }
 
-bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
+/// SemaConst_objectAddress() in any mode.
+///
+/// \param s The state.
+/// \param lvalue The lvalue, or a value of a structure, union or array type.
+/// \param mode The mode; receives that in which a compound literal there is then read.
+/// \param out Receives the address.
+/// \return whether it is a constant.
+static bool objectAddress(Sema *s, const Expr *lvalue, ConstMode *mode, ConstAddress *out) {
   if (Expr_hasFlag(lvalue, EXPR_FLAG_VALUE_UNKNOWN))
     return false;
   Evaluation ev;
   NodeResult r;
-  SemaConst_start(&ev, s);
+  SemaConst_startMode(&ev, s, *mode);
   SemaConst_evaluateAddress(&ev, lvalue, &r);
   s->evalOverflows_.used = 0;
-  if (!r.hasValue || ev.state.failed || r.value.kind != CONST_VALUE_ADDRESS || r.value.u.a.invalid)
+  if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects) ||
+      r.value.kind != CONST_VALUE_ADDRESS || r.value.u.a.invalid)
     return false;
   *out = r.value.u.a;
+  *mode = out->readMode ? (ConstMode)(out->readMode - 1) : SemaConst_mode(&ev, true);
+  out->readMode = 0;
   return true;
 }
 
+bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
+  ConstMode mode = CONST_MODE_REQUIRED;
+  return objectAddress(s, lvalue, &mode, out);
+}
+
 /// \param s The state.
-/// \param leaf A leaf whose value the evaluation kept.
+/// \param leaf A leaf that has a value.
+/// \param mode The mode in which it is evaluated; receives that in which the object is read
+///   (Init::sourceMode).
 /// \return for a leaf of a structure, union or array type whose expression reads an object (an
 ///   lvalue converted, or a member of the value read from one), the address of that object, maybe
 ///   an automatic one, in the arena of the leaf (Sema::cur); NULL otherwise (see Init::source).
-static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
+static const ConstAddress *sourceObject(Sema *s, const Init *leaf, ConstMode *mode) {
   if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
   ConstAddress a;
-  if (!SemaConst_objectAddress(s, leaf->u.expr, &a))
+  if (!objectAddress(s, leaf->u.expr, mode, &a))
     return NULL;
   // What an element of an array of a value holds is read from the object.
   a.isOfValue = false;
@@ -194,60 +224,83 @@ static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
 
 /// Keep the value of an expression in its leaf (Init::value).
 ///
-/// \param s The state.
+/// \param c How it was evaluated.
 /// \param leaf An INIT_EXPR.
+/// \param member The member it initializes, or NULL: a bit-field has the bits of the value that fit
+///   (Clang's truncateBitfieldValue()).
 /// \param v Its value.
-static void keepValue(Sema *s, Init *leaf, const ConstValue *v) {
-  ConstValue *copy = BumpAlloc_alloc(s->cur, sizeof(ConstValue));
+/// \param before The mode in which it was evaluated, by what was passed over before it.
+static void keepValue(
+    const InitCheck *c,
+    Init *leaf,
+    const RecordMember *member,
+    const ConstValue *v,
+    ConstMode before) {
+  BumpAlloc *alloc = c->s->cur;
+  ConstValue *copy = BumpAlloc_alloc(alloc, sizeof(ConstValue));
   *copy = *v;
-  leaf->value = copy;
+  if (isBitField(member) && v->kind == CONST_VALUE_INT && ConstValue_isKnown(v))
+    copy->u.i = Int128_truncate(
+        v->u.i, (unsigned)member->bitWidth, TypeTable_isSignedInteger(c->s->types, v->type));
+  InitReading r = {
+      .value = copy, .mode = (unsigned char)(c->found ? c->mode : CONST_MODE_REQUIRED)};
+  r.source = sourceObject(c->s, leaf, &before);
+  r.sourceMode = (unsigned char)before;
+  SemaConst_keepReading(alloc, leaf, &r);
+}
+
+/// Clang's EvaluateAsInt(), with which its isConstantInitializer() checks the initializer of a
+/// bit-field, and it alone: not where a constant is required (see CONST_MODE_WARNING), and with
+/// neither side effects nor undefined behaviour.
+///
+/// \param s The state.
+/// \param e The expression.
+/// \return whether it has a value.
+static bool evaluatesAsInt(Sema *s, const Expr *e) {
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_startMode(&ev, s, CONST_MODE_WARNING);
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  return r.hasValue && !ev.state.failed && !ev.state.undefined && r.value.kind == CONST_VALUE_INT;
 }
 
 /// Check a leaf of the initializer of an object.
 ///
-/// \param s The state.
+/// \param c How.
 /// \param leaf The leaf.
-/// \param found If the object is automatic, receives what the evaluation of the leaf reports: any
-///   expression with a value is then constant. NULL if it is not.
-/// \param cacheValues Whether to keep its value, or those of its parts.
 /// \param literal Receives what notConstantAt() gives.
 /// \return where the first expression in it is that is not a constant; NULL if there is none.
-static SMLoc checkLeaf(
-    Sema *s,
-    const SemaConstLeaf *leaf,
-    Evaluation *found,
-    bool cacheValues,
-    const Expr **literal) {
+static SMLoc checkLeaf(InitCheck *c, const SemaConstLeaf *leaf, const Expr **literal) {
   *literal = NULL;
   Init *n = leaf->init;
+  Evaluation *found = c->found;
+  ConstMode before = found ? SemaConst_mode(found, true) : c->mode;
   ConstValue v;
   if (n->kind == INIT_EXPR) {
     if (isBitField(leaf->member)) {
-      // A bit-field must evaluate to an integer (Clang's EvaluateAsInt()), without an overflow if
-      // the object is static, else the element is the culprit.
+      // A bit-field must evaluate to an integer, else the element is the culprit.
       SMLoc loc = SemaConst_exprLoc(n->u.expr);
-      if (!evaluateRvalue(s, n->u.expr, found, &v))
+      if (c->isStatic) {
+        if (!evaluatesAsInt(c->s, n->u.expr))
+          return loc;
+      } else if (!evaluateRvalue(c, n->u.expr, &v)) {
         return loc;
-      if (v.kind != CONST_VALUE_INT) {
+      } else if (v.kind != CONST_VALUE_INT) {
         if (found)
           SemaConst_recordFailure(found, true, loc);
         return loc;
       }
-      ConstValue folded;
-      if (!found && ConstValue_isKnown(&v) && !Sema_foldConstant(s, n->u.expr, &folded))
-        return loc;
     } else if (found) {
-      if (!evaluateRvalue(s, n->u.expr, found, &v))
+      if (!evaluateRvalue(c, n->u.expr, &v))
         return SemaConst_exprLoc(n->u.expr);
     } else {
-      SMLoc loc = notConstantAt(s, n->u.expr, literal);
+      SMLoc loc = notConstantAt(c, n->u.expr, literal);
       if (loc)
         return loc;
     }
-    if (cacheValues && (found || evaluateRvalue(s, n->u.expr, NULL, &v))) {
-      keepValue(s, n, &v);
-      n->source = sourceObject(s, n);
-    }
+    if (c->keepsValues && (found || evaluateRvalue(c, n->u.expr, &v)))
+      keepValue(c, n, leaf->member, &v, before);
     return NULL;
   }
   // A scalar in braces (a complex number's parts): Clang evaluates the list, the culprit at its
@@ -257,16 +310,20 @@ static SMLoc checkLeaf(
     Init *part = SemaConst_unbracedPart(Init_entry(n, i, NULL, NULL));
     if (!part || part->kind != INIT_EXPR)
       continue;
-    bool isConstant = evaluateRvalue(s, part->u.expr, found, &v);
+    before = found ? SemaConst_mode(found, true) : c->mode;
+    bool isConstant = evaluateRvalue(c, part->u.expr, &v);
     if (isConstant && QualType_kind(n->type) == TY_COMPLEX && v.kind == CONST_VALUE_ADDRESS) {
       isConstant = false;
       if (found)
         SemaConst_recordFailure(found, true, SemaConst_exprLoc(part->u.expr));
     }
+    bool hasValue = isConstant;
+    if (c->isStatic && isBitField(leaf->member))
+      isConstant = evaluatesAsInt(c->s, part->u.expr);
     if (!isConstant)
       return found ? SemaConst_exprLoc(part->u.expr) : n->range.start;
-    if (cacheValues)
-      keepValue(s, part, &v);
+    if (c->keepsValues && hasValue)
+      keepValue(c, part, leaf->member, &v, before);
   }
   return NULL;
 }
@@ -274,15 +331,12 @@ static SMLoc checkLeaf(
 /// Check what elided braces updated, which Clang has no more in the initializer: an expression
 /// there may be no constant as long as nothing of it is left in the value of the object.
 ///
-/// \param s The state.
+/// \param c How; nothing is reported (what Clang evaluates is the list alone), but whether a
+///   `__builtin_constant_p` was evaluated.
 /// \param updates The updates (const Init *) of an initializer.
-/// \param found If the object is automatic, whether side effects are ignored (see checkInit());
-///   nothing is reported (what Clang evaluates is the list alone). NULL if it is not.
-/// \param cacheValues Whether to keep the values of the leaves.
 /// \return where the first expression of which something is left is that is not constant; NULL if
 ///   there is none.
-static SMLoc
-checkReplaced(Sema *s, const GrowableBuffer *updates, const Evaluation *found, bool cacheValues) {
+static SMLoc checkReplaced(InitCheck *c, const GrowableBuffer *updates) {
   GrowableBuffer leaves;
   GrowableBuffer_init(&leaves, 16 * sizeof(SemaConstLeaf));
   SemaConst_replacedLeaves(updates, &leaves);
@@ -294,14 +348,17 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, const Evaluation *found, b
     SemaConstLeaf leaf;
     memcpy(&leaf, leaves.data + i, sizeof(leaf));
     Evaluation dropped;
-    SemaConst_start(&dropped, s);
-    dropped.ignoreSideEffects = found && found->ignoreSideEffects;
-    dropped.forWarning = found && found->forWarning;
+    InitCheck alone = *c;
+    SemaConst_startMode(&dropped, c->s, c->mode);
+    if (c->found)
+      alone.found = &dropped;
     const Expr *literal;
-    SMLoc loc = checkLeaf(s, &leaf, found ? &dropped : NULL, cacheValues, &literal);
+    SMLoc loc = checkLeaf(&alone, &leaf, &literal);
     // Not walked, as it may have such updates too: it is a constant if it has a value.
-    if (literal && !evaluateRvalue(s, leaf.init->u.expr, NULL, NULL))
+    if (literal && !evaluateRvalue(&alone, leaf.init->u.expr, NULL))
       loc = SemaConst_exprLoc(leaf.init->u.expr);
+    if (c->found && dropped.usesConstantP)
+      c->found->usesConstantP = true;
     if (loc) {
       UintptrVoidTable_set(&notConstant, (uintptr_t)leaf.init, (void *)loc);
       any = true;
@@ -314,15 +371,12 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, const Evaluation *found, b
   return loc;
 }
 
-/// Sema_checkStaticInit() without its error, or Sema_evaluateAutomaticInit().
+/// Sema_checkStaticInit() without its error, or the evaluation of a compound literal in one mode.
 ///
-/// \param s The state.
+/// \param c How.
 /// \param init The tree.
-/// \param found If the object is automatic, whether side effects are ignored, and receives what is
-///   reported (see checkLeaf()); NULL if it is not.
-/// \param cacheValues Whether the values are kept.
 /// \return where the first expression in it is that is not constant; NULL if there is none.
-static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues) {
+static SMLoc checkInit(InitCheck *c, Init *init) {
   // Clang's isConstantInitializer() on an initializer list: each subobject in order, to the
   // first that is not a constant; off the machine stack. The bases that Clang has no more in the
   // initializer (Init::u.update.elided), which may be part of the value here, are checked after
@@ -337,6 +391,7 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
   SMLoc loc = NULL;
+  bool keepsValues = c->keepsValues;
   // From where on the stack has nodes of an automatic compound literal, whose values are kept with
   // the literal if at all.
   size_t literalAt = SIZE_MAX;
@@ -368,7 +423,8 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     case INIT_LIST: {
       if (n->kind == INIT_EXPR || !SemaConst_isAggregate(n->type)) {
         const Expr *literal;
-        loc = checkLeaf(s, &cur, found, cacheValues && literalAt == SIZE_MAX, &literal);
+        c->keepsValues = keepsValues && literalAt == SIZE_MAX;
+        loc = checkLeaf(c, &cur, &literal);
         if (literal) {
           // Clang's walk goes on in its initializer.
           if (literalAt == SIZE_MAX)
@@ -388,8 +444,9 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     }
     }
   }
+  c->keepsValues = keepsValues;
   if (!loc && updates.used)
-    loc = checkReplaced(s, &updates, found, cacheValues);
+    loc = checkReplaced(c, &updates);
   GrowableBuffer_done(&work);
   GrowableBuffer_done(&updates);
   UintptrVoidTable_done(&seen);
@@ -397,63 +454,116 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
 }
 
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
-  SMLoc loc = checkInit(s, init, NULL, cacheValues);
+  InitCheck c = {.s = s, .isStatic = true, .keepsValues = cacheValues};
+  SMLoc loc = checkInit(&c, init);
   if (loc)
     reportNotConstant(s, loc);
   return !loc;
 }
 
-void Sema_evaluateConstInit(Sema *s, Init *init) {
-  checkInit(s, init, NULL, true);
+/// Evaluate the initializer of a compound literal in one mode.
+///
+/// \param s The state.
+/// \param init The tree.
+/// \param mode The mode.
+/// \param cacheValues Whether the values are kept.
+/// \param found Receives what is reported.
+/// \return what it gives.
+static ConstInitOutcome
+evaluateInit(Sema *s, Init *init, ConstMode mode, bool cacheValues, Evaluation *found) {
+  InitCheck c = {.s = s, .mode = mode, .found = found, .keepsValues = cacheValues};
+  SemaConst_startMode(found, s, mode);
+  bool hasValues = !checkInit(&c, init);
+  return (ConstInitOutcome){
+      .hasValues = hasValues,
+      .failed = found->state.failed,
+      .undefined = found->state.undefined,
+      .sideEffects = found->sideEffects,
+      .notComputed = !hasValues && c.notComputed,
+      .values = (unsigned char)mode};
 }
 
-/// Evaluate the initializer of a compound literal as Clang does with a warning that reads it: with
-/// its side effects ignored, and where some were skipped before.
+/// Evaluate the initializer of a compound literal in each mode but CONST_MODE_REQUIRED. Without a
+/// `__builtin_constant_p` in it, it is the same in all that pass over side effects in the same way,
+/// and in all of them if nothing failed.
 ///
 /// \param s The state.
 /// \param init The tree.
 /// \param cacheValues Whether the values are kept.
-/// \param problem Receives whether there are values, and whether side effects are skipped.
-static void evaluateWarnedInit(Sema *s, Init *init, bool cacheValues, ConstInitProblem *problem) {
-  Evaluation warned;
-  SemaConst_start(&warned, s);
-  warned.ignoreSideEffects = warned.forWarning = true;
-  problem->hasWarnedValues = !checkInit(s, init, &warned, cacheValues);
-  problem->skipsSideEffects = warned.sideEffects;
-  problem->warnedUndefined = warned.state.undefined;
-  SemaConst_start(&warned, s);
-  warned.ignoreSideEffects = warned.forWarning = warned.sideEffects = true;
-  problem->hasWarnedValuesLater = problem->hasWarnedValues && !checkInit(s, init, &warned, false);
+/// \param p Its outcome where a constant is required, and ConstInitProblem::usesConstantP of that;
+///   receives the others.
+static void evaluateModes(Sema *s, Init *init, bool cacheValues, ConstInitProblem *p) {
+  // The modes that are not evaluated if they are as one before: the first of each kind.
+  enum {
+    REQUIRED = CONST_MODE_REQUIRED,
+    IGNORES = CONST_MODE_WARNING | CONST_MODE_IGNORES,
+    FOLDS = CONST_MODE_WARNING | CONST_MODE_FOLDS,
+    AFTER = CONST_MODE_LATER | CONST_MODE_WARNING
+  };
+  static const struct {
+    /// The mode, and the one it is as.
+    unsigned char mode, as;
+  } kModes[] = {
+      {CONST_MODE_WARNING, REQUIRED},
+      {IGNORES, REQUIRED},
+      {CONST_MODE_IGNORES, IGNORES},
+      {CONST_MODE_IGNORES | CONST_MODE_LATER, IGNORES},
+      {CONST_MODE_IGNORES | AFTER, IGNORES},
+      {FOLDS, REQUIRED},
+      {CONST_MODE_FOLDS, FOLDS},
+      {CONST_MODE_FOLDS | CONST_MODE_LATER, FOLDS},
+      {CONST_MODE_FOLDS | AFTER, FOLDS},
+  };
+  ConstInitOutcome *o = p->outcomes;
+  for (size_t i = 0; i < sizeof(kModes) / sizeof(kModes[0]); ++i) {
+    unsigned mode = kModes[i].mode, as = kModes[i].as;
+    bool isSame = !p->usesConstantP;
+    if (isSame && o[0].failed && (mode == IGNORES || mode == FOLDS)) {
+      // What has no value where all is passed over has none where less is.
+      isSame = mode == FOLDS && !o[IGNORES].hasValues;
+      as = IGNORES;
+    }
+    if (isSame) {
+      o[mode] = o[as];
+      continue;
+    }
+    Evaluation found;
+    o[mode] = evaluateInit(s, init, (ConstMode)mode, cacheValues, &found);
+    p->usesConstantP = p->usesConstantP || found.usesConstantP;
+  }
 }
 
 const ConstInitProblem *Sema_evaluateStaticInit(Sema *s, Init *init) {
   Evaluation found;
-  SemaConst_start(&found, s);
-  checkInit(s, init, &found, false);
+  ConstInitOutcome required = evaluateInit(s, init, CONST_MODE_REQUIRED, false, &found);
   if (!found.usesConstantP)
     return NULL;
   ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
   *problem = (ConstInitProblem){.usesConstantP = true};
   ConstEvalState_init(&problem->state);
-  evaluateWarnedInit(s, init, false, problem);
+  if (required.hasValues) {
+    // They were kept by the check that accepted it.
+    problem->outcomes[0] = (ConstInitOutcome){.hasValues = true, .undefined = required.undefined};
+  } else {
+    // A bit-field without a value (see evaluatesAsInt()).
+    problem->state = found.state;
+    problem->loc = found.noteLoc;
+    problem->outcomes[0] = required;
+  }
+  evaluateModes(s, init, true, problem);
   return problem;
 }
 
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues) {
   Evaluation found;
-  SemaConst_start(&found, s);
-  checkInit(s, init, &found, cacheValues);
+  ConstInitOutcome required = evaluateInit(s, init, CONST_MODE_REQUIRED, cacheValues, &found);
   if (!found.state.failed && found.state.problem == CONST_PROBLEM_NONE && !found.usesConstantP)
     return NULL;
   ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
   *problem = (ConstInitProblem){
       .state = found.state, .loc = found.noteLoc, .usesConstantP = found.usesConstantP};
-  if (!found.state.failed && !found.usesConstantP) {
-    problem->hasWarnedValues = problem->hasWarnedValuesLater = true;
-    problem->warnedUndefined = found.state.undefined;
-    return problem;
-  }
-  evaluateWarnedInit(s, init, cacheValues && found.state.failed, problem);
+  problem->outcomes[0] = required;
+  evaluateModes(s, init, cacheValues, problem);
   return problem;
 }
 
@@ -605,16 +715,23 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
   if (!init || decl->invalid || !QualType_hasElementQual(decl->type, QUAL_CONST))
     return;
   QualType type = QualType_valueType(decl->type);
+  // Clang's VarDecl::hasConstantInitialization(): in C, all but an automatic object.
+  bool isAutomatic = decl->duration == STORAGE_AUTOMATIC;
+  InitCheck c = {
+      .s = s, .mode = isAutomatic ? CONST_MODE_WARNING : CONST_MODE_REQUIRED, .keepsValues = true};
+  // That of another was checked, which kept the values of the leaves.
+  if (isAutomatic)
+    checkInit(&c, decl->u.var.init);
+  VarConstStatus notConstant = c.notComputed ? VAR_CONST_NOT_COMPUTED : VAR_CONST_NOT_CONSTANT;
   if (SemaConst_isAggregate(type)) {
-    // The values of the leaves were kept by the check of the initializer.
-    decl->u.var.constStatus = allLeavesConstant(init) ? VAR_CONST_VALUE : VAR_CONST_NOT_CONSTANT;
+    decl->u.var.constStatus = allLeavesConstant(init) ? VAR_CONST_VALUE : notConstant;
     return;
   }
   ConstValue v;
   if (init->kind == INIT_LIST && QualType_kind(type) == TY_COMPLEX) {
     // The parts' values were kept by the check of the initializer.
-    if (!SemaConst_complexOfList(s->types, init, type, &v)) {
-      decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
+    if (!SemaConst_complexOfList(s->types, init, CONST_MODE_REQUIRED, type, &v)) {
+      decl->u.var.constStatus = notConstant;
       return;
     }
     init = NULL;
@@ -624,8 +741,8 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
     if (!init)
       SemaConst_zeroValue(s->types, type, &v);
   }
-  if (init && (init->kind != INIT_EXPR || !evaluateRvalue(s, init->u.expr, NULL, &v))) {
-    decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
+  if (init && (init->kind != INIT_EXPR || !evaluateRvalue(&c, init->u.expr, &v))) {
+    decl->u.var.constStatus = c.notComputed ? VAR_CONST_NOT_COMPUTED : VAR_CONST_NOT_CONSTANT;
     return;
   }
   ConstValue *copy = BumpAlloc_alloc(s->cur, sizeof(ConstValue));

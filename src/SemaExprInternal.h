@@ -1157,9 +1157,9 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
 
 /// Evaluate \p e as a condition, as Clang's EvaluateAsBooleanCondition() does for a warning:
 /// without a diagnostic, an lvalue as the value of its object, and with side effects ignored (see
-/// Evaluation::ignoreSideEffects): `(i++, p)` has the value of `p`, and `i && 0` is 0. Clang does
-/// not ignore them in the operators of an integer type in a conditional operator whose condition
-/// is a call of `__builtin_constant_p`; this does.
+/// Evaluation::ignoreSideEffects): `(i++, p)` has the value of `p`, and `i && 0` is 0. They are not
+/// ignored in the operators in a conditional operator whose condition is a call of
+/// `__builtin_constant_p` (see Evaluation::foldsOnly).
 ///
 /// \param s The state.
 /// \param e An expression.

@@ -1,6 +1,7 @@
 // RUN: test -z "$(%subc --target=x86_64-linux-gnu -w -fsyntax-only -DKNOWN_ONES %s 2>&1)"
 // RUN: test -z "$(%subc --target=aarch64-linux-gnu -w -fsyntax-only -DKNOWN_ONES %s 2>&1)"
 // RUN: test -z "$(%subc --target=arm64-apple-macos -w -fsyntax-only -DKNOWN_ONES %s 2>&1)"
+// RUN: test -z "$(%subc --target=x86_64-apple-macos -w -fsyntax-only -DKNOWN_ONES %s 2>&1)"
 // RUN: test -z "$(%subc --target=x86_64-linux-gnu -fsyntax-only -DKNOWN_ONES %s 2>&1 | grep -e 'shift count' -e overflow)"
 // RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 %s 2>&1; } | grep 'error:' | %filecheck %s
 // __builtin_object_size of what is known: of an object or a part of it, from a constant offset on;

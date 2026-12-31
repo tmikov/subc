@@ -64,8 +64,9 @@ typedef struct ConstCompoundLiteral {
   /// DesignatedInitUpdateExpr); NULL if there is none.
   SMLoc updateLoc;
   /// What the evaluation of its initializer reported, which a read of the object reports (Clang's
-  /// evaluator evaluates the whole initializer), and whether it has values for a warning; NULL if
-  /// there is nothing. The initializer of a static one is constant: only the latter may differ.
+  /// evaluator evaluates the whole initializer), and whether it has values in each mode; NULL if
+  /// there is nothing and the values are the same in all. The initializer of a static one is
+  /// constant: only its values in the other modes may differ.
   const struct ConstInitProblem *problem;
 } ConstCompoundLiteral;
 
@@ -131,6 +132,10 @@ typedef struct ConstAddress {
   /// Whether it is of an element of an array that is a member of a value, not of an object (`s->b`,
   /// taken as `s.b`, has it): what is read through it is the object's, but it is no constant.
   bool isOfValue;
+  /// For a value of a structure, union or array type, which is the address of the object it was
+  /// read from, and what is in it: 1 and the mode in which it was read (ConstMode). What is in it
+  /// is read as it was then, whatever has been passed over since. 0 for any other address.
+  unsigned char readMode;
   /// Whether the subobject the path designates is an array element. (Every entry of a path in C
   /// designates a most derived object, as Clang calls it: C has no base classes.)
   bool mostDerivedIsArrayElement;

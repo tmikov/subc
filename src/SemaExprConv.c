@@ -122,7 +122,7 @@ static bool isSystemSubscript(const Sema *s, const Expr *sub, const Expr *index)
 /// `array 'a' declared here` at its declaration.
 /// If the array is cast to a pointer to another type, the bound is in elements of that one, and the
 /// first text ends in `'int[4]', cast to 'char *')`. The index of an array of no elements is not
-/// checked, nor that past the end in a system header (isSystemSubscript()).
+/// checked, nor that past the end in a system header (isSystemSubscript()), nor an atomic object.
 ///
 /// \param s The state.
 /// \param sub The subscript.
@@ -143,8 +143,11 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   if (QualType_kind(at) != TY_ARRAY || ArrayType_bound(at) != ARRAY_BOUND_CONSTANT ||
       QualType_isVariableArray(at) || !ArrayType_size(at) || isTrailingMember(base))
     return;
+  // Clang evaluates it without its implicit conversions, so that an atomic object has no value.
+  const Expr *written = ignoreParenImpCasts(index);
   ConstValue v;
-  if (!Sema_foldForWarning(s, index, FOLD_SIDE_EFFECTS, &v))
+  if (QualType_kind(written->type) == TY_ATOMIC ||
+      !Sema_foldForWarning(s, index, FOLD_SIDE_EFFECTS, &v))
     return;
   Int128 i = ConstValue_int(&v);
   bool isSigned = TypeTable_isSignedInteger(s->types, v.type);
@@ -177,7 +180,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     Int128 bound = Int128_fromU64(size);
     int c = Int128_ucmp(i, bound);
     bool inBounds = c < 0 || (c == 0 && allowOnePastEnd);
-    bool warns = !inBounds && !isSystemSubscript(s, sub, ignoreParenImpCasts(index));
+    bool warns = !inBounds && !isSystemSubscript(s, sub, written);
     if (warns)
       Sema_warnWhenRun(
           s,

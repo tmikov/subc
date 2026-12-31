@@ -184,12 +184,15 @@ static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
 /// \param ev The evaluation.
 /// \param evaluated Whether the read is evaluated.
 /// \param init The initializer of the object.
+/// \param mode The mode of its values: of a compound literal, the one in which it is read.
 /// \param a The address read, its path known.
 /// \param type The type read, unqualified.
 /// \param loc Where the read is.
 /// \param r Receives the value.
 /// \param next Receives, when the read goes on in another object, the address of the subobject
 ///   read there.
+/// \param nextMode Receives, when the read goes on in another object, the mode in which that one is
+///   read (Init::sourceMode).
 /// \param copyLoc Receives, when the read goes on in another object, where that one is copied: the
 ///   start of the leaf's lvalue.
 /// \param run If not NULL, receives the number of elements that hold the value read (see
@@ -200,11 +203,13 @@ static bool readInit(
     Evaluation *ev,
     bool evaluated,
     const Init *init,
+    ConstMode mode,
     const ConstAddress *a,
     QualType type,
     SMLoc loc,
     NodeResult *r,
     ConstAddress *next,
+    ConstMode *nextMode,
     SMLoc *copyLoc,
     uint64_t *run) {
   if (run)
@@ -221,6 +226,7 @@ static bool readInit(
     entries[--i] = e;
   const Init *cur = init, *base = NULL;
   const Expr *lvalue;
+  InitReading reading;
   // The base of the innermost update on the way, how many entries of the path lead to it, and the
   // last element of the stretch its changes leave to it.
   size_t baseDepth = 0;
@@ -275,12 +281,16 @@ static bool readInit(
         free(entries);
       return false;
     case INIT_EXPR:
-      if (!cur->source) {
+      reading = SemaConst_reading(cur, mode);
+      if (!reading.source) {
+        // Clang reads it, from the value.
+        r->notComputed = true;
         failed = true;
         break;
       }
       // The copy of an object: the read goes on in it.
-      *next = *cur->source;
+      *next = *reading.source;
+      *nextMode = (ConstMode)reading.sourceMode;
       failed = !followPath(ev, next, entries, i, n);
       goesOn = !failed;
       setRun(run, a, baseLast);
@@ -327,7 +337,7 @@ static bool readInit(
   }
   cur = Init_valueNode(cur);
   if (cur && cur->kind == INIT_LIST && QualType_kind(cur->type) == TY_COMPLEX) {
-    if (SemaConst_complexOfList(ev->s->types, cur, type, &r->value))
+    if (SemaConst_complexOfList(ev->s->types, cur, mode, type, &r->value))
       r->hasValue = true;
     else
       SemaConst_recordFailure(ev, evaluated, loc);
@@ -343,13 +353,14 @@ static bool readInit(
     SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
   }
-  if (cur->kind == INIT_EXPR && cur->value && !SemaConst_isAggregate(type)) {
+  const ConstValue *value = cur->kind == INIT_EXPR ? SemaConst_reading(cur, mode).value : NULL;
+  if (value && !SemaConst_isAggregate(type)) {
     r->hasValue = true;
-    r->value = *cur->value;
+    r->value = *value;
     r->value.type = type;
     return false;
   }
-  if (SemaConst_isAggregate(type) && (cur->kind != INIT_EXPR || cur->value)) {
+  if (SemaConst_isAggregate(type) && (cur->kind != INIT_EXPR || value)) {
     r->hasValue = true;
     SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
@@ -372,6 +383,7 @@ static bool readInit(
 /// \param r Receives the value.
 /// \param next Receives, when the read goes on in another object, the address read there (see
 ///   readInit()).
+/// \param nextMode Receives, then, the mode in which it is read there.
 /// \param run As for readInit().
 /// \return whether the read goes on in another object.
 static bool readDecl(
@@ -382,6 +394,7 @@ static bool readDecl(
     SMLoc loc,
     NodeResult *r,
     ConstAddress *next,
+    ConstMode *nextMode,
     uint64_t *run) {
   const Decl *decl = a->base.decl;
   if (decl->kind != DECL_VAR || QualType_hasElementQual(a->baseType, QUAL_VOLATILE) ||
@@ -402,7 +415,9 @@ static bool readDecl(
     return false;
   }
   bool isString = init->kind == INIT_STRING;
-  if (!isString && def->u.var.constStatus == VAR_CONST_NOT_CONSTANT) {
+  bool notComputed = def->u.var.constStatus == VAR_CONST_NOT_COMPUTED;
+  if (!isString && (notComputed || def->u.var.constStatus == VAR_CONST_NOT_CONSTANT)) {
+    r->notComputed = notComputed;
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_NOT_CONSTANT, decl, loc);
     return false;
   }
@@ -419,9 +434,11 @@ static bool readDecl(
     return false;
   }
   if (isString || SemaConst_isAggregate(QualType_valueType(def->type))) {
-    // The copy was made when the object was initialized: this read is where it was.
+    // The copy was made when the object was initialized: this read is where it was. The values are
+    // those of the one evaluation of the object, whatever reads it.
     SMLoc copyLoc;
-    return readInit(ev, evaluated, init, a, type, loc, r, next, &copyLoc, run);
+    return readInit(
+        ev, evaluated, init, CONST_MODE_REQUIRED, a, type, loc, r, next, nextMode, &copyLoc, run);
   }
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);
@@ -431,6 +448,35 @@ static bool readDecl(
   r->value = *def->u.var.constValue;
   r->value.type = type;
   return false;
+}
+
+/// Record what the initializer of a compound literal reports where the literal is read.
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether the read is evaluated.
+/// \param p What it reports.
+/// \param mode The mode of the read; receives that under which the values are kept.
+/// \param r Its result; receives NodeResult::notComputed.
+/// \return whether there are values.
+static bool recordInit(
+    Evaluation *ev,
+    bool evaluated,
+    const ConstInitProblem *p,
+    ConstMode *mode,
+    NodeResult *r) {
+  const ConstInitOutcome *o = &p->outcomes[*mode];
+  if (evaluated) {
+    ev->usesConstantP = ev->usesConstantP || p->usesConstantP;
+    if (*mode == CONST_MODE_REQUIRED)
+      SemaConst_recordState(ev, &p->state, p->loc);
+    else if (o->failed)
+      SemaConst_recordFailure(ev, true, NULL);
+    ev->state.undefined = ev->state.undefined || o->undefined;
+    ev->sideEffects = ev->sideEffects || o->sideEffects;
+  }
+  r->notComputed = o->notComputed;
+  *mode = (ConstMode)o->values;
+  return o->hasValues;
 }
 
 /// \param run A number of elements, lowered to \p most; or NULL.
@@ -464,7 +510,12 @@ void SemaConst_readAddress(
   ConstAddress cur = *a, next;
   // The most elements a run may have, by the updates of the initializers read before.
   uint64_t most = UINT64_MAX;
-  for (;; cur = next) {
+  // How a compound literal is read, and whether what its initializer reports is known: it is part
+  // of what that of the literal that copies it did, or of what the read of the whole value did.
+  bool isKnown = a->readMode;
+  ConstMode mode = isKnown ? (ConstMode)(a->readMode - 1) : SemaConst_mode(ev, evaluated);
+  ConstMode nextMode = mode;
+  for (;; cur = next, mode = nextMode, isKnown = true) {
     if (run)
       *run = 1;
     if (cur.baseKind == CONST_BASE_STRING && !isVolatile) {
@@ -487,24 +538,11 @@ void SemaConst_readAddress(
         SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
         return;
       }
-      if (literal->problem) {
-        const ConstInitProblem *p = literal->problem;
-        SemaConst_recordProblem(ev, evaluated, p);
-        bool hasValues = !p->state.failed;
-        if (ev->ignoreSideEffects) {
-          hasValues = ev->sideEffects ? p->hasWarnedValuesLater : p->hasWarnedValues;
-          // They are skipped only in what is evaluated, not in the operand of a
-          // `__builtin_constant_p`.
-          if (p->skipsSideEffects && evaluated)
-            ev->sideEffects = true;
-          else if (p->skipsSideEffects)
-            hasValues = false;
-          if (p->warnedUndefined && evaluated)
-            ev->state.undefined = true;
-        }
-        if (!hasValues)
-          return;
-      }
+      if (!literal->problem)
+        // The same in each mode.
+        mode = CONST_MODE_REQUIRED;
+      else if (!recordInit(ev, evaluated && !isKnown, literal->problem, &mode, r))
+        return;
       // Clang's rule for GCC: an element of a compound literal of an array type is read only if
       // the type is constant.
       if (QualType_kind(literal->type) == TY_ARRAY && !SemaConst_isAggregate(type) &&
@@ -518,7 +556,18 @@ void SemaConst_readAddress(
         return;
       }
       bool goesOn = readInit(
-          ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc, run);
+          ev,
+          evaluated,
+          literal->expr->u.compound.init,
+          mode,
+          &cur,
+          type,
+          loc,
+          r,
+          &next,
+          &nextMode,
+          &loc,
+          run);
       limitRun(run, &most);
       if (!goesOn)
         return;
@@ -528,7 +577,7 @@ void SemaConst_readAddress(
       SemaConst_recordFailure(ev, evaluated, loc);
       return;
     }
-    bool goesOn = readDecl(ev, evaluated, &cur, type, loc, r, &next, run);
+    bool goesOn = readDecl(ev, evaluated, &cur, type, loc, r, &next, &nextMode, run);
     limitRun(run, &most);
     if (!goesOn)
       return;

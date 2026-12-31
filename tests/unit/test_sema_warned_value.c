@@ -57,6 +57,9 @@ static const char *const kQuestions[QUESTION_COUNT] = {
 /// Operators that change no value, enough for a value to be worth an entry of the table.
 #define LONG " + 0 + 0 + 0 + 0 + 0"
 
+/// 1 where a constant is required, 0 for a warning.
+#define DIFFERS "__builtin_constant_p(__builtin_object_size(arr + __builtin_constant_p(n), 0))"
+
 /// \param s The state of sema.
 /// \param e An expression.
 /// \param q A question.
@@ -167,14 +170,74 @@ static const Pair kPairs[] = {
      ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(0, 0, 0, 0, 0)},
     {"((n, 3)" LONG ")", "__builtin_constant_p(", ")",
      ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(0, 0, NONE, NONE, NONE)},
-    // Side effects are not passed over there. What control does is asked without this rule.
+    // Side effects are not passed over there, but in a cast to `void`.
     {"((g(), 3)" LONG ")", "__builtin_constant_p(1) ? ", " : 0",
-     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 3, NONE, NONE)},
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"(((void)n, 3)" LONG ")", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 3, NONE, 3)},
     {"(5" LONG ")", "__builtin_constant_p(1) ? ", " : 0",
      ANSWERS(5, 5, 5, 5, 5), ANSWERS(5, 5, 5, 5, 5)},
     // The value of the condition is that of the second operand, with what is recorded there.
     {"((" MAX " + 1)" LONG ")", "", " ?: 2",
      ANSWERS(NONE, MIN, MIN, NONE, MIN), ANSWERS(NONE, MIN, MIN, NONE, MIN)},
+    // A compound literal is evaluated as part of what reads it.
+    {"(int){(g(), 3)}", "", " + 1",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 4, NONE, 4)},
+    {"(int){(g(), 3)}", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((int){(g(), 3)}" LONG ")", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"(int){((void)n, 3)}", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 3, NONE, 3)},
+    {"(int){__builtin_constant_p(1) ? (g(), 3) : 0}", "1 ? ", " : 0",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"(int){(int){(g(), 3)}}", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"(int){__builtin_constant_p(n)}", "", " + 1",
+     ANSWERS(0, 0, NONE, NONE, NONE), ANSWERS(1, 1, NONE, NONE, NONE)},
+    {"(int){" DIFFERS "}", "", " + 1",
+     ANSWERS(1, 1, 0, 0, 0), ANSWERS(2, 2, 1, 1, 1)},
+    {"((int){" DIFFERS "}" LONG ")", "(0, ", ")",
+     ANSWERS(1, 1, 0, 0, 0), ANSWERS(1, 1, 0, 0, 0)},
+    {"(int){" DIFFERS "}", "(g(), ", ")",
+     ANSWERS(1, 1, 0, 0, 0), ANSWERS(NONE, NONE, 0, NONE, 0)},
+    {"(int){" DIFFERS "}", "__builtin_constant_p(1) ? ", " : 5",
+     ANSWERS(1, 1, 0, 0, 0), ANSWERS(1, 1, 0, 0, 0)},
+    {"((struct S){1, " DIFFERS "}).b", "__builtin_constant_p(n++) ? 5 : ", "",
+     ANSWERS(1, 1, 0, 0, 0), ANSWERS(1, 1, 0, 0, 0)},
+    {"(int){(int){" DIFFERS "}}", "", " + 1",
+     ANSWERS(1, 1, 0, 0, 0), ANSWERS(2, 2, 1, 1, 1)},
+    {"((struct S){__builtin_constant_p(1), (g(), 2)}).a", "", " + 1",
+     ANSWERS(NONE, NONE, 1, NONE, 1), ANSWERS(NONE, NONE, 2, NONE, 2)},
+    // The same of a value of a structure, and of one that is copied.
+    {"(0, (struct S){__builtin_constant_p(1), (g(), 2)}).b", "", " + 1",
+     ANSWERS(NONE, NONE, 2, NONE, 2), ANSWERS(NONE, NONE, 3, NONE, 3)},
+    {"((struct O){(struct S){__builtin_constant_p(1), (g(), 2)}}).s.a", "", " + 1",
+     ANSWERS(NONE, NONE, 1, NONE, 1), ANSWERS(NONE, NONE, 2, NONE, 2)},
+    {"((struct S)(struct S){(g(), 1), __builtin_constant_p(n++)}).b", "", " + 1",
+     ANSWERS(NONE, NONE, 0, NONE, 0), ANSWERS(NONE, NONE, 1, NONE, 1)},
+    {"((struct S){(g(), 2), __builtin_constant_p(1)}).b", "", " + 1",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((struct S){(g(), 2), __builtin_constant_p(n++)}).b", "", " + 1",
+     ANSWERS(NONE, NONE, 0, NONE, 0), ANSWERS(NONE, NONE, 1, NONE, 1)},
+    {"((int){__builtin_constant_p(0 && g())}" LONG ")", "(g(), ", ")",
+     ANSWERS(1, 1, 1, 1, 1), ANSWERS(NONE, NONE, 0, NONE, 0)},
+    {"((int){__builtin_constant_p(1)}" LONG ")", "(g(), ", ")",
+     ANSWERS(1, 1, 1, 1, 1), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((int){" MAX " + 1}" LONG ")", "", " + 1",
+     ANSWERS(NONE, MIN, MIN, NONE, MIN), ANSWERS(NONE, MIN + 1, MIN + 1, NONE, MIN + 1)},
+    // One in the operand of a `sizeof` counts for nothing.
+    {"(int){(g(), " DIFFERS ")}", "(int)sizeof(", ")",
+     ANSWERS(NONE, NONE, 0, NONE, 0), ANSWERS(4, 4, 4, 4, 4)},
+    // A constant object of a block has the value of its initializer for a warning, whatever reads it.
+    {"differs", "", " + 1",
+     ANSWERS(0, 0, 0, 0, 0), ANSWERS(1, 1, 1, 1, 1)},
+    {"unknown", "", " + 1",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"copied.b", "(g(), ", ")",
+     ANSWERS(0, 0, 0, 0, 0), ANSWERS(NONE, NONE, 0, NONE, 0)},
+    {"always", "(g(), ", ")",
+     ANSWERS(1, 1, 1, 1, 1), ANSWERS(NONE, NONE, 1, NONE, 1)},
 };
 // clang-format on
 
@@ -226,7 +289,9 @@ static const Expr *findPart(Expr *whole, const char *text) {
     if (step.ref.sort != TREE_EXPR || !step.ref.node)
       continue;
     const Expr *e = step.ref.node;
-    if (SMRange_size(e->range) == size && memcmp(e->range.start, text, size) == 0)
+    // The range of a compound literal ends before its brace.
+    size_t length = SMRange_size(e->range) + (e->kind == EXPR_COMPOUND_LITERAL);
+    if (length == size && memcmp(e->range.start, text, size) == 0)
       found = e;
   }
   TreeWalk_done(&w);
@@ -236,8 +301,8 @@ static const Expr *findPart(Expr *whole, const char *text) {
 
 /// A BodyReader::read: ask both questions, each twice, the second time of what is remembered.
 static void askBoth(BodyReader *r, Stmt *body) {
-  Stmt *first = body->u.compound.items[0];
-  const Expr *whole = Expr_ignoreParens(first->u.expr.expr);
+  Stmt *last = body->u.compound.items[body->u.compound.count - 1];
+  const Expr *whole = Expr_ignoreParens(last->u.expr.expr);
   const Expr *part = findPart((Expr *)whole, gPair->part);
   Question order[] = {gFirst, gThen, gFirst, gThen};
   for (size_t i = 0; i < 4; ++i) {
@@ -256,7 +321,12 @@ static void testQuestions(void) {
     StringBuffer_init(&src);
     StringBuffer_appendSprintf(
         &src,
-        "int g(void);\nvoid f(int n) { %s%s%s; }\n",
+        "int g(void), arr[4];\nstruct S { int a, b; };\nstruct O { struct S s; };\nvoid f(int n) {\n"
+        "const int differs = " DIFFERS
+        ", unknown = __builtin_constant_p(n), always = "
+        "__builtin_constant_p(1);\nconst struct S copied = (struct S){1, " DIFFERS
+        "};\n"
+        "%s%s%s;\n}\n",
         gPair->before,
         gPair->part,
         gPair->after);

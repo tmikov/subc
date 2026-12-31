@@ -50,6 +50,7 @@ bool SemaConst_takeKept(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
   if (!ev->sideEffects && Expr_hasFlag(e, EXPR_FLAG_NO_WARNED_VALUE)) {
     SemaConst_noValue(r);
     r->undecidedCause = (QualType){NULL, 0};
+    r->notComputed = Expr_hasFlag(e, EXPR_FLAG_NOT_COMPUTED);
     ev->state.failed = true;
     return true;
   }
@@ -74,7 +75,7 @@ void SemaConst_keep(const Evaluation *ev, const EvalFrame *f, const NodeResult *
   // A memo: the nodes are the arena's, never in read-only storage.
   Expr *e = (Expr *)f->e;
   if (!r->hasValue && !f->effectsBefore) {
-    e->flags |= EXPR_FLAG_NO_WARNED_VALUE;
+    e->flags |= EXPR_FLAG_NO_WARNED_VALUE | (r->notComputed ? EXPR_FLAG_NOT_COMPUTED : 0);
     return;
   }
   if (ev->s->evaluatedNodes - f->nodesBefore < KEPT_NODES)

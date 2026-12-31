@@ -735,35 +735,26 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// Evaluate the initializer tree of a compound literal with automatic storage duration, which may
 /// have any expression in it, for the constant expressions that read the literal: as
 /// Sema_checkStaticInit(), but that an expression is constant if it has a value, be it the address
-/// of an automatic object, and that nothing is reported. If it reports a failure, or may do so for
-/// a warning, it is evaluated for Clang's warnings too (see ConstInitProblem::hasWarnedValues).
+/// of an automatic object, and that nothing is reported. If an expression fails, or may have
+/// another value where no constant is required, it is evaluated for that too (see ConstMode).
 ///
 /// \param s The state (must not be NULL).
 /// \param init The tree (must not be NULL).
 /// \param cacheValues Whether the values are kept.
-/// \return what its expressions report, to the first that is not constant, in the arena set now;
-///   NULL if there is nothing.
+/// \return what its expressions report, to the first that is not constant, and what they give in
+///   each mode, in the arena set now; NULL if there is nothing, and the values are the same in all.
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
 
 /// Evaluate the initializer tree of a compound literal with static storage duration, which
-/// Sema_checkStaticInit() accepted, for Clang's warnings that read the literal (see
-/// ConstInitProblem::hasWarnedValues).
+/// Sema_checkStaticInit() accepted, for what reads the literal where no constant is required (see
+/// ConstMode).
 ///
 /// \param s The state (must not be NULL).
 /// \param init The tree (must not be NULL).
-/// \return whether it has values for them, without a problem in ConstInitProblem::state, in the
-///   arena set now; NULL if its values are the same for a warning, as they are but for a
-///   `__builtin_constant_p`.
+/// \return what it gives in each mode, in the arena set now, without a problem in
+///   ConstInitProblem::state unless a bit-field has no value; NULL if its values are the same in
+///   all, as they are but for a `__builtin_constant_p`.
 const ConstInitProblem *Sema_evaluateStaticInit(Sema *s, Init *init);
-
-/// Evaluate the initializer tree of an object of a constant type with automatic storage duration,
-/// for the constant expressions that read the object (Clang's VarDecl::evaluateValue()): the values
-/// are kept as Sema_checkStaticInit() keeps them, to the first expression that would not be a
-/// constant there, and nothing is reported.
-///
-/// \param s The state (must not be NULL).
-/// \param init The tree (must not be NULL).
-void Sema_evaluateConstInit(Sema *s, Init *init);
 
 /// The most times the diagnostics of one element are reported again for the other elements that
 /// come out the same: those of a stretch of a GNU range (SemaInitDesig.c), those of a run in the
@@ -836,7 +827,10 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// gets VAR_CONST_VALUE, one whose initializer does not VAR_CONST_NOT_CONSTANT; a structure, a
 /// union or an array gets VAR_CONST_VALUE when the check of its initializer kept the value of
 /// every expression in it (see Sema_checkStaticInit()) and the tree has no update (Clang's
-/// evaluator does not take a DesignatedInitUpdateExpr). The value goes where the initializer is,
+/// evaluator does not take a DesignatedInitUpdateExpr). For an object with automatic storage
+/// duration, whose initializer nothing has checked, its expressions are evaluated here, as in Clang
+/// not where a constant is required: a `__builtin_constant_p` of what is not constant has no value
+/// (CONST_MODE_WARNING). Nothing is reported. The value goes where the initializer is,
 /// whose arena is the one set (see Sema_setArena()).
 ///
 /// \param s The state (must not be NULL).

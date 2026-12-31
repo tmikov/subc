@@ -168,6 +168,9 @@ typedef enum VarConstStatus {
   VAR_CONST_VALUE,
   /// Not a constant.
   VAR_CONST_NOT_CONSTANT,
+  /// The same, but only because subc does not compute what Clang does (see
+  /// NodeResult::notComputed).
+  VAR_CONST_NOT_COMPUTED,
   /// Not known, because of an error in the initializer.
   VAR_CONST_UNKNOWN,
 } VarConstStatus;

@@ -10,6 +10,7 @@
 #include "Init.h"
 #include "SemaTag.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 const Expr *SemaConst_objectSizeOperand(const Expr *e) {
@@ -38,12 +39,11 @@ void SemaConst_enterObjectSizeOperand(Evaluation *ev) {
   SavedEvaluation saved = {*ev, ev->s->evalOverflows_.used};
   GrowableBuffer_append(&ev->s->evalSaved_, &saved, sizeof(saved));
   ev->ignoreSideEffects = true;
-  ev->allocates = false;
 }
 
-bool SemaConst_leaveObjectSizeOperand(Evaluation *ev, bool evaluated) {
+void SemaConst_leaveObjectSizeOperand(Evaluation *ev, bool evaluated) {
   GrowableBuffer *stack = &ev->s->evalSaved_;
-  bool usesConstantP = ev->usesConstantP, allocates = ev->allocates;
+  bool usesConstantP = ev->usesConstantP;
   stack->used -= sizeof(SavedEvaluation);
   const SavedEvaluation *saved = (const SavedEvaluation *)(stack->data + stack->used);
   *ev = saved->ev;
@@ -51,7 +51,6 @@ bool SemaConst_leaveObjectSizeOperand(Evaluation *ev, bool evaluated) {
   // Clang warns of an overflow in the operand, too.
   if (!evaluated)
     ev->s->evalOverflows_.used = saved->overflows;
-  return allocates;
 }
 
 bool SemaConst_keepsUnknownBase(const Expr *e, const Expr *child) {
@@ -92,28 +91,144 @@ static const Decl *calledFunction(const Expr *call) {
   return callee->kind == EXPR_DECL_REF ? callee->u.declRef.decl : NULL;
 }
 
+/// When Clang computes a call of a function that subc does not.
+typedef enum FoldRule {
+  /// Always, for the number of bytes that its result points to.
+  FOLDS_SIZE,
+  /// With constant arguments.
+  FOLDS_VALUES,
+  /// With the addresses of constant characters and constant arguments.
+  FOLDS_CHARS,
+  /// With 0 bytes to copy.
+  FOLDS_NOTHING_COPIED,
+} FoldRule;
+
+/// A function of the library, also after `__builtin_`, or with that alone.
+typedef struct FoldedFunction {
+  /// Its name.
+  const char *name;
+  /// When Clang computes it.
+  FoldRule rule;
+  /// Whether it is no function without `__builtin_`.
+  bool builtinOnly;
+} FoldedFunction;
+
+/// The functions that Clang 18 computes, measured with a call of each of `builtins.def`, but for
+/// those that subc computes too.
+static const FoldedFunction kFolded[] = {
+    {"aligned_alloc", FOLDS_SIZE, false},
+    {"assume_aligned", FOLDS_VALUES, true},
+    {"bcmp", FOLDS_CHARS, false},
+    {"bitreverse16", FOLDS_VALUES, true},
+    {"bitreverse32", FOLDS_VALUES, true},
+    {"bitreverse64", FOLDS_VALUES, true},
+    {"bitreverse8", FOLDS_VALUES, true},
+    {"calloc", FOLDS_SIZE, false},
+    {"char_memchr", FOLDS_CHARS, true},
+    {"clzs", FOLDS_VALUES, true},
+    {"ctzs", FOLDS_VALUES, true},
+    {"isfpclass", FOLDS_VALUES, true},
+    {"issignaling", FOLDS_VALUES, true},
+    {"issubnormal", FOLDS_VALUES, true},
+    {"iszero", FOLDS_VALUES, true},
+    {"launder", FOLDS_VALUES, true},
+    {"malloc", FOLDS_SIZE, false},
+    {"memalign", FOLDS_SIZE, false},
+    {"memchr", FOLDS_CHARS, false},
+    {"memcmp", FOLDS_CHARS, false},
+    {"memcpy", FOLDS_NOTHING_COPIED, false},
+    {"memmove", FOLDS_NOTHING_COPIED, false},
+    {"os_log_format_buffer_size", FOLDS_VALUES, true},
+    {"realloc", FOLDS_SIZE, false},
+    {"rotateleft16", FOLDS_VALUES, true},
+    {"rotateleft32", FOLDS_VALUES, true},
+    {"rotateleft64", FOLDS_VALUES, true},
+    {"rotateleft8", FOLDS_VALUES, true},
+    {"rotateright16", FOLDS_VALUES, true},
+    {"rotateright32", FOLDS_VALUES, true},
+    {"rotateright64", FOLDS_VALUES, true},
+    {"rotateright8", FOLDS_VALUES, true},
+    {"strchr", FOLDS_CHARS, false},
+    {"strcmp", FOLDS_CHARS, false},
+    {"strlen", FOLDS_CHARS, false},
+    {"strncmp", FOLDS_CHARS, false},
+    {"wcschr", FOLDS_CHARS, false},
+    {"wcscmp", FOLDS_CHARS, false},
+    {"wcslen", FOLDS_CHARS, false},
+    {"wcsncmp", FOLDS_CHARS, false},
+    {"wmemchr", FOLDS_CHARS, false},
+    {"wmemcmp", FOLDS_CHARS, false},
+    {"wmemcpy", FOLDS_NOTHING_COPIED, false},
+    {"wmemmove", FOLDS_NOTHING_COPIED, false},
+};
+
+/// \param key A name.
+/// \param item A FoldedFunction.
+/// \return their order.
+static int compareName(const void *key, const void *item) {
+  return strcmp(key, ((const FoldedFunction *)item)->name);
+}
+
 /// \param e An expression.
-/// \return whether it is a call of a function that says how many bytes its result points to: with
-///   the attribute `alloc_size`, or one of the library's that Clang gives it.
-static bool isAllocation(const Expr *e) {
-  static const char *const kNames[] = {"malloc", "calloc", "realloc", "aligned_alloc", "memalign"};
-  if (e->kind != EXPR_CALL)
-    return false;
-  const Decl *d = calledFunction(e);
+/// \return what gives it its value, through parentheses, selections, conversions but for the read
+///   of an object, and commas.
+static const Expr *ignoreCastsAndCommas(const Expr *e) {
+  for (;;) {
+    e = Expr_ignoreParensAndSelections(e);
+    if ((e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST) &&
+        e->u.cast.castKind != CAST_LVALUE_TO_RVALUE)
+      e = e->u.cast.operand;
+    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
+      e = e->u.binary.rhs;
+    else
+      return e;
+  }
+}
+
+/// \param e An argument.
+/// \return whether it may be the address of characters that a constant expression reads: those of a
+///   string literal or of a constant object.
+static bool mayPointToConstant(const Expr *e) {
+  // From a sum to its pointer.
+  for (e = ignoreCastsAndCommas(e); e->kind == EXPR_BINARY && QualType_kind(e->type) == TY_POINTER;
+       e = ignoreCastsAndCommas(e))
+    e = QualType_kind(e->u.binary.lhs->type) == TY_POINTER ? e->u.binary.lhs : e->u.binary.rhs;
+  return e->kind != EXPR_DECL_REF || QualType_hasElementQual(e->type, QUAL_CONST);
+}
+
+bool SemaConst_isCallNotComputed(const Expr *call) {
+  static const char kPrefix[] = "__builtin_";
+  const Decl *d = calledFunction(call);
   if (!d || d->kind != DECL_FUNCTION)
     return false;
   if (d->allocSize)
     return true;
-  for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i) {
-    if (!strcmp(Decl_name(d), kNames[i]))
-      return true;
+  const char *name = Decl_name(d);
+  bool isBuiltin = strncmp(name, kPrefix, sizeof(kPrefix) - 1) == 0;
+  if (isBuiltin)
+    name += sizeof(kPrefix) - 1;
+  const FoldedFunction *f =
+      bsearch(name, kFolded, sizeof(kFolded) / sizeof(kFolded[0]), sizeof(kFolded[0]), compareName);
+  if (!f || (f->builtinOnly && !isBuiltin))
+    return false;
+  if (f->rule == FOLDS_SIZE)
+    return true;
+  for (unsigned i = 0; i < call->u.call.argCount; ++i) {
+    // What is left of a comma is passed over in the operand of a `__builtin_object_size`.
+    const Expr *arg = call->u.call.args[i], *value = ignoreCastsAndCommas(arg);
+    if (Expr_hasFlag(value, EXPR_FLAG_NEVER_CONSTANT))
+      return false;
+    if (f->rule == FOLDS_CHARS && QualType_kind(arg->type) == TY_POINTER &&
+        !mayPointToConstant(arg))
+      return false;
+    if (f->rule == FOLDS_NOTHING_COPIED && i == 2 &&
+        (value->kind != EXPR_INT_LITERAL || !Int128_isZero(value->u.intLiteral.value)))
+      return false;
   }
-  return false;
+  return true;
 }
 
-bool SemaConst_unknownBase(Evaluation *ev, const Expr *e, const NodeResult *kids, NodeResult *r) {
-  if (isAllocation(e))
-    ev->allocates = true;
+bool SemaConst_unknownBase(const Expr *e, const NodeResult *kids, NodeResult *r) {
   if (e->kind != EXPR_MEMBER || kids[0].hasValue)
     return false;
   ConstAddress a;
@@ -210,7 +325,6 @@ void SemaConst_objectSizeNode(
     const Expr *e,
     bool evaluated,
     const NodeResult *kids,
-    bool allocates,
     NodeResult *r) {
   const NodeResult *type = &kids[0], *address = &kids[1];
   uint64_t size;
@@ -229,7 +343,8 @@ void SemaConst_objectSizeNode(
       else
         r->hasValue = false;
     }
-    if (!r->hasValue && !allocates && Sema_hasSideEffects(ev->s, operand, SIDE_EFFECTS_POSSIBLE)) {
+    if (!r->hasValue && !address->notComputed &&
+        Sema_hasSideEffects(ev->s, operand, SIDE_EFFECTS_POSSIBLE)) {
       r->hasValue = true;
       size = t & 2 ? 0 : UINT64_MAX;
     }

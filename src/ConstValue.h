@@ -390,27 +390,59 @@ typedef struct ConstEvalState {
   bool undefined;
 } ConstEvalState;
 
-/// What the evaluation of the initializer of a compound literal reported (see
+/// How an expression is evaluated, as far as its value may depend on it (see SemaConst_mode()): a
+/// number of these bits. 0 is where a constant is required.
+///
+/// Clang evaluates the initializer of a compound literal each time the literal is read, as part of
+/// what reads it. Here it is evaluated in each mode once, when the literal is made.
+typedef enum ConstMode {
+  /// Where a constant is required.
+  CONST_MODE_REQUIRED = 0,
+  /// A `__builtin_constant_p` of what is not constant is not 0 but has no value, unless its operand
+  /// may have side effects (Clang's InConstantContext is false).
+  CONST_MODE_WARNING = 1,
+  /// Side effects are passed over, but not in the operators of integers: in
+  /// `__builtin_constant_p(x) ? a : b` (Clang's EM_ConstantFold).
+  CONST_MODE_FOLDS = 2,
+  /// Side effects are passed over (Clang's EM_IgnoreSideEffects).
+  CONST_MODE_IGNORES = 4,
+  /// With one of these two: some were passed over before, after which a `__builtin_constant_p` is
+  /// never 1.
+  CONST_MODE_LATER = 8,
+} ConstMode;
+
+/// The number of modes, those that do not occur included.
+#define CONST_MODE_COUNT 14
+
+/// What the evaluation of the initializer of a compound literal in one mode gives.
+typedef struct ConstInitOutcome {
+  /// Whether each expression has a value.
+  bool hasValues;
+  /// Whether something in it failed, be it passed over.
+  bool failed;
+  /// Whether something in it is undefined behaviour.
+  bool undefined;
+  /// Whether it passes over side effects, or some were passed over before it.
+  bool sideEffects;
+  /// Without values: whether that is only because subc does not compute what Clang does (see
+  /// NodeResult::notComputed).
+  bool notComputed;
+  /// The mode under which the values are kept (see Init::readings), one with the same ones.
+  unsigned char values;
+} ConstInitOutcome;
+
+/// What the evaluations of the initializer of a compound literal reported (see
 /// ConstCompoundLiteral::problem).
 typedef struct ConstInitProblem {
-  /// The problem of its expressions, or that one is not a constant.
+  /// Where a constant is required: the problem of its expressions, or that one is not a constant.
   ConstEvalState state;
   /// Where the problem comes from, or the operand that is not a constant; NULL if Clang says
   /// nothing of that operand.
   SMLoc loc;
   /// Whether a value may depend on a `__builtin_constant_p` (see Evaluation::usesConstantP).
   bool usesConstantP;
-  /// Whether each expression has a value when side effects are ignored (see
-  /// Evaluation::ignoreSideEffects). These values are kept if \c state has a failure; those
-  /// without one are the same.
-  bool hasWarnedValues;
-  /// The same where side effects were skipped before (see Evaluation::sideEffects).
-  bool hasWarnedValuesLater;
-  /// Whether the evaluation for \c hasWarnedValues skips side effects itself.
-  bool skipsSideEffects;
-  /// Whether something in that evaluation is undefined behaviour, also after the problem that
-  /// \c state keeps.
-  bool warnedUndefined;
+  /// What each mode gives, by ConstMode.
+  ConstInitOutcome outcomes[CONST_MODE_COUNT];
 } ConstInitProblem;
 
 /// Initialize \p v as an integer of type \p type.

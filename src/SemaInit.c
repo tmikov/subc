@@ -429,8 +429,6 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   bool isConst = QualType_hasElementQual(decl->type, QUAL_CONST);
   if (hasValue && decl->duration != STORAGE_AUTOMATIC)
     Sema_checkStaticInit(s, result, isConst);
-  else if (hasValue && isConst)
-    Sema_evaluateConstInit(s, result);
   decl->definition = DEF_FULL;
   decl->u.var.init = result;
   if (decl->duration == STORAGE_AUTOMATIC && !isConst)

@@ -224,11 +224,7 @@ ConstProblem ConstAddress_member(
     ConstDetail *d) {
   ConstValue_detailInit(d);
   const RecordMember *m = RecordType_member(record, index);
-  if (m->bitWidth >= 0) {
-    // A bit-field has no address; a read of one goes through the value of its record.
-    d->hasValue = false;
-    return CONST_PROBLEM_NONE;
-  }
+  // Of a bit-field, whose address only a read of it has, the byte its first bit is in, as Clang.
   uint64_t offset = RecordType_memberBitOffset(record, index) / 8;
   a->offset += offset;
   if (offset)
