@@ -14,6 +14,7 @@
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -242,6 +243,19 @@ bool Sema_isAtomicOperation(const Decl *builtin) {
   const AtomicOp *op;
   CustomFamily family = familyOf(Decl_name(builtin), &op);
   return op && (family == FAMILY_C11 || family == FAMILY_ATOMIC);
+}
+
+unsigned Sema_atomicOperandAt(unsigned count, unsigned place) {
+  // The number of arguments tells the forms apart. With two of them, the second one is the memory
+  // order of a load, or the value of `__c11_atomic_init`.
+  static const unsigned char kOrders[][6] = {
+      [3] = {0, 2, 1},
+      [4] = {0, 3, 1, 2},
+      [5] = {0, 3, 1, 4, 2},
+      [6] = {0, 4, 1, 5, 2, 3},
+  };
+  assert(place < count && count < COUNT_OF(kOrders));
+  return count < 3 ? place : kOrders[count][place];
 }
 
 /// Check the number of arguments as Clang does: `too few arguments to function call, expected
@@ -626,10 +640,12 @@ checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCal
   return true;
 }
 
-/// `__sync_*`, as Clang's SemaBuiltinAtomicOverloaded() checks them: the address, of an integer or
-/// a pointer that is not const (`address argument to atomic builtin cannot be const-qualified`),
-/// then the number of arguments, which may be more, and each value in turn. `nand` has Clang's
-/// warning that GCC changed its meaning, at the `)`.
+/// `__sync_*`, as Clang's SemaBuiltinAtomicOverloaded() checks them: first that no argument is the
+/// name of a builtin (see Sema_checkNotBuiltinName()), then the address, of an integer or a pointer
+/// that is not const (`address argument to atomic builtin cannot be const-qualified`), then the
+/// number of arguments, and each value in turn. More arguments may follow (GCC's list of the
+/// variables that the barrier is about): they stay as written, not converted, so a name among them
+/// is not read. `nand` has Clang's warning that GCC changed its meaning, at the `)`.
 ///
 /// \param s The state.
 /// \param op Its operation.
@@ -638,6 +654,11 @@ checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCal
 static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
   Expr **args = call->args;
   SMLoc loc = call->calleeRange.start;
+  bool isBuiltinName = false;
+  for (unsigned i = 0; i < call->count; ++i)
+    isBuiltinName |= !Sema_checkNotBuiltinName(s, args[i]);
+  if (isBuiltinName)
+    return false;
   QualType pointee;
   if (!checkArgCount(s, call, 1, true) || !convertAddress(s, call, &pointee))
     return false;
@@ -672,11 +693,6 @@ static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
   QualType value = QualType_unqualified(pointee);
   for (unsigned i = 1; i <= values; ++i) {
     if (!convertArg(s, &args[i], value))
-      return false;
-  }
-  for (unsigned i = 1 + values; i < call->count; ++i) {
-    args[i] = Sema_defaultConversion(s, args[i]);
-    if (!args[i])
       return false;
   }
   call->callTo = sizedSyncBuiltin(s, op, value, call->calleeRange);

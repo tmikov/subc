@@ -221,6 +221,16 @@ bool Sema_isTypecheckedBuiltin(const Decl *d);
 ///   the fences, the builtins of flags nor the lock-free ones (SemaBuiltinAtomic.c).
 bool Sema_isAtomicOperation(const Decl *builtin);
 
+/// The order of the operands in Clang's AtomicExpr, which its walks go by: the address, the memory
+/// order, the first value, the order after a failure, the second value, whether a comparison may
+/// fail without a cause; `__c11_atomic_init` has no memory order (SemaBuiltinAtomic.c).
+///
+/// \param count The number of arguments of a call to an atomic operation (see
+///   Sema_isAtomicOperation()).
+/// \param place A place in that order, less than \p count.
+/// \return the index of the argument there.
+unsigned Sema_atomicOperandAt(unsigned count, unsigned place);
+
 /// Check a call to a builtin whose type is checked apart (see Sema_isTypecheckedBuiltin()) as
 /// Clang does, with its diagnostics, and give the type of its result: of `__atomic_*`,
 /// `__sync_*` and `__c11_atomic_*`, the number of arguments, the address argument (the type it

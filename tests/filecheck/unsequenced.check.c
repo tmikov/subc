@@ -262,5 +262,54 @@ void s1(int i, int k, int *a) { a[i] = i++, 0; k = sizeof(i++) + (i++ + i); k = 
 // expression of its own here.
 void v1(int i) { (void)sizeof(int[i++ + i]); int a[i++ + i]; (void)(int (*)[i++ + i])0; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:36: warning: unsequenced modification and access to 'i'{{$}}
+// The operations of `__c11_atomic_*` and `__atomic_*` are no calls: nothing is sequenced at their
+// end, and their operands are in another order, the memory orders before the values.
+void at1(int i, int j, int k, int *p, int *q, _Atomic int *a) {
+  i = __c11_atomic_load(&a[i++], 5); i = __c11_atomic_fetch_add(a, i++, 5); i = __c11_atomic_exchange(a, i++, 5); __c11_atomic_store(a, i++, i);
+  __c11_atomic_init(a, i++), k = i; __c11_atomic_init(&a[i++], i); __c11_atomic_init(&a[i], i++); __c11_atomic_store(&a[i++], 1, i++);
+  i = __atomic_load_n(p, i++); __atomic_load(p, q + i++, i++); __atomic_store_n(p, i++, i++); __atomic_store(p, q + i, i++); k = __atomic_add_fetch(p, i++, 5) + i;
+  __atomic_exchange(p, q + i++, q + i, 5); __atomic_exchange(p, q + i++, q + i++, 5); __atomic_exchange(p, q + i, q, i++); __atomic_exchange(p, q, q + i++, i++);
+  i = __c11_atomic_compare_exchange_strong(a, q, i++, 5, i = 5); i = __c11_atomic_compare_exchange_weak(a, q + i++, i++, i++, i++);
+  i = __atomic_compare_exchange_n(p, q, i++, i, 5, i = 5); i = __atomic_compare_exchange(p, q, q, i++, i++, 5); __atomic_compare_exchange_n(p, q + i, 1, i++, 5, i);
+  k = (__c11_atomic_load(&a[i++], 5), i); k = (__atomic_load_n(p + i++, 5) && i) + j; k = __atomic_load_n(p, 5) + i++ + i;
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:29: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:69: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:107: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:138: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:59: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:94: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-13]]:122: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-13]]:27: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:59: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:90: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-16]]:121: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:153: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:29: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-18]]:70: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-19]]:119: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-20]]:158: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-20]]:60: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-21]]:123: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-21]]:54: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-22]]:105: warning: multiple unsequenced modifications to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-23]]:155: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-23]]:116: warning: unsequenced modification and access to 'i'{{$}}
+// The others are calls.
+void at2(int i, int j, int *p, char *c, void (*fp)(int)) {
+  i = __atomic_test_and_set(c + i++, 5); i = __c11_atomic_is_lock_free(i++); i = __atomic_is_lock_free(i++, p); i = __sync_fetch_and_add(p, i++); i = __sync_val_compare_and_swap(p, i++, 1);
+  __atomic_clear(c + i++, i); __atomic_thread_fence(i++ + i); __sync_lock_release(p + i++), i = 1; __sync_fetch_and_add(p, i++, 1 + i); f1(__atomic_load_n(p, 5) + i++) + i;
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:54: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:125: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:169: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:165: warning: unsequenced modification and access to 'i'{{$}}
+// What follows the value of a `__sync_*` is not read, whatever it is.
+void at3(int i, int j, int *p) {
+  j = __sync_fetch_and_add(p, i++, i); j = __sync_fetch_and_add(p, i, i++, i++); j = __sync_val_compare_and_swap(p, i++, 1, i); __sync_lock_release(p, i, i++); __sync_lock_release(p + i++, i, i + 0);
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:72: warning: unsequenced modification and access to 'i'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:186: warning: unsequenced modification and access to 'i'{{$}}
 int fs = 0 ? fs++ + fs : 1;
 // CHECK-NEXT: {{^}}END{{$}}

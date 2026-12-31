@@ -21,7 +21,7 @@
 ///
 /// \param f The fixture.
 static void expectEmpty(ParserFixture *f) {
-  for (int i = 0; i < 4; ++i)
+  for (int i = 0; i < SEQUENCE_BUFFER_COUNT; ++i)
     TEST_ASSERT(f->sema.sequence_[i].used == 0, "the working memory is empty");
 }
 

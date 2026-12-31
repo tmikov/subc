@@ -26,18 +26,21 @@ const Expr *Sema_overloadPlaceholder(const Expr *e) {
   return e->kind == EXPR_OVERLOAD_REF ? e : NULL;
 }
 
+bool Sema_checkNotBuiltinName(Sema *s, const Expr *e) {
+  const Expr *ref = Expr_ignoreParensAndSelections(e);
+  if (ref->kind != EXPR_DECL_REF || !Sema_builtinMustBeCalled(ref->u.declRef.decl))
+    return true;
+  SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
+  return false;
+}
+
 bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e) {
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {
     Sema_reportUnresolvedOverload(s, ovl, e->range.start);
     return false;
   }
-  const Expr *ref = Expr_ignoreParensAndSelections(e);
-  if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
-    SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
-    return false;
-  }
-  return true;
+  return Sema_checkNotBuiltinName(s, e);
 }
 
 // ---------------------------------------------------------------------------------------------

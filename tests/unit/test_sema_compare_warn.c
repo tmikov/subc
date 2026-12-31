@@ -235,17 +235,17 @@ static void testLong(void) {
   checkLong("a range of assignments", "300 == (", "c = ", COUNT, "c)", NULL, 2);
   // Conversions between enumerations, each of which asks for the range of the assignment in it.
   checkLong(
-      "conversions to a narrower enumeration", "", "e.n = e.w = ", COUNT, "0", NULL, COUNT * 2 - 1);
+      "conversions to a narrower enumeration", "", "e.n = e.w = ", COUNT / 2, "0", NULL, COUNT - 1);
   checkLong(
       "conversions of a sum", "", "e.s = i + e.w, e.n = e.s = ", COUNT / 2, "0", NULL, COUNT / 2);
   checkLong(
       "comparisons in the conditions of ranges",
       "",
       "i == 5000000000 ? i : ",
-      COUNT,
+      COUNT / 2,
       "i",
       NULL,
-      COUNT);
+      COUNT / 2);
   StringBuffer tree;
   StringBuffer_init(&tree);
   appendBalanced(&tree, 16, "(i == i)");

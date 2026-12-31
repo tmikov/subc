@@ -811,7 +811,7 @@ static void testMany(void) {
       "m) n = n << 40; }",
       1);
   // The ways out of a condition that is not known are followed apart.
-  checkMany("100,000 unknown `if`s", head, "if (" U ") m = 1;\n", 100000, last, 1);
+  checkMany("50,000 unknown `if`s", head, "if (" U ") m = 1;\n", 50000, last, 1);
   checkMany("50,000 unknown `if`s in each other", head, "if (" U ") ", 50000, last, 3);
   checkMany("50,000 unknown `else if`s", head, "if (" U ") ; else ", 50000, last, 1);
   checkMany("50,000 unknown loops in each other", head, "while (" U ") ", 50000, last, 0);

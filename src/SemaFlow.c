@@ -411,14 +411,6 @@ static FlowTruth neverReturns(Sema *s, const Expr *call) {
 /// \param w The walk.
 /// \param call The call.
 static void pushCall(Walk *w, const Expr *call) {
-  // By the number of arguments, which tells the forms apart: the pointer, the memory order, the
-  // first value, the order after a failure, the second value, whether it may fail.
-  static const unsigned char kAtomic[][6] = {
-      [3] = {0, 2, 1},
-      [4] = {0, 3, 1, 2},
-      [5] = {0, 3, 1, 4, 2},
-      [6] = {0, 4, 1, 5, 2, 3},
-  };
   unsigned count = call->u.call.argCount;
   const Decl *builtin = Expr_builtinCallee(call);
   bool isAtomic = builtin && Sema_isAtomicOperation(builtin);
@@ -426,7 +418,7 @@ static void pushCall(Walk *w, const Expr *call) {
       (isBuiltin(w->s, builtin, "__builtin_object_size") ||
        isBuiltin(w->s, builtin, "__builtin_dynamic_object_size"));
   for (unsigned i = omitted ? 0 : count; i-- > 0;)
-    pushValue(w, call->u.call.args[isAtomic && count >= 3 && count <= 6 ? kAtomic[count][i] : i]);
+    pushValue(w, call->u.call.args[isAtomic ? Sema_atomicOperandAt(count, i) : i]);
   if (!isAtomic)
     pushValue(w, call->u.call.callee);
 }

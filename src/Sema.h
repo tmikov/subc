@@ -47,6 +47,21 @@
 
 struct Stmt;
 
+/// The working memory of the walk over an expression with modifications (see Sema::sequence_),
+/// whose parts are described in SemaSequence.c (SequenceWalk).
+typedef enum SequenceBuffer {
+  /// The nodes being visited.
+  SEQUENCE_FRAMES,
+  /// The operators with regions being visited.
+  SEQUENCE_REGIONS,
+  /// The objects of the expression.
+  SEQUENCE_OBJECTS,
+  /// The modifications in the operands and calls being visited.
+  SEQUENCE_EFFECTS,
+  /// Their number.
+  SEQUENCE_BUFFER_COUNT,
+} SequenceBuffer;
+
 /// The function whose body is being parsed. The parser keeps it on its machine stack (see
 /// Sema_startFunctionBody()).
 typedef struct FunctionState {
@@ -208,9 +223,11 @@ struct Sema {
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;
-  /// What the walk over an expression with modifications works with, kept from one for the next,
-  /// empty between them (SemaSequence.c).
-  GrowableBuffer sequence_[4];
+  /// By SequenceBuffer: the working memory of the walk over an expression with modifications
+  /// (SemaSequence.c), empty between two walks. It is not given back before the end of the
+  /// translation unit, so that an expression needs no allocation; its size is what the largest
+  /// expression needed, a few entries at most for each node.
+  GrowableBuffer sequence_[SEQUENCE_BUFFER_COUNT];
   /// The structures, unions and enumerations being defined.
   SemaTags tags_;
   /// By entry of the table of builtins (see SemaBuiltinTable.c): the declarations of the builtin

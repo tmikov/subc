@@ -14,6 +14,10 @@
 /// intervals of nested operators do not overlap and are in order, and a binary search finds the
 /// one that a time may be in. (Clang has a tree of the regions, and joins them.)
 ///
+/// What the arguments of a call modify is modified before the call has its value; an atomic
+/// operation (see Sema_isAtomicOperation()) is no call in Clang, but one more operator, whose
+/// operands are not visited in the order of the source.
+///
 /// The walk has a stack of its own. Its working memory is Sema's, and is used again for the next
 /// expression, but for the hash table of an expression that names more than a few objects.
 
@@ -118,6 +122,8 @@ typedef struct SequenceFrame {
   OperandRuns otherRuns;
   /// Whether it is in an operand that may not run.
   bool isDoubtful;
+  /// For a call: whether it is an atomic operation (see Sema_isAtomicOperation()).
+  bool isAtomic;
   /// For a list: whether the entry before \c step is to be visited once more.
   bool again;
 } SequenceFrame;
@@ -406,6 +412,7 @@ static const Decl *namedObject(const Expr *e) {
 /// \param e An expression, or NULL.
 /// \param init If \p e is NULL, a node of an initializer; NULL for a hole.
 static void visit(SequenceWalk *w, const Expr *e, const Init *init) {
+  bool isAtomic = false;
   for (;;) {
     if (!e) {
       if (!init || (Init_isShared(init) && !mayVisit(w, init)))
@@ -497,6 +504,7 @@ static void visit(SequenceWalk *w, const Expr *e, const Init *init) {
       const Decl *builtin = Expr_builtinCallee(e);
       if (builtin && Sema_isUnevaluatedBuiltin(builtin))
         return;
+      isAtomic = builtin && Sema_isAtomicOperation(builtin);
       break;
     }
     case EXPR_BINARY:
@@ -512,7 +520,8 @@ static void visit(SequenceWalk *w, const Expr *e, const Init *init) {
       .init = init,
       .effects = w->effects->used / sizeof(SideEffect),
       .sharedVisit = w->sharedVisit,
-      .isDoubtful = w->isDoubtful};
+      .isDoubtful = w->isDoubtful,
+      .isAtomic = isAtomic};
   GrowableBuffer_append(w->frames, &f, sizeof(f));
 }
 
@@ -634,6 +643,14 @@ static bool stepNode(SequenceWalk *w, SequenceFrame *f) {
     return false;
   }
   case EXPR_CALL:
+    if (f->isAtomic) {
+      // No call in Clang: nothing is sequenced at its end, and its operands have another order.
+      unsigned count = e->u.call.argCount;
+      if (step == count)
+        return false;
+      visit(w, e->u.call.args[Sema_atomicOperandAt(count, (unsigned)step)], NULL);
+      return true;
+    }
     if (step <= e->u.call.argCount) {
       visit(w, step ? e->u.call.args[step - 1] : e->u.call.callee, NULL);
       return true;
@@ -654,10 +671,10 @@ static bool stepNode(SequenceWalk *w, SequenceFrame *f) {
 static void walk(Sema *s, const Expr *e, const Init *init) {
   SequenceWalk w = {
       .s = s,
-      .frames = &s->sequence_[0],
-      .regions = &s->sequence_[1],
-      .objects = &s->sequence_[2],
-      .effects = &s->sequence_[3],
+      .frames = &s->sequence_[SEQUENCE_FRAMES],
+      .regions = &s->sequence_[SEQUENCE_REGIONS],
+      .objects = &s->sequence_[SEQUENCE_OBJECTS],
+      .effects = &s->sequence_[SEQUENCE_EFFECTS],
       .conds = COND_KNOWN};
   assert(!w.frames->used && !w.regions->used && !w.objects->used && !w.effects->used);
   visit(&w, e, init);

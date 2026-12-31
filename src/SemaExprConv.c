@@ -8,6 +8,7 @@
 /// bounds (its CheckArrayAccess()). None in an operand that is not evaluated. The walk also gives
 /// each comparison it comes to to Sema_checkConstantCompare() (SemaCompareWarn.c).
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
@@ -954,11 +955,20 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
     push(st, e->u.subscript.lhs, ctx, (QualType){NULL, 0});
     push(st, e->u.subscript.rhs, ctx, (QualType){NULL, 0});
     break;
-  case EXPR_CALL:
+  case EXPR_CALL: {
+    // An atomic operation has its operands in another order than its arguments.
+    const Decl *builtin = Expr_builtinCallee(e);
+    bool isAtomic = builtin && Sema_isAtomicOperation(builtin);
+    unsigned count = e->u.call.argCount;
     push(st, e->u.call.callee, ctx, (QualType){NULL, 0});
-    for (unsigned i = 0; i < e->u.call.argCount; ++i)
-      push(st, e->u.call.args[i], ctx, (QualType){NULL, 0});
+    for (unsigned i = 0; i < count; ++i)
+      push(
+          st,
+          e->u.call.args[isAtomic ? Sema_atomicOperandAt(count, i) : i],
+          ctx,
+          (QualType){NULL, 0});
     break;
+  }
   case EXPR_MEMBER:
     push(st, e->u.member.base, ctx, (QualType){NULL, 0});
     break;

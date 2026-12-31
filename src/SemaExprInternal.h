@@ -976,6 +976,15 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand);
 
+/// Check that an expression is not the name of a builtin function, in parentheses or selected
+/// perhaps, that can only be called: `builtin functions must be directly called`, at its start
+/// (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param e The expression, which is not what is called (must not be NULL).
+/// \return false after the error.
+bool Sema_checkNotBuiltinName(Sema *s, const Expr *e);
+
 /// Check the operand of `sizeof`, `_Alignof` or `__typeof__`, whose value is not used: a
 /// reference to an overload set is the error of Sema_reportUnresolvedOverload(), a builtin
 /// function `builtin functions must be directly called`, both at its start (SemaExprRef.c).

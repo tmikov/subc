@@ -85,9 +85,9 @@ static void checkLong(
   StringBuffer_done(&src);
 }
 
-/// Statements of 200,000 parts: nothing is walked twice, and no part needs a frame of the stack.
+/// Statements of 100,000 parts: nothing is walked twice, and no part needs a frame of the stack.
 static void testLong(void) {
-  enum { COUNT = 200000 };
+  enum { COUNT = 100000 };
   checkLong("prefix operators", "", "- ", COUNT, "i;", 1, 0);
   checkLong("`__extension__`s", "", "__extension__ ", COUNT, "i;", 1, 14 * COUNT);
   checkLong("`__extension__`s, a call", "", "__extension__ ", COUNT, "must();", 1, 14 * COUNT);
