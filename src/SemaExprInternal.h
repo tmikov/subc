@@ -354,6 +354,25 @@ void Sema_useCorrected(Sema *s, Decl *d, SMLoc loc);
 /// \param loc Where it is named.
 void Sema_pushUse(Sema *s, Decl *d, SMLoc loc);
 
+/// Give a warning at once, and once more each time the operand the parser is in is built again,
+/// evaluated or not: Clang gives it when it builds the expression (SemaWaiting.c).
+///
+/// \param s The state.
+/// \param id The warning.
+/// \param loc Where it is.
+/// \param againLoc Where it is when it is given again.
+/// \param message Its text.
+/// \param notes Its notes; may be NULL if there are none.
+/// \param count Their number.
+void Sema_reportRepeated(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    SMLoc againLoc,
+    const char *message,
+    const DiagnosticInfo *notes,
+    unsigned count);
+
 /// What Sema_useDecl() does of a reference, when the operand it is in is built again.
 ///
 /// \param s The state.
@@ -493,20 +512,6 @@ const Expr *Sema_ignoreParenCasts(const Expr *e);
 /// \param s The state.
 /// \param e The operand, or NULL.
 void Sema_checkArrayAccess(Sema *s, const Expr *e);
-
-/// Clang's DiagnoseAlwaysNonNullPointer(): an address (`&g`), a function or an array used as a
-/// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
-/// always evaluate to 'true'` with the note `prefix with the address-of operator to silence this
-/// warning`) or compared with a null pointer (`comparison of address of 'g' equal to a null
-/// pointer is always false`). Not in a macro's replacement list, nor in an argument of a macro if
-/// the context is in a replacement list, nor for a truth value without a value because of an error
-/// (see EXPR_FLAG_VALUE_UNKNOWN). The parentheses around a truth value are looked through.
-///
-/// \param s The state.
-/// \param e The pointer.
-/// \param compared -1 for a truth value; for a comparison, 1 for `==`, 0 for `!=`.
-/// \param ctx Where the context of the conversion is, or NULL.
-void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx);
 
 /// Clang's checks of a complete expression (its CheckCompletedExpr()), unless it is not evaluated:
 /// the indexes out of bounds (see Sema_checkArrayAccess()), then each implicit conversion that
@@ -1487,5 +1492,101 @@ bool Sema_foldsToFalse(Sema *s, const Expr *e);
 /// \param out Receives the value, an integer.
 /// \return whether it has one; not an address converted to an integer.
 bool Sema_foldIgnoringEffects(Sema *s, const Expr *e, ConstValue *out);
+
+// ---------------------------------------------------------------------------------------------
+// Pointers that must not be null, and those that are not (SemaCallWarn.c)
+
+/// Clang's DiagnoseAlwaysNonNullPointer(): a pointer that is never null used as a truth value, or
+/// compared with a null pointer. The value of a call of a function with `returns_nonnull` is
+/// `nonnull function call 'f()' will evaluate to 'true' on first encounter`, or `comparison of
+/// nonnull function call 'f()' equal to a null pointer is 'false' on first encounter`, with the
+/// note `declared 'returns_nonnull' here`; so is a parameter with `nonnull`, its own or that of its
+/// function (`nonnull parameter 'p' ...`), unless it was changed before (see
+/// Sema_noteModifiedParam()). An address (`&g`), a function or an array is `address of 'g' will
+/// always evaluate to 'true'`, `address of function 'f' will always evaluate to 'true'`,
+/// `comparison of address of 'g' equal to a null pointer is always false`; for a function with the
+/// notes `prefix with the address-of operator to silence this warning` and, if the value of a call
+/// without arguments could have been meant, `suffix with parentheses to turn this into a function
+/// call`. Not in a macro's replacement list, nor in an argument of a macro if the context is in a
+/// replacement list, nor for a truth value without a value because of an error (see
+/// EXPR_FLAG_VALUE_UNKNOWN). The parentheses around a truth value are looked through.
+///
+/// \param s The state.
+/// \param e The pointer.
+/// \param null What it is compared with; NULL_POINTER_NONE for a truth value.
+/// \param isEqual For a comparison, whether it is `==`, not `!=`.
+/// \param ctx Where the context is: of a comparison the null pointer.
+/// \param again Whether to give the warning again where the operand it is in is built again: not if
+///   the conversion is checked again there with the whole expression.
+void Sema_warnAlwaysNonNull(
+    Sema *s,
+    const Expr *e,
+    NullPointerKind null,
+    bool isEqual,
+    SMLoc ctx,
+    bool again);
+
+/// Note that a parameter may have another value than the one of the call from here on (Clang's
+/// RecordModifiableNonNullParam()): evaluated or not, reached or not.
+///
+/// \param e The left operand of a simple assignment, or the operand of `&`: a parameter counts
+///   without parentheses alone.
+void Sema_noteModifiedParam(const Expr *e);
+
+/// Clang's CheckStaticArrayArgument(): an argument of a parameter `T p[static N]` that is a null
+/// pointer constant, `null passed to a callee that requires a non-null argument`, or an array with
+/// fewer elements, `array argument is too small; contains 2 elements, callee requires at least 3`
+/// (of another type with a smaller size: `is of size 8, callee requires at least 12`), with the
+/// note `callee declares array parameter as static here`; at once.
+///
+/// \param s The state.
+/// \param param The parameter.
+/// \param arg The argument, converted.
+/// \param loc Where the warning is: the start of the call.
+void Sema_checkStaticArrayArgument(Sema *s, const Decl *param, const Expr *arg, SMLoc loc);
+
+/// Clang's DiagnoseSentinelCalls(): the arguments of a call of something with the attribute
+/// `sentinel` lack the null pointer it asks for: `missing sentinel in function call` after the
+/// argument that is there, or `not enough variable arguments in 'f' declaration to fit a sentinel`
+/// at the `(`, with the note `function has been explicitly marked sentinel here`; at once.
+///
+/// \param s The state.
+/// \param callee What the call names: a function, or an object or a parameter that points to one.
+/// \param calleeLoc The start of the called expression.
+/// \param lparenLoc The `(`.
+/// \param args The arguments as written, before their conversions.
+/// \param count Their number.
+void Sema_checkSentinel(
+    Sema *s,
+    const Decl *callee,
+    SMLoc calleeLoc,
+    SMLoc lparenLoc,
+    Expr *const *args,
+    unsigned count);
+
+/// Clang's CheckNonNullArguments(): each argument that is a null pointer where the attribute
+/// `nonnull` of what is called, or of the parameter of the function called, forbids it is `null
+/// passed to a callee that requires a non-null argument`, if control comes to it: at the argument,
+/// or at the `)` if `nonnull` is for every pointer.
+///
+/// \param s The state.
+/// \param callee What the call names, as for Sema_checkSentinel().
+/// \param args The arguments, converted.
+/// \param count Their number.
+/// \param rparenLoc The `)`.
+void Sema_checkNonNullArguments(
+    Sema *s,
+    const Decl *callee,
+    Expr *const *args,
+    unsigned count,
+    SMLoc rparenLoc);
+
+/// A null pointer returned from a function with `returns_nonnull`: `null returned from function
+/// that requires a non-null return value` at the `return`; at once.
+///
+/// \param s The state, in a function body.
+/// \param loc The `return`.
+/// \param value The value, converted.
+void Sema_checkReturnedNull(Sema *s, SMLoc loc, const Expr *value);
 
 #endif // SEMAEXPRINTERNAL_H

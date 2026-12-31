@@ -896,6 +896,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
   }
+  Sema_noteModifiedParam(operand);
   bool lvalue = operand->category == VALUE_LVALUE || inner->kind == EXPR_SUBSCRIPT;
   if (operand->category == VALUE_FUNCTION) {
     if (!Sema_checkUnevaluatedOperand(s, operand))

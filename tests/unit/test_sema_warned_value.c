@@ -293,9 +293,7 @@ static const Expr *findPart(Expr *whole, const char *text) {
     if (step.ref.sort != TREE_EXPR || !step.ref.node)
       continue;
     const Expr *e = step.ref.node;
-    // The range of a compound literal ends before its brace.
-    size_t length = SMRange_size(e->range) + (e->kind == EXPR_COMPOUND_LITERAL);
-    if (length == size && memcmp(e->range.start, text, size) == 0)
+    if (SMRange_size(e->range) == size && memcmp(e->range.start, text, size) == 0)
       found = e;
   }
   TreeWalk_done(&w);

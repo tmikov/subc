@@ -179,7 +179,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   Init *init = compoundInitializer(s, lparen, list, &t);
   if (!init)
     return NULL;
-  SMRange range = {lparen, list->rbrace};
+  SMRange range = {lparen, list->end};
   Expr *e = Expr_create(s->cur, EXPR_COMPOUND_LITERAL, t, range, lparen);
   // Of a function type only if its list is not checked.
   e->category = k == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;

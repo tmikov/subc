@@ -123,7 +123,7 @@ Expr *Sema_uncheckedConditional(
     Sema_warnCondition(s, cond);
     TypeKind k = QualType_kind(cond->type);
     if (k == TY_POINTER || k == TY_ARRAY || k == TY_FUNCTION)
-      Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
+      Sema_warnAlwaysNonNull(s, cond, NULL_POINTER_NONE, false, questionLoc, true);
   }
   Expr *e = Expr_create(
       s->cur, EXPR_CONDITIONAL, TypeTable_unknown(s->types), Sema_spanning(cond, rhs), questionLoc);

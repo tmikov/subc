@@ -79,12 +79,8 @@ static bool takesPointers(QualType fn) {
 /// \param params The indexes of the arguments.
 /// \param count Their number; 0 for all.
 /// \param out What the attributes give.
-static void addNonNull(
-    Sema *s,
-    const Attr *a,
-    const unsigned *params,
-    size_t count,
-    DeclAttrs *out) {
+static void
+addNonNull(Sema *s, const Attr *a, const unsigned *params, size_t count, DeclAttrs *out) {
   NonNullAttr *made =
       BumpAlloc_alloc(s->alloc, sizeof(NonNullAttr) + count * sizeof(made->params[0]));
   made->before = out->nonNull;
@@ -203,8 +199,7 @@ static bool actOnSentinel(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
   QualType fn = Sema_functionTypeOf(*owner->type);
   bool isFunction = owner->kind == DECL_FUNCTION;
   if (!fn.type || (!isFunction && owner->kind != DECL_VAR && owner->kind != DECL_PARAM)) {
-    Sema_warnIgnoredAttr(
-        s, a, "'%s' attribute only applies to functions, methods and blocks");
+    Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to functions, methods and blocks");
     return false;
   }
   if (isFunction && !FunctionType_isPrototyped(fn) && !FunctionType_paramCount(fn)) {
@@ -229,8 +224,7 @@ static bool actOnSentinel(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
 }
 
 bool Sema_actOnCallAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAttrs *out) {
-  return a->kind == ATTR_NONNULL ? actOnNonNull(s, owner, a, out)
-                                 : actOnSentinel(s, owner, a, out);
+  return a->kind == ATTR_NONNULL ? actOnNonNull(s, owner, a, out) : actOnSentinel(s, owner, a, out);
 }
 
 const Attr *Sema_withoutArgExprs(Sema *s, const Attr *a) {
@@ -281,10 +275,8 @@ void Sema_takeParamAttrs(Sema *s, Decl *fn) {
 /// \param own The parameters of a declaration with `nonnull`.
 /// \param old Those of an earlier declaration.
 /// \return both, \p own counting for a parameter in both.
-static const NonNullParams *mergeParams(
-    Sema *s,
-    const NonNullParams *own,
-    const NonNullParams *old) {
+static const NonNullParams *
+mergeParams(Sema *s, const NonNullParams *own, const NonNullParams *old) {
   if (own->count != old->count)
     return own;
   size_t size = sizeof(*own) + own->count * sizeof(own->locs[0]);
@@ -295,6 +287,36 @@ static const NonNullParams *mergeParams(
       made->locs[i] = old->locs[i];
   }
   return made;
+}
+
+/// Give the parameters of a declaration without `nonnull` that of the same parameter of an earlier
+/// declaration.
+///
+/// \param s The state.
+/// \param decl The declaration.
+/// \param old The earlier one.
+static void inheritParams(Sema *s, Decl *decl, const Decl *old) {
+  const NonNullParams *inherited = Decl_extra(old)->nonNullParams;
+  for (size_t i = 0; i < decl->u.function.paramCount && i < old->u.function.paramCount; ++i) {
+    Decl *param = decl->u.function.params[i];
+    const Decl *before = old->u.function.params[i];
+    if (!param || Decl_extra(param)->nonNull)
+      continue;
+    const NonNullAttr *a = before ? Decl_extra(before)->nonNull : NULL;
+    if (a)
+      Decl_extraForWrite(param, s->alloc)->nonNull = a;
+  }
+  // An earlier declaration without parameters of its own has only where the attributes are.
+  if (!inherited || old->u.function.paramCount)
+    return;
+  for (size_t i = 0; i < decl->u.function.paramCount && i < inherited->count; ++i) {
+    Decl *param = decl->u.function.params[i];
+    if (!param || Decl_extra(param)->nonNull || !inherited->locs[i])
+      continue;
+    NonNullAttr *a = BumpAlloc_alloc(s->alloc, sizeof(*a));
+    *a = (NonNullAttr){NULL, inherited->locs[i], 0};
+    Decl_extraForWrite(param, s->alloc)->nonNull = a;
+  }
 }
 
 void Sema_inheritArgumentAttrs(Sema *s, Decl *decl, const Decl *old) {
@@ -311,6 +333,8 @@ void Sema_inheritArgumentAttrs(Sema *s, Decl *decl, const Decl *old) {
       first = (NonNullAttr *)first->before;
     first->before = o->nonNull;
   }
+  if (o->nonNullParams)
+    inheritParams(s, decl, old);
   if (!e->nonNullParams)
     e->nonNullParams = o->nonNullParams;
   else if (o->nonNullParams)

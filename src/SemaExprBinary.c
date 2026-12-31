@@ -486,7 +486,13 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
   NullPointerKind lk = Sema_nullPointerKind(s, lhs), rk = Sema_nullPointerKind(s, rhs);
   bool lnull = lk != NULL_POINTER_NONE, rnull = rk != NULL_POINTER_NONE;
   if (!ordered && lnull != rnull)
-    Sema_warnAlwaysNonNull(s, rnull ? lhs : rhs, op == EXPR_OP_EQ, NULL);
+    Sema_warnAlwaysNonNull(
+        s,
+        rnull ? lhs : rhs,
+        rnull ? rk : lk,
+        op == EXPR_OP_EQ,
+        (rnull ? rhs : lhs)->range.start,
+        true);
   if (ordered && isFunctionPointer(lt) && isFunctionPointer(rt)) {
     Sema_warning(
         s,

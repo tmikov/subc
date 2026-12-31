@@ -285,6 +285,9 @@ WARNING_KIND(WARN_ATOMIC_ACCESS, DEFAULT_ERROR)
 WARNING_KIND(WARN_ATOMIC_MEMORY_ORDERING, WARNING)
 /// `null passed to a callee that requires a non-null argument`.
 WARNING_KIND(WARN_NONNULL, WARNING)
+/// `missing sentinel in function call`, `not enough variable arguments in 'f' declaration to fit a
+/// sentinel`.
+WARNING_KIND(WARN_SENTINEL, WARNING)
 /// `second argument to 'va_arg' is of non-POD type 'int (void)'` (an error by default).
 WARNING_KIND(WARN_NON_POD_VARARGS, DEFAULT_ERROR)
 /// `second argument to 'va_arg' is of promotable type 'char'; this va_arg has undefined behavior

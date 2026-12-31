@@ -31,8 +31,8 @@ typedef enum DiagItemKind {
   /// The use of a deprecated or unavailable declaration that waits for the declaration it is in
   /// (SemaAvailability.c).
   DIAG_ITEM_USE,
-  /// The use of a declaration that is there again if the operand it is in is built again
-  /// (SemaWaiting.c).
+  /// The use of a declaration, or a warning, that is there again if the operand it is in is built
+  /// again (SemaWaiting.c).
   DIAG_ITEM_AGAIN,
 } DiagItemKind;
 

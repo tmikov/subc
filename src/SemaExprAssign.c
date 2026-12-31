@@ -780,6 +780,7 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   QualType computeType = {NULL, 0};
   AssignSite site = {ASSIGN_ASSIGNING, opLoc, NULL, NULL};
   if (op == EXPR_OP_ASSIGN) {
+    Sema_noteModifiedParam(lhs);
     if (!Sema_checkModifiableLvalue(s, lhs, opLoc))
       return NULL;
     warnNotCompoundAssign(s, opLoc, rhs);

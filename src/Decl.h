@@ -478,6 +478,11 @@ typedef struct Decl {
       struct Expr *bound;
       /// Whether `static` is written in the brackets of an array.
       bool bracketStatic;
+      /// Whether those brackets follow a name in parentheses: `int (p)[static 3]`.
+      bool isGrouped;
+      /// In the body of its function, whether it was assigned to or its address was taken, by
+      /// what Clang's warnings about `nonnull` go by (see Sema_noteModifiedParam()).
+      bool isModified;
     } param;
     /// DECL_ENUM_CONST.
     struct {

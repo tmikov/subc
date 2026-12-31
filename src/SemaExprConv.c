@@ -267,82 +267,6 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Addresses as truth values
-
-void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
-  // Clang compares an array without a value for an error, but does not convert it to `_Bool`.
-  if (compared < 0 && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
-    return;
-  // What is converted to `_Bool` is what the parentheses hold.
-  if (compared < 0)
-    e = Sema_ignoreParenImpCasts(e);
-  // The context counts only for what is in a macro itself, an argument of it.
-  SourceExpansionInfo info;
-  if (SourceMgr_getExpansionInfo(s->sm, e->loc, &info) &&
-      (!info.isArgument || (ctx && Sema_isInMacroBody(s, ctx))))
-    return;
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = e->u.cast.operand;
-  bool addressOf = false;
-  const Expr *inner = Expr_ignoreParens(e);
-  if (inner->kind == EXPR_UNARY) {
-    if (inner->u.unary.op != EXPR_OP_ADDR)
-      return;
-    addressOf = true;
-    e = inner->u.unary.operand;
-  }
-  QualType t;
-  if (e->kind == EXPR_DECL_REF) {
-    const Decl *d = e->u.declRef.decl;
-    // The address of a weak one may be null.
-    if (Decl_isWeak(d))
-      return;
-    t = d->type;
-  } else if (e->kind == EXPR_MEMBER) {
-    const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
-    t = m->type;
-  } else {
-    return;
-  }
-  TypeKind k = QualType_kind(t);
-  bool isFunction = k == TY_FUNCTION, isArray = k == TY_ARRAY;
-  if ((addressOf && isFunction) || (!addressOf && !isFunction && !isArray))
-    return;
-  StringBuffer text, msg;
-  StringBuffer_init(&text);
-  StringBuffer_init(&msg);
-  Expr_print(e, s->types, false, &text);
-  const char *what = addressOf ? "address of" : isFunction ? "function" : "array";
-  WarningID id;
-  if (compared < 0) {
-    StringBuffer_appendSprintf(
-        &msg,
-        "address of%s '%s' will always evaluate to 'true'",
-        addressOf        ? ""
-            : isFunction ? " function"
-                         : " array",
-        text.data);
-    id = WARN_POINTER_BOOL_CONVERSION;
-  } else {
-    StringBuffer_appendSprintf(
-        &msg,
-        "comparison of %s '%s' %sequal to a null pointer is always %s",
-        what,
-        text.data,
-        compared ? "" : "not ",
-        compared ? "false" : "true");
-    id = WARN_TAUTOLOGICAL_POINTER_COMPARE;
-  }
-  DiagnosticInfo note = {
-      .kind = DIAG_KIND_NOTE,
-      .message = "prefix with the address-of operator to silence this warning",
-      .primaryLoc = e->loc};
-  Sema_reportWithNotes(s, id, e->loc, msg.data, &note, isFunction ? 1 : 0);
-  StringBuffer_done(&msg);
-  StringBuffer_done(&text);
-}
-
-// ---------------------------------------------------------------------------------------------
 // Conversions of constants
 
 IntRange Sema_typeRange(Sema *s, QualType t) {
@@ -612,7 +536,7 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
     return;
   TypeKind sk = QualType_kind(source), tk = QualType_kind(target);
   if (tk == TY_BOOL && (sk == TY_POINTER || sk == TY_ARRAY || sk == TY_FUNCTION))
-    Sema_warnAlwaysNonNull(s, e, -1, ctx);
+    Sema_warnAlwaysNonNull(s, e, NULL_POINTER_NONE, false, ctx, false);
   // Clang's warnings on by default about a constant's value have none of a complex expression.
   if (sk == TY_COMPLEX)
     return;

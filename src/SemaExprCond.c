@@ -205,7 +205,7 @@ checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colo
   // Clang's CheckBoolLikeConversion() of the condition, once the whole expression is valid.
   Sema_warnCondition(s, cond);
   if (QualType_kind(cond->type) == TY_POINTER)
-    Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
+    Sema_warnAlwaysNonNull(s, cond, NULL_POINTER_NONE, false, questionLoc, true);
   Expr *e = Expr_create(s->cur, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
   e->u.conditional.lhs = lhs;

@@ -501,6 +501,7 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
       array && array->u.array.atomic,
       array && array->u.array.isStatic,
       array ? array->u.array.size : NULL);
+  decl->u.param.isGrouped = array && array->u.array.isGrouped;
   // The pointer that an array becomes does not show an error in the array's bound, and still its
   // uses depend on it. As in Clang, the value read from one that is qualified in the brackets does
   // not: QualType_unqualified() leaves the mark out with the qualifiers under it.

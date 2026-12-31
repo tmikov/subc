@@ -122,6 +122,32 @@ SMLoc SourceMgr_getExpansionEndLoc(const SourceMgr *sm, SMLoc loc) {
   }
 }
 
+SMLoc SourceMgr_getLocAfterToken(const SourceMgr *sm, SMLoc end) {
+  assert(sm != NULL && "sm cannot be NULL");
+  assert(end != NULL && "end cannot be NULL");
+  for (;;) {
+    // In the token: what follows it may be of another expansion.
+    SMLoc loc = end - 1;
+    SourceBuffer *sb = findBuffer(sm, loc);
+    SourceExpansionInfo info;
+    if (!sb || !SourceBuffer_getExpansionInfo(sb, loc, &info))
+      return end;
+    for (SMLoc rest = end; rest < info.line.end; ++rest) {
+      if (*rest != ' ')
+        return NULL;
+    }
+    // The last token of the invocation: its `)`, or its name.
+    end = SourceBuffer_getExpansionEnd(sb, loc);
+    if (*end == ')') {
+      ++end;
+    } else {
+      while ((*end >= 'a' && *end <= 'z') || (*end >= 'A' && *end <= 'Z') ||
+             (*end >= '0' && *end <= '9') || *end == '_' || (unsigned char)*end >= 0x80)
+        ++end;
+    }
+  }
+}
+
 SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range) {
   assert(sm != NULL && "sm cannot be NULL");
   if (!range.start || !range.end)

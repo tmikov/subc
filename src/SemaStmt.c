@@ -39,7 +39,7 @@ bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e) {
     } else if (value) {
       Sema_warnCondition(s, *e);
       if (QualType_kind(value->type) == TY_POINTER)
-        Sema_warnAlwaysNonNull(s, value, -1, kwLoc);
+        Sema_warnAlwaysNonNull(s, value, NULL_POINTER_NONE, false, kwLoc, true);
     }
     ok = value != NULL;
     *e = ok ? value : Sema_recoveryOver(s, e, 1);
@@ -106,6 +106,8 @@ Stmt *Sema_actOnReturn(Sema *s, SMRange range, UndeclaredMark open, Expr *value)
     AssignSite site = {ASSIGN_RETURNING, value->range.start, NULL, NULL};
     Expr *converted = Sema_checkAssignment(s, result, value, &site);
     value = converted ? converted : Sema_recoveryOver(s, &value, 1);
+    if (!Expr_isUnchecked(value))
+      Sema_checkReturnedNull(s, range.start, value);
   }
   Stmt *ret = Stmt_create(s->cur, STMT_RETURN, range);
   ret->u.ret.value = Sema_finishFullExpr(s, open, value, range.start);
