@@ -189,6 +189,11 @@ struct Sema {
   /// The number of nodes the evaluations of constant expressions have visited: their cost, which
   /// the tests check.
   size_t evaluatedNodes;
+  /// How often a `__builtin_constant_p` was taken for 0 where a constant is required, though it is
+  /// 1 for Clang if that has a value of the operand, which subc does not compute (see
+  /// NodeResult::notComputed). A change of it says that the value found meanwhile may be another
+  /// one.
+  size_t guessedConstantPs_;
   /// The number of pairs of association types of `_Generic` compared for compatibility: their
   /// cost, which the tests check.
   size_t genericPairsCompared;

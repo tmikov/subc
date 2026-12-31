@@ -392,6 +392,9 @@ typedef struct Decl {
       /// For a definition of an object of a constant type, whose value a constant expression
       /// may read: what the evaluation of its initializer gave (a VarConstStatus).
       unsigned char constStatus;
+      /// With VAR_CONST_VALUE: whether a `__builtin_constant_p` in the initializer was taken for 0
+      /// that may be 1 for Clang (see Sema::guessedConstantPs_). No warning goes by the value.
+      bool isGuessed;
       /// For VAR_CONST_VALUE: the value, in the compilation's arena.
       const ConstValue *constValue;
     } var;
@@ -475,8 +478,9 @@ typedef struct Decl {
       /// `enum_extensibility(open)`: values that none of its constants has are values of it.
       bool isOpenEnum;
       /// On the first declaration of an enumeration: whether one of its constants has an error only
-      /// because subc does not know its value (see Sema_hasUnknownValue()): nothing is said of the
-      /// values of the enumeration then.
+      /// because subc does not know its value (see Sema_hasUnknownValue()), or a value that may be
+      /// another one (see Sema::guessedConstantPs_): nothing is said of the values of the
+      /// enumeration then.
       bool hasUnknownConst;
       /// On the first declaration of a tag: the declaration that defines it, once its body is
       /// complete; NULL before.

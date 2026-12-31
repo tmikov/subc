@@ -415,7 +415,8 @@ static bool readDecl(
     return false;
   }
   bool isString = init->kind == INIT_STRING;
-  bool notComputed = def->u.var.constStatus == VAR_CONST_NOT_COMPUTED;
+  bool notComputed =
+      def->u.var.constStatus == VAR_CONST_NOT_COMPUTED || (def->u.var.isGuessed && ev->forWarning);
   if (!isString && (notComputed || def->u.var.constStatus == VAR_CONST_NOT_CONSTANT)) {
     r->notComputed = notComputed;
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_NOT_CONSTANT, decl, loc);
@@ -539,15 +540,18 @@ void SemaConst_readAddress(
         SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
         return;
       }
-      if (!literal->problem)
-        // The same in each mode.
-        mode = CONST_MODE_REQUIRED;
-      else if (!recordInit(ev, evaluated && !isKnown, literal->problem, &mode, r))
-        return;
       // Clang's rule for GCC: an element of a compound literal of an array type is read only if
       // the type is constant.
-      if (QualType_kind(literal->type) == TY_ARRAY && !SemaConst_isAggregate(type) &&
-          !QualType_hasElementQual(literal->type, QUAL_CONST)) {
+      bool isRefused = QualType_kind(literal->type) == TY_ARRAY && !SemaConst_isAggregate(type) &&
+          !QualType_hasElementQual(literal->type, QUAL_CONST);
+      if (!literal->problem) {
+        // The same in each mode.
+        mode = CONST_MODE_REQUIRED;
+      } else if (!recordInit(ev, evaluated && !isKnown, literal->problem, &mode, r)) {
+        r->notComputed = r->notComputed && !isRefused;
+        return;
+      }
+      if (isRefused) {
         ConstDetail d;
         SemaConst_startDetail(&d);
         d.problem = CONST_PROBLEM_READ_COMPOUND_LITERAL;

@@ -1207,6 +1207,12 @@ bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *ou
 /// \return whether \p e has a value.
 bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
 
+/// \param call A call.
+/// \return whether it is one of a function that Clang computes and subc does not, as
+///   `strlen("abc")` or `__builtin_bitreverse8(1)`, and none of its arguments is never a constant
+///   (EXPR_FLAG_NEVER_CONSTANT): Clang may have a value of it (SemaConstObjectSize.c).
+bool Sema_isFoldedByClang(const Expr *call);
+
 /// Tell the two reasons apart for which the two above fail: Clang has no value of \p e either, or
 /// it may have one that subc does not know. A warning about what is no constant is for the first
 /// alone. In the second the value of \p e, or with FOLD_STRICT whether it has one, depends on a

@@ -449,6 +449,58 @@ static const Unknown kUnknown[] = {
     {NOT_FOLDED " && n", true, true},
     // Its value depends on an error.
     {"h(1) + 1", true, true},
+    // Objects initialized by one.
+    {"kl", true, true},
+    {"o.a + 1", true, true},
+    {"a[1]", true, true},
+    {"((int[2]){1, " NOT_FOLDED "})[1]", false, false},
+    {"kd[0]", true, true},
+    {"kd2[1]", true, true},
+    // Whether an operand that is not computed is a constant is not known either.
+    {"__builtin_constant_p(strlen(\"ab\"))", true, true},
+    {"__builtin_constant_p(" NOT_FOLDED ") + 1", true, true},
+    {"__builtin_constant_p(strlen(s))", false, false},
+    {"__builtin_constant_p(n)", false, false},
+    {"__builtin_constant_p(n + " NOT_FOLDED ")", false, false},
+    {"__builtin_constant_p(__builtin_constant_p(" NOT_FOLDED "))", true, true},
+    {"__builtin_constant_p(" NOT_FOLDED ") ? 1 : n", true, true},
+    {"kp", true, true},
+    {"kq", true, true},
+    {"kr.a + 1", true, true},
+    {"kp0", false, false},
+    // Characters that no constant expression reads.
+    {"strlen(buf)", false, false},
+    {"strlen(&buf[1])", false, false},
+    {"strlen(bi)", false, false},
+    {"strlen(o2.s)", false, false},
+    {"strlen((char *)&n)", false, false},
+    {"strlen(n ? \"a\" : \"b\")", false, false},
+    {"strlen(cs)", false, false},
+    {"strlen(cn)", false, false},
+    {"strlen(ext)", false, false},
+    {"strlen(0)", false, false},
+    {"strcmp(o2.s, \"GET\")", false, false},
+    {"strcmp(\"GET\", o2.s)", false, false},
+    {"strncmp(buf, \"GET\", 3)", false, false},
+    // Those it reads, and none.
+    {"strlen(ck)", true, true},
+    {"strlen(&ck[1])", true, true},
+    {"strlen(kc)", true, true},
+    {"strlen(o3.s)", true, true},
+    {"strlen((n, \"ab\"))", true, true},
+    {"strncmp(\"GET\", ck, " NOT_FOLDED ")", true, true},
+    {"strncmp(buf, \"GET\", 0)", true, true},
+    {"(int){strncmp(buf, \"GET\", 0)}", true, true},
+    {"kb", true, true},
+    {"memcpy(buf, ck, 0) == 0", true, true},
+    {"memcpy(buf, ck, 1) == 0", false, false},
+    // Of an allocation nothing is known but its size.
+    {"malloc(4) == 0", false, false},
+    {"__builtin_object_size(malloc(4), 0)", true, true},
+    {"alloc(4) == 0", false, false},
+    {"__builtin_object_size(alloc(4), 0)", true, true},
+    // It goes by the types.
+    {"__builtin_os_log_format_buffer_size(\"%d\", n)", true, true},
 };
 
 /// The row being checked.
@@ -484,7 +536,24 @@ static void testUnknown(void) {
     StringBuffer_appendSprintf(
         &src,
         "enum E { A }; int h(void); unsigned long strlen(const char *);\n"
-        "void f(int n, double d, char *s) {\nconst int k = " NOT_FOLDED ", kn = n;\n%s;\n}\n",
+        "int strcmp(const char *, const char *); void *malloc(unsigned long);\n"
+        "int strncmp(const char *, const char *, unsigned long);\n"
+        "void *memcpy(void *, const void *, unsigned long);\n"
+        "void *alloc(int) __attribute__((alloc_size(1)));\n"
+        "extern const char ext[]; char buf[8], bi[] = \"four\"; struct T { char s[4]; } o2;\n"
+        "const char ck[] = \"four\"; const struct T o3 = {\"abc\"};\n"
+        "void f(int n, double d, char *s) {\nconst int k = " NOT_FOLDED
+        ", kn = n;\n"
+        "const int kl = strlen(\"four\"), a[2] = {1, strlen(\"four\")};\n"
+        "const int kb = (int){strncmp(buf, \"GET\", 0)};\n"
+        "const struct { int a; } o = {strlen(\"four\")};\n"
+        "const int kd[1] = {4.0L ? n : 2}, kd2[2] = {4.0L ? n : 2, 1};\n"
+        "const int kp = __builtin_constant_p(strlen(\"four\"));\n"
+        "static const int kq = __builtin_constant_p(strlen(\"four\"));\n"
+        "static const struct { int a; } kr = {__builtin_constant_p(strlen(\"four\"))};\n"
+        "static const int kp0 = __builtin_constant_p(n);\n"
+        "const char *const cn = s; const char *const kc = \"four\"; const char cs[2] = {n, 0};\n"
+        "%s;\n}\n",
         gUnknown->text);
     ParserFixture f;
     BodyReader r;

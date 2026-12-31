@@ -206,7 +206,7 @@ static bool isNeverConstant(const Expr *e) {
   case EXPR_TRANSPARENT_UNION:
     return true;
   case EXPR_CALL:
-    return !Expr_builtinCallee(e);
+    return !Expr_builtinCallee(e) && !Sema_isFoldedByClang(e);
   case EXPR_GENERIC:
     return Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, never);
   case EXPR_CHOOSE:

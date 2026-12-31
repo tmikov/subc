@@ -203,10 +203,13 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   bool ownError = Expr_hasFlag(value, EXPR_FLAG_HAS_ERROR);
   if (value && !ownError) {
     value = Sema_readIfAtomic(s, value);
+    size_t guessedBefore = s->guessedConstantPs_;
     ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;
     Decl *tag = TagType_decl(f->type);
-    if (!hasValue && tag && Sema_hasUnknownValue(s, value, FOLD_STRICT))
+    if (tag &&
+        (hasValue ? s->guessedConstantPs_ != guessedBefore
+                  : Sema_hasUnknownValue(s, value, FOLD_STRICT)))
       tag->u.tag.hasUnknownConst = true;
   }
   if (hasValue)

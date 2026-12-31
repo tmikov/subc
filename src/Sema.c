@@ -64,6 +64,7 @@ void Sema_init(
   GrowableBuffer_init(&s->again_, 64);
   s->lastWaiting_ = NULL;
   s->evaluatedNodes = 0;
+  s->guessedConstantPs_ = 0;
   s->genericPairsCompared = 0;
   s->initItemsChecked = 0;
   s->compareSteps = 0;

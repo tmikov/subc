@@ -403,7 +403,7 @@ static bool isPlainlyUnknown(const Expr *e) {
       operand = Expr_hasFlag(e->u.binary.lhs, never) ? e->u.binary.lhs : e->u.binary.rhs;
       break;
     case EXPR_CALL:
-      // Clang folds calls to some functions of the C library by their names.
+      // A side effect in an argument may be passed over.
       return !SemaConst_isCallNotComputed(e);
     case EXPR_ASSIGN:
       return true;

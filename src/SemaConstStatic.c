@@ -61,6 +61,11 @@ static bool evaluateRvalue(InitCheck *c, const Expr *e, ConstValue *out) {
   }
   if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects))
     return false;
+  if (r.undecidedCause.type && !found && c->mode == CONST_MODE_WARNING) {
+    // It may have none for Clang.
+    c->notComputed = true;
+    return false;
+  }
   if (r.value.kind == CONST_VALUE_ADDRESS && !found && !ConstAddress_isGlobal(&r.value.u.a))
     return false;
   if (out)
@@ -519,7 +524,8 @@ static void evaluateModes(Sema *s, Init *init, bool cacheValues, ConstInitProble
   ConstInitOutcome *o = p->outcomes;
   for (size_t i = 0; i < sizeof(kModes) / sizeof(kModes[0]); ++i) {
     unsigned mode = kModes[i].mode, as = kModes[i].as;
-    bool isSame = !p->usesConstantP;
+    // Whether subc or Clang has no value is asked where none is required (Evaluation::forWarning).
+    bool isSame = !p->usesConstantP && (mode != CONST_MODE_WARNING || o[REQUIRED].hasValues);
     if (isSame && o[0].failed && (mode == IGNORES || mode == FOLDS)) {
       // What has no value where all is passed over has none where less is.
       isSame = mode == FOLDS && !o[IGNORES].hasValues;

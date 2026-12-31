@@ -68,8 +68,9 @@ BuiltinId SemaConst_calledBuiltin(const Expr *e) {
 ///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
 ///   only the selected association of `_Generic` and the chosen operand of `__builtin_choose_expr`;
 ///   the indexes of `__builtin_offsetof`; the arguments of the builtins that fold among calls
-///   (see SemaConst_builtinChildCount()); the operand of `&`, `*` and of a member access and the
-///   operands of a subscript, which give addresses; none for an assignment, unless
+///   (see SemaConst_builtinChildCount()), and for a warning those of the calls that only Clang
+///   folds (see SemaConst_argumentsToFold()); the operand of `&`, `*` and of a member access and
+///   the operands of a subscript, which give addresses; none for an assignment, unless
 ///   Evaluation::goesOn; the source of an EXPR_OPAQUE_VALUE, unless its result is there
 ///   (see conditionResult()).
 static unsigned childCount(const Evaluation *ev, const Expr *e) {
@@ -97,8 +98,10 @@ static unsigned childCount(const Evaluation *ev, const Expr *e) {
       n += e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY;
     return n;
   }
-  case EXPR_CALL:
-    return SemaConst_builtinChildCount(e, SemaConst_calledBuiltin(e));
+  case EXPR_CALL: {
+    unsigned n = SemaConst_builtinChildCount(e, SemaConst_calledBuiltin(e));
+    return n || !ev->forWarning ? n : SemaConst_argumentsToFold(e);
+  }
   case EXPR_ASSIGN:
     return ev->goesOn && QualType_isIntegerType(e->u.assign.lhs->type) &&
             QualType_isIntegerType(e->u.assign.rhs->type)
@@ -794,7 +797,8 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
 static void
 callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   BuiltinId id = SemaConst_calledBuiltin(e);
-  unsigned count = childCount(ev, e);
+  // Those that the value is made of.
+  unsigned count = SemaConst_builtinChildCount(e, id);
   if (SemaConst_addressBuiltin(ev, e, evaluated, id, kids, r) ||
       SemaConst_foldBuiltin(ev, e, evaluated, id, kids, r))
     return;
@@ -812,7 +816,8 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
       Sema_foldBuiltinCall(ev->s, e, id, operandFolds, count == 2 ? args : NULL, &r->value);
   r->ice = r->hasValue ? ICE_YES : ICE_NO;
   if (!r->hasValue && kidsOk) {
-    r->notComputed = SemaConst_isCallNotComputed(e);
+    r->notComputed =
+        childCount(ev, e) > count ? SemaConst_mayFoldCall(e, kids) : SemaConst_isCallNotComputed(e);
     SemaConst_recordFailure(ev, evaluated, e->loc);
   }
 }
@@ -820,15 +825,28 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
 /// `__builtin_constant_p` that is evaluated, or in the operand of another one. For a warning, not
 /// where a constant is required, it is as in Clang 0 only if the operand may have side effects, and
 /// has no value otherwise; and it is never 1 after side effects that were ignored, nor known after
-/// what Clang may not have ignored. That it was there is noted (Evaluation::usesConstantP).
+/// what Clang may not have ignored. Of an operand that subc does not compute it is not known, and
+/// where a constant is required it is taken for 0, which is counted
+/// (Sema::guessedConstantPs_). That it was there is noted (Evaluation::usesConstantP).
 ///
 /// \param ev The evaluation.
 /// \param e The call.
+/// \param operand The result of its operand; NULL if it has none.
 /// \param r Its result, where a constant is required and no side effects were passed over;
 ///   receives that of this evaluation.
-static void evaluatedConstantP(Evaluation *ev, const Expr *e, NodeResult *r) {
+static void
+evaluatedConstantP(Evaluation *ev, const Expr *e, const NodeResult *operand, NodeResult *r) {
   bool isOne = false;
   ev->usesConstantP = true;
+  if (operand && !operand->hasValue && operand->notComputed) {
+    if (ev->forWarning) {
+      SemaConst_noValue(r);
+      r->notComputed = true;
+    } else {
+      ++ev->s->guessedConstantPs_;
+    }
+    return;
+  }
   if (!SemaConst_truth(r, &isOne))
     return;
   if (isOne ? !ev->sideEffects : !ev->forWarning)
@@ -985,7 +1003,7 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     // The operand of another one is not evaluated, but asks for the same value.
     if ((evaluated || ev->forWarning || ev->sideEffects) &&
         SemaConst_calledBuiltin(e) == BUILTIN_CONSTANT_P)
-      evaluatedConstantP(ev, e, r);
+      evaluatedConstantP(ev, e, childCount(ev, e) ? &kids[0] : NULL, r);
     break;
   case EXPR_OFFSETOF:
     offsetOfNode(ev, e, evaluated, kids, r);
@@ -1157,6 +1175,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       }
       if (f->e->kind == EXPR_CONDITIONAL && Sema_isConstantPChoice(f->e))
         constantPChoice(ev, f, &r);
+      if (f->unknownBase && !r.hasValue && f->e->kind == EXPR_CALL && SemaConst_isAllocation(f->e))
+        r.notComputed = true;
       // Only a child makes a node undecided.
       if (r.hasValue && (shared || count))
         undecided = SemaConst_undecidedCause(f->e, kids, shared ? 1 : count);

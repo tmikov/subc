@@ -93,8 +93,10 @@ static const Decl *calledFunction(const Expr *call) {
 
 /// When Clang computes a call of a function that subc does not.
 typedef enum FoldRule {
-  /// Always, for the number of bytes that its result points to.
+  /// Never, but it knows the number of bytes that the result points to.
   FOLDS_SIZE,
+  /// Always: it goes by the types of the arguments.
+  FOLDS_ALWAYS,
   /// With constant arguments.
   FOLDS_VALUES,
   /// With the addresses of constant characters and constant arguments.
@@ -138,7 +140,7 @@ static const FoldedFunction kFolded[] = {
     {"memcmp", FOLDS_CHARS, false},
     {"memcpy", FOLDS_NOTHING_COPIED, false},
     {"memmove", FOLDS_NOTHING_COPIED, false},
-    {"os_log_format_buffer_size", FOLDS_VALUES, true},
+    {"os_log_format_buffer_size", FOLDS_ALWAYS, true},
     {"realloc", FOLDS_SIZE, false},
     {"rotateleft16", FOLDS_VALUES, true},
     {"rotateleft32", FOLDS_VALUES, true},
@@ -196,22 +198,46 @@ static bool mayPointToConstant(const Expr *e) {
   return e->kind != EXPR_DECL_REF || QualType_hasElementQual(e->type, QUAL_CONST);
 }
 
-bool SemaConst_isCallNotComputed(const Expr *call) {
+/// \param call A call.
+/// \return the function of kFolded that it calls; NULL if it calls none.
+static const FoldedFunction *foldedFunction(const Expr *call) {
   static const char kPrefix[] = "__builtin_";
   const Decl *d = calledFunction(call);
   if (!d || d->kind != DECL_FUNCTION)
-    return false;
-  if (d->allocSize)
-    return true;
+    return NULL;
   const char *name = Decl_name(d);
   bool isBuiltin = strncmp(name, kPrefix, sizeof(kPrefix) - 1) == 0;
   if (isBuiltin)
     name += sizeof(kPrefix) - 1;
   const FoldedFunction *f =
       bsearch(name, kFolded, sizeof(kFolded) / sizeof(kFolded[0]), sizeof(kFolded[0]), compareName);
-  if (!f || (f->builtinOnly && !isBuiltin))
+  return f && (isBuiltin || !f->builtinOnly) ? f : NULL;
+}
+
+bool SemaConst_isAllocation(const Expr *call) {
+  const Decl *d = calledFunction(call);
+  if (d && d->kind == DECL_FUNCTION && d->allocSize)
+    return true;
+  const FoldedFunction *f = foldedFunction(call);
+  return f && f->rule == FOLDS_SIZE;
+}
+
+bool Sema_isFoldedByClang(const Expr *call) {
+  // The only one that goes by no value is a builtin function for sema too, so that it is not asked
+  // about here. The arguments come first: most calls have one that is never a constant.
+  for (unsigned i = 0; i < call->u.call.argCount; ++i) {
+    if (Expr_hasFlag(call->u.call.args[i], EXPR_FLAG_NEVER_CONSTANT))
+      return false;
+  }
+  const FoldedFunction *f = foldedFunction(call);
+  return f && f->rule != FOLDS_SIZE;
+}
+
+bool SemaConst_isCallNotComputed(const Expr *call) {
+  const FoldedFunction *f = foldedFunction(call);
+  if (!f || f->rule == FOLDS_SIZE)
     return false;
-  if (f->rule == FOLDS_SIZE)
+  if (f->rule == FOLDS_ALWAYS)
     return true;
   for (unsigned i = 0; i < call->u.call.argCount; ++i) {
     // What is left of a comma is passed over in the operand of a `__builtin_object_size`.
@@ -223,6 +249,55 @@ bool SemaConst_isCallNotComputed(const Expr *call) {
       return false;
     if (f->rule == FOLDS_NOTHING_COPIED && i == 2 &&
         (value->kind != EXPR_INT_LITERAL || !Int128_isZero(value->u.intLiteral.value)))
+      return false;
+  }
+  return true;
+}
+
+unsigned SemaConst_argumentsToFold(const Expr *call) {
+  // No function of the table has more; one declared with others is not that function.
+  enum { MOST = 8 };
+  const FoldedFunction *f = call->u.call.argCount <= MOST ? foldedFunction(call) : NULL;
+  return f && (f->rule == FOLDS_VALUES || f->rule == FOLDS_CHARS || f->rule == FOLDS_NOTHING_COPIED)
+      ? call->u.call.argCount
+      : 0;
+}
+
+/// \param a The address an argument gives.
+/// \return whether a constant expression may read characters there: those of a string or compound
+///   literal, or of an object of a constant type whose initializer may be constant.
+static bool mayReadAt(const ConstAddress *a) {
+  if (a->baseKind == CONST_BASE_STRING || a->baseKind == CONST_BASE_COMPOUND_LITERAL)
+    return true;
+  if (a->baseKind != CONST_BASE_DECL || a->base.decl->kind != DECL_VAR ||
+      !QualType_hasElementQual(a->baseType, QUAL_CONST) ||
+      QualType_hasElementQual(a->baseType, QUAL_VOLATILE))
+    return false;
+  const Decl *def = Decl_defs(a->base.decl)->lastValid;
+  return def && def->u.var.init && def->u.var.constStatus != VAR_CONST_NOT_CONSTANT;
+}
+
+/// \param r The result of an argument.
+/// \return whether it is an integer that is known not to be 0.
+static bool isKnownNotZero(const NodeResult *r) {
+  return r->hasValue && ConstValue_isKnown(&r->value) && r->value.kind == CONST_VALUE_INT &&
+      !Int128_isZero(ConstValue_int(&r->value));
+}
+
+bool SemaConst_mayFoldCall(const Expr *call, const NodeResult *args) {
+  const FoldedFunction *f = foldedFunction(call);
+  unsigned count = call->u.call.argCount;
+  for (unsigned i = 0; i < count; ++i) {
+    if (!args[i].hasValue && !args[i].notComputed)
+      return false;
+  }
+  // The third argument is a number of characters: with 0 nothing is read or copied.
+  bool someChars = count < 3 || isKnownNotZero(&args[2]);
+  if (f->rule == FOLDS_NOTHING_COPIED)
+    return !someChars;
+  for (unsigned i = 0; f->rule == FOLDS_CHARS && someChars && i < count && i < 2; ++i) {
+    if (args[i].hasValue && args[i].value.kind == CONST_VALUE_ADDRESS &&
+        !mayReadAt(&args[i].value.u.a))
       return false;
   }
   return true;

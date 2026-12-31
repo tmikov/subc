@@ -277,10 +277,11 @@ enum {
   EXPR_FLAG_UNUSED_QUIET = 2,
   /// A part of it that is always evaluated never has a constant value, as the evaluation of
   /// constant expressions decides it (an assignment, an increment, a call to a function that is
-  /// not a builtin, `__builtin_va_arg`, a read of an object that is not of a constant type or is
-  /// volatile, or of a parameter): it is neither an integer constant expression nor foldable,
-  /// which the evaluation then need not walk. The operands of `&&`, `||` and `?:` that the first
-  /// one selects are not looked at. Also an expression with EXPR_FLAG_VALUE_UNKNOWN.
+  /// not a builtin, but for one that Clang computes and subc does not, `__builtin_va_arg`, a read
+  /// of an object that is not of a constant type or is volatile, or of a parameter): it is neither
+  /// an integer constant expression nor foldable, which the evaluation then need not walk. The
+  /// operands of `&&`, `||` and `?:` that the first one selects are not looked at. Also an
+  /// expression with EXPR_FLAG_VALUE_UNKNOWN.
   EXPR_FLAG_NEVER_CONSTANT = 4,
   /// It is not an integer constant expression (C11 6.6p6, Clang's CheckICE()), which looks into
   /// every operand but those of `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`

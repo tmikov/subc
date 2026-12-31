@@ -604,9 +604,26 @@ bool SemaConst_keepsUnknownBase(const Expr *e, const Expr *child);
 bool SemaConst_unknownBase(const Expr *e, const NodeResult *kids, NodeResult *r);
 
 /// \param call A call without a value.
-/// \return whether Clang may have one, or knows how many bytes there are where the result points
-///   to (SemaConstObjectSize.c).
+/// \return whether Clang may have one, by a look at the arguments. SemaConst_mayFoldCall() knows
+///   better, once they are evaluated (SemaConstObjectSize.c).
 bool SemaConst_isCallNotComputed(const Expr *call);
+
+/// \param call A call without a value.
+/// \return whether Clang knows how many bytes there are where the result points to, which is
+///   all that it knows of the result (SemaConstObjectSize.c).
+bool SemaConst_isAllocation(const Expr *call);
+
+/// \param call A call.
+/// \return the number of its arguments if Clang computes the function that is called from their
+///   values and subc does not (see Sema_isFoldedByClang()), otherwise 0. An evaluation for a
+///   warning evaluates them, to know whether Clang can (SemaConstObjectSize.c).
+unsigned SemaConst_argumentsToFold(const Expr *call);
+
+/// \param call A call for which SemaConst_argumentsToFold() is not 0.
+/// \param args The results of the arguments.
+/// \return whether Clang may have a value of it: not if an argument has none, or is the address of
+///   characters that no constant expression reads (SemaConstObjectSize.c).
+bool SemaConst_mayFoldCall(const Expr *call, const NodeResult *args);
 
 /// The result of a `__builtin_object_size`: the bytes from the address to the end of its object or
 /// of the part of it, 0 past that; if it is not known, the most or the least there is if the

@@ -372,6 +372,8 @@ static void testUnknownConstants(void) {
       "value of type 'long double' on this host, whose format for it differs from the target's");
   checkUnknownConstant(
       "__builtin_bitreverse8(64)", "error 2:1 expression is not an integer constant expression");
+  // Taken for 0, which is 1 if it has a value.
+  checkUnknownConstant("__builtin_constant_p(__builtin_bitreverse8(64))", "");
   checkUnknownConstant(
       "1 / 0",
       "error 2:1 expression is not an integer constant expression / note 2:3 division by zero / "

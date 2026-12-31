@@ -427,6 +427,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     result = Sema_exprInit(s, left, decl->type);
   }
   bool isConst = QualType_hasElementQual(decl->type, QUAL_CONST);
+  size_t guessedBefore = s->guessedConstantPs_;
   if (hasValue && decl->duration != STORAGE_AUTOMATIC)
     Sema_checkStaticInit(s, result, isConst);
   decl->definition = DEF_FULL;
@@ -438,4 +439,5 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     Sema_cacheConstantObject(s, decl);
   else if (!typeHasError)
     decl->u.var.constStatus = VAR_CONST_UNKNOWN;
+  decl->u.var.isGuessed = s->guessedConstantPs_ != guessedBefore;
 }
