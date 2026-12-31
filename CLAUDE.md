@@ -288,9 +288,10 @@ cmake --build cmake-build-debug --target gen-templates
   `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its `case`s
   and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
   (`Ident::label`), `SemaJump.c` the jumps of a body into the scope of an object or a typedef name
-  of variably modified type, or of an object with `cleanup`, `SemaFlow.c` (`SemaFlow.h`) what
-  control comes to in a body, as Clang's graph of it (its CFG) has it, in one walk in the order of
-  execution (each new kind of statement or expression needs its place there), `SemaFlowCond.c` what
+  of variably modified type, or of an object with `cleanup` (each new kind of statement needs its
+  place there), `SemaFlow.c` (`SemaFlow.h`) what control comes to in a body, as Clang's graph of it
+  (its CFG) has it, in one walk in the order of execution (each new kind of statement or expression
+  needs its place there too), `SemaFlowCond.c` what
   a condition is known to be before it runs (Clang's tryEvaluateBool()), `SemaFallthrough.c`
   whether a label of a `switch` follows each annotation `fallthrough` (each new kind of statement
   needs its place there too); the expressions, as typed
@@ -335,11 +336,12 @@ cmake --build cmake-build-debug --target gen-templates
   the children of each node of a body, an expression, an initializer or a declaration, in the order
   of the source, with what each is to its parent (a part, never evaluated, not chosen), the one
   place to add those of a new kind to; the walk over them without recursion, and the bounds in a
-  type as written. `SemaConst.c`, `SemaExprConv.c`, `ExprPrint.c`, `InitDump.c` and `Init_release()`
-  have lists of their own, and say why), `DeclDump` (the text dump of the file-scope declarations
-  with their layouts and initializers and what their types evaluate (`bound`, `typeof`), a test
-  output of the driver; `InitDump.c` its initializers, `StmtDump` its function bodies,
-  `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `TreeDump` (the trees of the
+  type as written. `SemaConst.c`, `SemaExprConv.c`, `SemaFlow.c`, `ExprPrint.c`, `InitDump.c` and
+  `Init_release()` have lists of their own, and say why), `DeclDump` (the text dump of the file-scope
+  declarations with their layouts and initializers and what their types evaluate (`bound`,
+  `typeof`), a test output of the driver; `InitDump.c` its initializers, `StmtDump` its function
+  bodies, `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `TreeDump` (the trees of
+  the
   bodies and the declarations as text, a line for each node, for a comparison with Clang's JSON
   AST, a test output of the driver; `TreeDump.h` documents the format, which a script reads: change
   both together; `TreeDump.c` the walk, statements and initializers, `TreeDumpDecl.c` declarations
