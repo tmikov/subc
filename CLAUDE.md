@@ -267,15 +267,18 @@ cmake --build cmake-build-debug --target gen-templates
   format: hexadecimal ones exactly in integer code, decimal ones by the C library's `strto*_l`
   where the host has the format), `Attr` (the GNU attribute names Clang 18 knows, listed in
   `attrs.def` with what subc does with each, what it can be on and its arguments; the parsed
-  attributes of a declaration or a statement), `Decl` (with where the prototype of a function is
+  attributes of a declaration or a statement, with all their arguments: these and their strings are
+  the compilation's, but of the expressions only that of `aligned` or `_Alignas`; every other is
+  gone after its external declaration), `Decl` (with where the prototype of a function is
   from, `PrototypeOrigin`), `Scope` and `Sema` (the declarations, the scopes, and the semantic layer
   the parser calls. Two arenas: `Sema::alloc` is the compilation's; `Sema::cur` is where
   expressions, initializers and statements go, during a translation unit one that is reset after
   every external declaration: what a declaration, a type or an attribute keeps is parsed between two
   `Sema_setArena()` calls, and a new allocation in sema must choose one. Only a sanitizer build
-  finds every use of what `BumpAlloc_reset()` gave back; `test_sema_arena.c` and
-  `decl-arena.check.c` test that. `SemaDeclSpec.c` (declared, as `SemaType.c`, in `SemaDeclSpec.h`)
-  the declaration specifiers and their types, `SemaType.c` the declarators to types, `SemaQual.c`
+  finds every use of what `BumpAlloc_reset()` gave back; `test_sema_arena.c`, `decl-arena.check.c`
+  and `decl-arena-attributes.check.c` test that. `SemaDeclSpec.c` (declared, as `SemaType.c`, in
+  `SemaDeclSpec.h`) the declaration specifiers and their types, `SemaType.c` the declarators to
+  types, `SemaQual.c`
   (`SemaQual.h`) qualified and atomic types as declarations make them, `SemaDecl.c` the
   declarations declarators make, the constraints on their specifiers, and what a declaration makes
   of a variably modified type (kept, folded, an error), `SemaRedecl.c` the
