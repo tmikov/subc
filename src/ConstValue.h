@@ -408,6 +408,9 @@ typedef struct ConstInitProblem {
   bool hasWarnedValuesLater;
   /// Whether the evaluation for \c hasWarnedValues skips side effects itself.
   bool skipsSideEffects;
+  /// Whether something in that evaluation is undefined behaviour, also after the problem that
+  /// \c state keeps.
+  bool warnedUndefined;
 } ConstInitProblem;
 
 /// Initialize \p v as an integer of type \p type.

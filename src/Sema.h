@@ -176,6 +176,9 @@ struct Sema {
   /// SavedEvaluation[]: what the evaluation was before each `__builtin_object_size` whose operand
   /// it is in, the innermost last (SemaConstObjectSize.c).
   GrowableBuffer evalSaved_;
+  /// What the evaluations for warnings keep of nodes, by node (KeptValue, in \c cur;
+  /// SemaConstMemo.c), until Sema_forgetWarnedValues().
+  UintptrVoidTable warnedValues_;
   /// The number of nodes the evaluations of constant expressions have visited: their cost, which
   /// the tests check.
   size_t evaluatedNodes;
@@ -261,6 +264,13 @@ void Sema_done(Sema *s);
 /// \return the one until now, to be set again.
 BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
 
+/// Forget the values that the evaluations for warnings keep, as they are found by the addresses of
+/// nodes: before the arena of expressions is reset, whose memory the next nodes have
+/// (SemaConstMemo.c).
+///
+/// \param s The state (must not be NULL).
+void Sema_forgetWarnedValues(Sema *s);
+
 /// For the assertion that the arena of expressions may be reset: sema holds no expression of a
 /// declaration being parsed.
 ///
@@ -268,7 +278,7 @@ BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
 /// \return whether nothing is open but the file scope: no structure, union or enumeration being
 ///   defined, no function body, no evaluation, no record of diagnostics, no initializer nor
 ///   operand, no undeclared identifier that no place has taken or whose diagnostics wait, no
-///   warning that waits for the end of a body.
+///   warning that waits for the end of a body, no value kept for warnings.
 bool Sema_isBetweenDeclarations(const Sema *s);
 
 /// Report an error whose text may quote types as Clang quotes them. The format is printf's,

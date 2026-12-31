@@ -493,7 +493,14 @@ void SemaConst_readAddress(
         bool hasValues = !p->state.failed;
         if (ev->ignoreSideEffects) {
           hasValues = ev->sideEffects ? p->hasWarnedValuesLater : p->hasWarnedValues;
-          ev->sideEffects = ev->sideEffects || (evaluated && p->skipsSideEffects);
+          // They are skipped only in what is evaluated, not in the operand of a
+          // `__builtin_constant_p`.
+          if (p->skipsSideEffects && evaluated)
+            ev->sideEffects = true;
+          else if (p->skipsSideEffects)
+            hasValues = false;
+          if (p->warnedUndefined && evaluated)
+            ev->state.undefined = true;
         }
         if (!hasValues)
           return;

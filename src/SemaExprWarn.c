@@ -2,7 +2,7 @@
 /// Clang's warnings on by default about the operators of expressions: precedence, `!` on the
 /// left of a comparison, a constant operand of `&&` and `||`, `2 ^ N`, the condition of `?:`,
 /// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
-/// fold an operand (Sema_foldConstant()).
+/// fold an operand (Sema_foldForWarning()).
 
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
@@ -167,7 +167,7 @@ void Sema_warnConstantLogicalOperand(
       !QualType_isIntegerType(rhs->type) || Sema_isInMacro(s, opLoc))
     return;
   ConstValue v;
-  if (!Sema_foldConstant(s, rhs, &v))
+  if (!Sema_foldForWarning(s, rhs, FOLD_STRICT, &v))
     return;
   Int128 value = ConstValue_int(&v);
   if (Int128_isZero(value) || Int128_scmp(value, Int128_fromS64(1)) == 0)
@@ -344,7 +344,7 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
     }
     ConstValue v;
     if (r->kind == EXPR_INT_LITERAL && !Int128_isNegative(r->u.intLiteral.value) &&
-        Sema_foldConstant(s, e, &v)) {
+        Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v)) {
       SourceMgr_reportWarning(
           s->sm,
           e->loc,
@@ -433,7 +433,8 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   ConstValue left, right, result;
   ConstDetail detail;
-  if (!Sema_foldConstant(s, rhs, &right) || !Sema_foldConstant(s, lhs, &left))
+  if (!Sema_foldForWarning(s, rhs, FOLD_STRICT, &right) ||
+      !Sema_foldForWarning(s, lhs, FOLD_STRICT, &left))
     return;
   // The operation's own problem says whether bits beyond the sign bit are lost: only for a
   // count in range and a signed left operand that is not negative.

@@ -270,7 +270,8 @@ static bool coversEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_
   if (!tag || !tag->u.tag.childCount)
     return false;
   ConstValue constant;
-  if (!stmt->u.switchOn.defaultLabel && Sema_foldWrapped(s, stmt->u.switchOn.cond, &constant))
+  if (!stmt->u.switchOn.defaultLabel &&
+      Sema_foldForWarning(s, stmt->u.switchOn.cond, FOLD_SIDE_EFFECTS, &constant))
     return false;
   // As in Clang that of the promoted type: `case 256` of a packed enumeration is not its 0.
   unsigned width = TypeTable_intWidth(s->types, QualType_kind(stmt->u.switchOn.cond->type));

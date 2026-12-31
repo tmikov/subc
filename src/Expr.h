@@ -291,13 +291,14 @@ enum {
   /// builtin. It may still fold (GNU folding); the evaluation of an integer constant expression
   /// need not walk it.
   EXPR_FLAG_NOT_ICE = 8,
-  /// A quiet evaluation of it as a whole (Sema_foldConstant(), Sema_evaluateConstant(), for the
-  /// warnings) failed: it has no value as a constant, which the quiet evaluations of the trees
-  /// that hold it then need not compute again. Set by those evaluations, not when the node is
-  /// made: a memo, so that warnings that fold the operands of each operator of a chain cost
-  /// linear time. As a memo it is written through the `const Expr *` that the evaluations take
+  /// A quiet evaluation of it as a whole where a constant is required (Sema_foldConstant(),
+  /// Sema_evaluateConstant()) failed: it has no value as a constant, which the quiet evaluations
+  /// of the trees that hold it then need not compute again. Set by those evaluations, not when the
+  /// node is made: a memo, so that folding the operands of each operator of a chain costs linear
+  /// time. As a memo it is written through the `const Expr *` that the evaluations take
   /// (rememberFailure() in SemaConstCheck.c): the nodes are the arena's, never in read-only
-  /// storage, and the flag changes no meaning of the node.
+  /// storage, and the flag changes no meaning of the node. The evaluations for warnings, for which
+  /// it may have a value or none where here it has, have flags of their own.
   EXPR_FLAG_FOLD_FAILED = 16,
   /// Its type depends on an error (Clang's type-dependent expression): the operators over it are
   /// not checked (see Expr_isUnchecked()), but for a few that go by the type it shows, which is
@@ -311,6 +312,13 @@ enum {
   /// association of `_Generic` not selected). Alone it changes nothing of how the expression is
   /// checked and evaluated.
   EXPR_FLAG_HAS_ERROR = 128,
+  /// An evaluation for a warning (Sema_foldForWarning()) found no value in it, no side effect
+  /// passed over before it, whatever the warning allows. A memo of those evaluations, as
+  /// EXPR_FLAG_FOLD_FAILED is of the others (SemaConst_keep()).
+  EXPR_FLAG_NO_WARNED_VALUE = 256,
+  /// The evaluations for warnings have kept a value of it (see Sema::warnedValues_); the table is
+  /// asked for no other node.
+  EXPR_FLAG_HAS_KEPT_VALUE = 512,
   /// The three marks of an expression with an error.
   EXPR_ERROR_MARKS = EXPR_FLAG_UNCHECKED | EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR,
 };
@@ -385,7 +393,7 @@ typedef struct Expr {
   /// The value category.
   ValueCategory category;
   /// EXPR_FLAG_* bits.
-  unsigned char flags;
+  unsigned short flags;
   /// The type of the value, its typedef sugar kept for diagnostics.
   QualType type;
   /// The range of the whole expression in the source. That of an implicit conversion is the

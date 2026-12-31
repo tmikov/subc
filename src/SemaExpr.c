@@ -529,10 +529,10 @@ static unsigned errorMarks(const Expr *e) {
 Expr *Sema_finishExpr(Expr *e) {
   unsigned marks = errorMarks(e);
   bool never = (marks & EXPR_FLAG_VALUE_UNKNOWN) || isNeverConstant(e);
-  e->flags = (unsigned char)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
-                             (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
-                             (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
-                             (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
+  e->flags = (unsigned short)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
+                              (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
+                              (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
+                              (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
   return e;
 }
 

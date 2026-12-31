@@ -1,0 +1,429 @@
+/// \file test_sema_warned_value.c
+/// Unit tests of what a warning takes for the value of an expression (Sema_foldForWarning(),
+/// Sema_evaluateForWarning()): apart from what the other evaluations make of it, whichever is asked
+/// first, and in linear time.
+
+#include "BodyReader.h"
+#include "SemaExprInternal.h"
+#include "Tree.h"
+
+#include "test_common.h"
+
+#include <pthread.h>
+#include <string.h>
+#include <time.h>
+
+/// The most seconds a chain of 100,000 operators may take: each asks for the value of its operands,
+/// which takes 5,000,000,000 steps if none is kept.
+#define MAX_SECONDS TEST_MAX_SECONDS(4)
+
+/// What is asked of an expression.
+typedef enum Question {
+  /// Sema_foldConstant().
+  ASK_CONSTANT,
+  /// Sema_foldWrapped().
+  ASK_WRAPPED,
+  /// Sema_foldIgnoringEffects(), for what control does.
+  ASK_CONTROL,
+  /// Sema_foldForWarning() with FOLD_STRICT.
+  ASK_STRICT,
+  /// Sema_foldForWarning() with FOLD_SIDE_EFFECTS.
+  ASK_EFFECTS,
+  /// Sema_evaluateForWarning() with FOLD_STRICT.
+  ASK_VALUE_STRICT,
+  /// Sema_evaluateForWarning() with FOLD_SIDE_EFFECTS.
+  ASK_VALUE_EFFECTS,
+  /// The number of questions.
+  QUESTION_COUNT,
+} Question;
+
+/// The names of the questions.
+static const char *const kQuestions[QUESTION_COUNT] = {
+    "constant",
+    "wrapped",
+    "control",
+    "strict",
+    "side effects",
+    "value, strict",
+    "value, side effects",
+};
+
+/// The answer if there is no value.
+#define NONE INT64_MIN
+
+/// The biggest `int`.
+#define MAX "2147483647"
+
+/// Operators that change no value, enough for a value to be worth an entry of the table.
+#define LONG " + 0 + 0 + 0 + 0 + 0"
+
+/// \param s The state of sema.
+/// \param e An expression.
+/// \param q A question.
+/// \return the answer: an integer, or NONE.
+static int64_t ask(Sema *s, const Expr *e, Question q) {
+  ConstValue v;
+  bool known = false;
+  switch (q) {
+  case ASK_CONSTANT:
+    known = Sema_foldConstant(s, e, &v);
+    break;
+  case ASK_WRAPPED:
+    known = Sema_foldWrapped(s, e, &v);
+    break;
+  case ASK_CONTROL:
+    known = Sema_foldIgnoringEffects(s, e, &v);
+    break;
+  case ASK_STRICT:
+    known = Sema_foldForWarning(s, e, FOLD_STRICT, &v);
+    break;
+  case ASK_EFFECTS:
+    known = Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v);
+    break;
+  case ASK_VALUE_STRICT:
+    known = Sema_evaluateForWarning(s, e, FOLD_STRICT, &v);
+    break;
+  case ASK_VALUE_EFFECTS:
+    known = Sema_evaluateForWarning(s, e, FOLD_SIDE_EFFECTS, &v);
+    break;
+  case QUESTION_COUNT:
+    break;
+  }
+  return known ? (int64_t)ConstValue_int(&v).lo : NONE;
+}
+
+/// An expression, and one that has it as a part.
+typedef struct Pair {
+  /// The part.
+  const char *part;
+  /// What is before it in the whole.
+  const char *before;
+  /// What is after it.
+  const char *after;
+  /// The answers about the part.
+  int64_t partAnswers[QUESTION_COUNT];
+  /// The answers about the whole.
+  int64_t wholeAnswers[QUESTION_COUNT];
+} Pair;
+
+/// The answers of an expression: what is the same with a value of any type is there once.
+#define ANSWERS(constant, wrapped, control, strict, effects) \
+  { constant, wrapped, control, strict, effects, strict, effects }
+
+/// INT_MIN, to which MAX + 1 wraps.
+#define MIN (-INT64_C(2147483648))
+
+// clang-format off
+static const Pair kPairs[] = {
+    {"__builtin_constant_p(n)", "", " + 1",
+     ANSWERS(0, 0, NONE, NONE, NONE), ANSWERS(1, 1, NONE, NONE, NONE)},
+    {"__builtin_constant_p(n++)", "", " + 1",
+     ANSWERS(0, 0, 0, 0, 0), ANSWERS(1, 1, 1, 1, 1)},
+    {"(g(), 3)", "", " + 1",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 4, NONE, 4)},
+    // As Clang has it, a shift by as much as there is, and no undefined behaviour.
+    {"(1 << 40)", "", " + 1",
+     ANSWERS(MIN, MIN, MIN, MIN, MIN), ANSWERS(MIN + 1, MIN + 1, MIN + 1, MIN + 1, MIN + 1)},
+    {"n", "", " + 1",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"(1 / 0)", "", " + 1",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    // The division is what is passed over.
+    {"((1 / 0), 3)", "", " + 1",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 4, NONE, 4)},
+    {"(" MAX " + 1)", "", " + 1",
+     ANSWERS(NONE, MIN, MIN, NONE, MIN), ANSWERS(NONE, MIN + 1, MIN + 1, NONE, MIN + 1)},
+    // Long enough for the table: a side effect and an overflow in it count for the whole.
+    {"((g(), 3)" LONG ")", "", " + 1",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 4, NONE, 4)},
+    {"((g(), 3)" LONG ")", "", " + __builtin_constant_p(1)",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((" MAX " + 1)" LONG ")", "", " + 1",
+     ANSWERS(NONE, MIN, MIN, NONE, MIN), ANSWERS(NONE, MIN + 1, MIN + 1, NONE, MIN + 1)},
+    // After a side effect a `__builtin_constant_p` is not 1, however deep.
+    {"(__builtin_constant_p(1) << 9)", "(g(), ", ")",
+     ANSWERS(512, 512, 512, 512, 512), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((__builtin_constant_p(1) << 9)" LONG ")", "(g(), ", ")",
+     ANSWERS(512, 512, 512, 512, 512), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((__builtin_constant_p(1) << 9)" LONG ")", "(g(), ", LONG ")",
+     ANSWERS(512, 512, 512, 512, 512), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"(__builtin_constant_p(n) << 9)", "(g(), ", ")",
+     ANSWERS(0, 0, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    {"((__builtin_constant_p(n++) << 9)" LONG ")", "(g(), ", ")",
+     ANSWERS(0, 0, 0, 0, 0), ANSWERS(NONE, NONE, 0, NONE, 0)},
+    {"(5" LONG ")", "(g(), ", ")",
+     ANSWERS(5, 5, 5, 5, 5), ANSWERS(NONE, NONE, 5, NONE, 5)},
+    {"(n << 9)", "(g(), ", ")",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, NONE, NONE, NONE)},
+    // This one has a value only after a side effect: 0 for what is constant but may have some.
+    {"(5 / !__builtin_constant_p(0 && g()))", "(g(), ", ")",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(NONE, NONE, 5, NONE, 5)},
+    // One that is not evaluated counts for nothing; what has no value may be there.
+    {"(1 / 0)", "0 && ", "",
+     ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(0, 0, 0, 0, 0)},
+    {"((g(), 3)" LONG ")", "1 ? 2 : ", "",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(2, 2, 2, 2, 2)},
+    {"((g(), 3)" LONG ")", "__builtin_constant_p(", ")",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(0, 0, 0, 0, 0)},
+    {"((n, 3)" LONG ")", "__builtin_constant_p(", ")",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(0, 0, NONE, NONE, NONE)},
+    // Side effects are not passed over there. What control does is asked without this rule.
+    {"((g(), 3)" LONG ")", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(NONE, NONE, 3, NONE, NONE)},
+    {"(5" LONG ")", "__builtin_constant_p(1) ? ", " : 0",
+     ANSWERS(5, 5, 5, 5, 5), ANSWERS(5, 5, 5, 5, 5)},
+    // The value of the condition is that of the second operand, with what is recorded there.
+    {"((" MAX " + 1)" LONG ")", "", " ?: 2",
+     ANSWERS(NONE, MIN, MIN, NONE, MIN), ANSWERS(NONE, MIN, MIN, NONE, MIN)},
+};
+// clang-format on
+
+/// The pair being checked.
+static const Pair *gPair;
+/// What is asked first, and then.
+static Question gFirst, gThen;
+/// Whether the part is asked about first, and then the whole.
+static bool gPartFirst;
+/// Whether every answer was right.
+static bool gRight;
+
+/// Ask one question about one of the expressions.
+///
+/// \param s The state of sema.
+/// \param e The expression.
+/// \param isPart Whether it is the part.
+/// \param q The question.
+static void check(Sema *s, const Expr *e, bool isPart, Question q) {
+  int64_t expected = isPart ? gPair->partAnswers[q] : gPair->wholeAnswers[q];
+  int64_t found = ask(s, e, q);
+  if (found == expected)
+    return;
+  printf(
+      "  %s of %s%s%s, %s: %lld, expected %lld (first %s, then %s, %s first)\n",
+      isPart ? "part" : "whole",
+      gPair->before,
+      gPair->part,
+      gPair->after,
+      kQuestions[q],
+      (long long)found,
+      (long long)expected,
+      kQuestions[gFirst],
+      kQuestions[gThen],
+      gPartFirst ? "part" : "whole");
+  gRight = false;
+}
+
+/// \param whole An expression.
+/// \param text The text of a part of it.
+/// \return the part, the outermost node written so.
+static const Expr *findPart(Expr *whole, const char *text) {
+  const Expr *found = NULL;
+  size_t size = strlen(text);
+  TreeWalk w;
+  TreeWalk_init(&w, (TreeRef){.sort = TREE_EXPR, .node = whole});
+  TreeStep step;
+  while (!found && TreeWalk_next(&w, &step)) {
+    if (step.ref.sort != TREE_EXPR || !step.ref.node)
+      continue;
+    const Expr *e = step.ref.node;
+    if (SMRange_size(e->range) == size && memcmp(e->range.start, text, size) == 0)
+      found = e;
+  }
+  TreeWalk_done(&w);
+  TEST_ASSERT(found, "the part is there");
+  return found;
+}
+
+/// A BodyReader::read: ask both questions, each twice, the second time of what is remembered.
+static void askBoth(BodyReader *r, Stmt *body) {
+  Stmt *first = body->u.compound.items[0];
+  const Expr *whole = Expr_ignoreParens(first->u.expr.expr);
+  const Expr *part = findPart((Expr *)whole, gPair->part);
+  Question order[] = {gFirst, gThen, gFirst, gThen};
+  for (size_t i = 0; i < 4; ++i) {
+    bool isPart = (i % 2 == 0) == gPartFirst;
+    check(r->sema, isPart ? part : whole, isPart, order[i]);
+  }
+}
+
+/// Each two questions, in both orders, of the part and then of the whole and the other way round:
+/// every answer is the one it is alone.
+static void testQuestions(void) {
+  gRight = true;
+  for (size_t i = 0; i < sizeof(kPairs) / sizeof(kPairs[0]); ++i) {
+    gPair = &kPairs[i];
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(
+        &src,
+        "int g(void);\nvoid f(int n) { %s%s%s; }\n",
+        gPair->before,
+        gPair->part,
+        gPair->after);
+    for (int k = 0; k < 2 * QUESTION_COUNT * QUESTION_COUNT; ++k) {
+      gPartFirst = k % 2;
+      gFirst = (Question)(k / 2 % QUESTION_COUNT);
+      gThen = (Question)(k / 2 / QUESTION_COUNT);
+      ParserFixture f;
+      BodyReader r;
+      BodyReader_parse(&f, src.data, &r, askBoth);
+      TEST_ASSERT(r.bodies == 1 && !SourceMgr_hasErrors(&f.pp.tsm.sm), "it was read");
+      StringBuffer_done(&r.text);
+      ParserFixture_done(&f);
+    }
+    StringBuffer_done(&src);
+  }
+  TEST_ASSERT(gRight, "each answer is the one it is alone");
+  TEST_PASS();
+}
+
+/// A BodyReader::read: a value that is no integer.
+static void askFloats(BodyReader *r, Stmt *body) {
+  const Expr *e = body->u.compound.items[0]->u.expr.expr;
+  ConstValue v;
+  TEST_ASSERT(!Sema_foldForWarning(r->sema, e, FOLD_SIDE_EFFECTS, &v), "no integer");
+  TEST_ASSERT(!Sema_evaluateForWarning(r->sema, e, FOLD_STRICT, &v), "a side effect");
+  TEST_ASSERT(Sema_evaluateForWarning(r->sema, e, FOLD_SIDE_EFFECTS, &v), "a value");
+  TEST_ASSERT(v.kind == CONST_VALUE_FLOAT, "a floating value");
+  e = body->u.compound.items[1]->u.expr.expr;
+  TEST_ASSERT(!Sema_evaluateForWarning(r->sema, e, FOLD_SIDE_EFFECTS, &v), "an address");
+  // Of an address converted to an integer the value is not known.
+  e = body->u.compound.items[2]->u.expr.expr;
+  TEST_ASSERT(!Sema_foldForWarning(r->sema, e, FOLD_SIDE_EFFECTS, &v), "an address");
+}
+
+/// Values that are no integers.
+static void testOtherValues(void) {
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parse(
+      &f, "int a[2], g(void);\nvoid f(void) { (g(), 1.5); a + 1; (long)a; }\n", &r, askFloats);
+  TEST_ASSERT(r.bodies == 1, "it was read");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  TEST_PASS();
+}
+
+/// The expressions asked about by askAgain().
+static const Expr *gAsked[2];
+
+/// A BodyReader::read: the value of the statement is ten times the number of the function.
+static void askAgain(BodyReader *r, Stmt *body) {
+  const Expr *e = body->u.compound.items[0]->u.expr.expr;
+  gAsked[r->bodies - 1] = e;
+  int64_t value = 10 * (int64_t)r->bodies;
+  TEST_ASSERT(ask(r->sema, e, ASK_EFFECTS) == value, "its own value");
+  TEST_ASSERT(ask(r->sema, e, ASK_EFFECTS) == value, "the value it had");
+  TEST_ASSERT(!UintptrVoidTable_isEmpty(&r->sema->warnedValues_), "it was kept");
+}
+
+/// What was kept of a function is forgotten with it: the next one has its nodes at the same
+/// addresses.
+static void testNextDeclaration(void) {
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parse(
+      &f, "void f(void) { 10" LONG "; }\nvoid g(void) { 20" LONG "; }\n", &r, askAgain);
+  TEST_ASSERT(r.bodies == 2, "both were read");
+  // The arena gives its memory back at once in a build with the sanitizer.
+  TEST_ASSERT(COMPILER_ADDRESS_SANITIZER || gAsked[0] == gAsked[1], "at the same address");
+  TEST_ASSERT(UintptrVoidTable_isEmpty(&f.sema.warnedValues_), "nothing is kept at the end");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  TEST_PASS();
+}
+
+/// Parse a chain of 100,000 operators, which warnings ask about while it is parsed.
+///
+/// \param before What is before the chain in a function.
+/// \param term An operand with an operator.
+/// \param after What is after the chain.
+static void checkLong(const char *before, const char *term, const char *after) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_appendSprintf(
+      &src, "int g(void);\nvoid f(int n, int m, signed char c, int *a) { %s", before);
+  for (int i = 0; i < 100000; ++i)
+    StringBuffer_append(&src, term);
+  StringBuffer_appendSprintf(&src, "%s; }\n", after);
+  clock_t start = clock();
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parse(&f, src.data, &r, NULL);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  printf("  %s%s...%s: %.3f s\n", before, term, after, seconds);
+  TEST_ASSERT(!SourceMgr_hasErrors(&f.pp.tsm.sm), "no errors");
+  TEST_ASSERT(seconds < MAX_SECONDS, "the time is linear");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// Chains of operators each of which is asked about: those that fold, that do not, that fold with a
+/// side effect or an overflow in them, and with an operand that is not evaluated.
+static void testLong(void) {
+  checkLong("n = 1", " << 0", "");
+  checkLong("n = 1", " + (1 << 0)", "");
+  checkLong("n = 0", " + (0, 1 << 0)", "");
+  checkLong("n = 0", " + (char)(1 << 0)", "");
+  checkLong("n = 1L", " << 0", "");
+  checkLong("c = 1", " + 1L", "");
+  checkLong("n = m", " << 0", "");
+  checkLong("n = (g(), 1)", " << 0", "");
+  checkLong("n = (" MAX " + 1)", " << 0", "");
+  checkLong("n = 1 / 0", " << 0", "");
+  checkLong("n = 1", " << __builtin_constant_p(n)", "");
+  checkLong("n = 1", " << (__builtin_constant_p(1) - 1)", "");
+  checkLong("n = 1", " && 1", "");
+  checkLong("n = 0", " || 0", "");
+  checkLong("n = m", " && 1", "");
+  checkLong("c = ", "1 ? 1 << 0 : ", "1");
+  checkLong("c = ", "0 ? 1 << 0 : ", "1");
+  checkLong("c = ", "__builtin_constant_p(n) ? 1 << 0 : ", "1");
+  checkLong("c = ", "__builtin_constant_p(n++) ? 1 << 0 : ", "1");
+  checkLong("c = ", "- ", "1 << 0");
+  checkLong("n = a[0", " + 0", "]");
+  TEST_PASS();
+}
+
+/// Operators in each other on a small machine stack: what is asked of them takes none of it.
+///
+/// \param unused Unused.
+/// \return NULL.
+static void *askDeep(void *unused) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "void f(int n, signed char c) { c = ");
+  for (int i = 0; i < 200000; ++i)
+    StringBuffer_append(&src, "~ ");
+  StringBuffer_append(&src, "1; }\n");
+  ParserFixture f;
+  BodyReader r;
+  BodyReader_parse(&f, src.data, &r, NULL);
+  TEST_ASSERT(!SourceMgr_hasErrors(&f.pp.tsm.sm), "no errors");
+  StringBuffer_done(&r.text);
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+  return unused;
+}
+
+/// askDeep() on a stack of 256 KB.
+static void testDeep(void) {
+  pthread_attr_t attr;
+  pthread_t thread;
+  TEST_ASSERT(!pthread_attr_init(&attr), "the attributes");
+  TEST_ASSERT(!pthread_attr_setstacksize(&attr, 256 * 1024), "a small stack");
+  TEST_ASSERT(!pthread_create(&thread, &attr, askDeep, NULL), "a thread");
+  TEST_ASSERT(!pthread_join(thread, NULL), "it ends");
+  pthread_attr_destroy(&attr);
+  TEST_PASS();
+}
+
+int test_sema_warned_value_main(void) {
+  testQuestions();
+  testOtherValues();
+  testNextDeclaration();
+  testLong();
+  testDeep();
+  return 0;
+}

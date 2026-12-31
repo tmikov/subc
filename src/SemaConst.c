@@ -193,7 +193,7 @@ static bool hasNoTruth(const NodeResult *r) {
 /// \param f The frame of a node.
 /// \param left The result of its first child.
 /// \return whether it is a comma, `&&` or `||` whose left operand has no value, which is ignored
-///   (see Evaluation::ignoreSideEffects).
+///   (see Evaluation::ignoreSideEffects), if it is where that is done (see needsLeft()).
 static bool ignoresLeft(const Evaluation *ev, const EvalFrame *f, const NodeResult *left) {
   const Expr *e = f->e;
   if (!ev->ignoreSideEffects || !f->evaluated || e->kind != EXPR_BINARY)
@@ -212,7 +212,7 @@ static bool isSelection(const Expr *e) {
 }
 
 /// \param root The frame of the root.
-/// \param f The frame of an assignment of integers.
+/// \param f The frame of an assignment of integers, or of a comma.
 /// \return whether Clang's evaluator for the operators of integers takes it as an operand of the
 ///   one around it (its DataRecursiveIntBinOpEvaluator), which does not see that it is an
 ///   assignment before both operands are evaluated.
@@ -231,6 +231,29 @@ static bool isIntegerOperand(const EvalFrame *root, const EvalFrame *f) {
   return op == EXPR_OP_COMMA || op == EXPR_OP_LAND || op == EXPR_OP_LOR ||
       (QualType_isIntegerType(e->u.binary.lhs->type) &&
        QualType_isIntegerType(e->u.binary.rhs->type));
+}
+
+/// \param root The frame of the root.
+/// \param f The frame of a comma, `&&` or `||`.
+/// \return whether it has no value if its left operand has none, though the evaluation ignores side
+///   effects (see EvalFrame::foldsOnly).
+static bool needsLeft(const EvalFrame *root, const EvalFrame *f) {
+  if (!f->foldsOnly)
+    return false;
+  // Clang evaluates a comma of another type that is an operand of an operator of integers, or of
+  // another such comma, together with that.
+  while (!QualType_isIntegerType(f->e->type)) {
+    if (isIntegerOperand(root, f))
+      return true;
+    do {
+      if (f == root)
+        return false;
+      --f;
+    } while (isSelection(f->e));
+    if (f->e->kind != EXPR_BINARY || f->e->u.binary.op != EXPR_OP_COMMA)
+      return false;
+  }
+  return true;
 }
 
 /// \param ev The evaluation.
@@ -791,20 +814,18 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
 ///
 /// \param ev The evaluation.
 /// \param e The call.
-/// \param r Its result, where a constant is required; receives that of a warning with
-///   Evaluation::ignoreSideEffects.
+/// \param r Its result, where a constant is required and no side effects were passed over;
+///   receives that of this evaluation.
 static void evaluatedConstantP(Evaluation *ev, const Expr *e, NodeResult *r) {
   bool isOne = false;
   if (!SemaConst_truth(r, &isOne))
     return;
-  if (!ev->ignoreSideEffects) {
+  if (!ev->forWarning)
     ev->usesConstantP = true;
-    return;
-  }
-  if (isOne && !ev->sideEffects)
+  if (isOne ? !ev->sideEffects : !ev->forWarning)
     return;
   TreeRef arg = {.sort = TREE_EXPR, .node = e->u.call.argCount ? e->u.call.args[0] : NULL};
-  if (arg.node && Sema_hasSideEffects(ev->s, arg, SIDE_EFFECTS_POSSIBLE))
+  if (!ev->forWarning || (arg.node && Sema_hasSideEffects(ev->s, arg, SIDE_EFFECTS_POSSIBLE)))
     ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(0));
   else
     SemaConst_noValue(r);
@@ -947,7 +968,7 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_CALL:
     callNode(ev, e, evaluated, kids, r);
     // The operand of another one is not evaluated, but asks for the same value.
-    if ((evaluated || ev->ignoreSideEffects) && SemaConst_calledBuiltin(e) == BUILTIN_CONSTANT_P)
+    if ((evaluated || ev->forWarning) && SemaConst_calledBuiltin(e) == BUILTIN_CONSTANT_P)
       evaluatedConstantP(ev, e, r);
     break;
   case EXPR_OFFSETOF:
@@ -1008,6 +1029,29 @@ static void constantPChoice(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
   }
 }
 
+/// Start the frame of a node: what is recorded from here on is the node's.
+///
+/// \param ev The evaluation.
+/// \param f The frame.
+static void startFrame(Evaluation *ev, EvalFrame *f) {
+  f->undefinedBefore = ev->state.undefined;
+  ev->state.undefined = false;
+  f->effectsBefore = ev->sideEffects;
+  f->nodesBefore = ev->s->evaluatedNodes;
+}
+
+/// End the frame of a node, whose result is there: keep that, and count what was recorded before
+/// the node again.
+///
+/// \param ev The evaluation.
+/// \param f The frame.
+/// \param r The result.
+static void endFrame(Evaluation *ev, const EvalFrame *f, const NodeResult *r) {
+  if (ev->keeps)
+    SemaConst_keep(ev, f, r);
+  ev->state.undefined = ev->state.undefined || f->undefinedBefore;
+}
+
 /// Evaluate \p root, which is evaluated, without recursion: of an lvalue, its address.
 ///
 /// \param ev The evaluation, started.
@@ -1016,8 +1060,10 @@ static void constantPChoice(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
 static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   GrowableBuffer *frames = &ev->s->evalFrames_, *results = &ev->s->evalResults_;
   assert(!frames->used && !results->used && "evaluations do not nest");
-  EvalFrame first = {root, true, false, ev->state.undefined, hasProblem(ev), false, 0};
-  ev->state.undefined = false;
+  EvalFrame first = {.e = root, .evaluated = true, .problemBefore = hasProblem(ev)};
+  if (ev->keeps && SemaConst_takeKept(ev, &first, out))
+    return;
+  startFrame(ev, &first);
   SemaConst_enter(ev, root);
   GrowableBuffer_append(frames, &first, sizeof(first));
   while (frames->used) {
@@ -1039,13 +1085,14 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       if (goesOnAfterFailure(ev, (const EvalFrame *)frames->data, f, done))
         ev->sideEffects = true;
       EvalFrame child = {
-          sub,
-          sized || isChildEvaluated(ev, f, f->next, done),
-          addressed,
-          false,
-          hasProblem(ev),
-          sized || (f->unknownBase && SemaConst_keepsUnknownBase(e, sub)),
-          0};
+          .e = sub,
+          .evaluated = sized || isChildEvaluated(ev, f, f->next, done),
+          .addressed = addressed,
+          .problemBefore = hasProblem(ev),
+          .unknownBase = sized || (f->unknownBase && SemaConst_keepsUnknownBase(e, sub)),
+          .foldsOnly = !sized &&
+              (f->foldsOnly ||
+               (ev->keeps && e->kind == EXPR_CONDITIONAL && Sema_isConstantPChoice(e)))};
       ++f->next;
       if (sized)
         SemaConst_enterObjectSizeOperand(ev);
@@ -1059,8 +1106,12 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
         GrowableBuffer_append(results, &none, sizeof(none));
         continue;
       }
-      child.undefinedBefore = ev->state.undefined;
-      ev->state.undefined = false;
+      NodeResult kept;
+      if (ev->keeps && SemaConst_takeKept(ev, &child, &kept)) {
+        GrowableBuffer_append(results, &kept, sizeof(kept));
+        continue;
+      }
+      startFrame(ev, &child);
       if (child.evaluated)
         SemaConst_enter(ev, child.e);
       GrowableBuffer_append(frames, &child, sizeof(child));
@@ -1078,6 +1129,9 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       if (count == 2 && SemaConst_calledBuiltin(f->e) == BUILTIN_OBJECT_SIZE) {
         bool allocates = SemaConst_leaveObjectSizeOperand(ev, f->evaluated);
         SemaConst_objectSizeNode(ev, f->e, f->evaluated, kids, allocates, &r);
+      } else if (
+          count == 2 && ignoresLeft(ev, f, kids) && needsLeft((const EvalFrame *)frames->data, f)) {
+        SemaConst_noValue(&r);
       } else if (!f->unknownBase || !SemaConst_unknownBase(ev, f->e, kids, &r)) {
         nodeResult(ev, f->e, f->evaluated, kids, &r);
       }
@@ -1092,7 +1146,7 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
         r.ice = ICE_NO;
     }
     r.undecidedCause = undecided;
-    ev->state.undefined = ev->state.undefined || f->undefinedBefore;
+    endFrame(ev, f, &r);
     results->used -= count * sizeof(NodeResult);
     frames->used -= sizeof(EvalFrame);
     GrowableBuffer_append(results, &r, sizeof(r));
@@ -1128,6 +1182,8 @@ void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->s = s;
   ev->quiet = false;
   ev->ignoreSideEffects = false;
+  ev->forWarning = false;
+  ev->keeps = false;
   ev->sideEffects = false;
   ev->goesOn = false;
   ev->usesConstantP = false;

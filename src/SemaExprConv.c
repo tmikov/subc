@@ -102,14 +102,27 @@ static const Decl *arrayDecl(const Expr *e) {
   return NULL;
 }
 
-/// Clang's CheckArrayAccess() of a subscript: an index that folds (see Sema_foldWrapped()) out
+/// \param s The state.
+/// \param sub A subscript.
+/// \param index Its index, without parentheses and conversions.
+/// \return whether its `]` was written in a system header and the index in the same file, where
+///   Clang says nothing of an index past the end: also where a macro of the header is used, but not
+///   if the index is an argument of it.
+static bool isSystemSubscript(const Sema *s, const Expr *sub, const Expr *index) {
+  SMLoc bracket = SourceMgr_getSpellingLoc(s->sm, sub->range.end - 1);
+  return SourceMgr_isInSystemHeader(s->sm, bracket) &&
+      SourceMgr_findBufferContainingLoc(s->sm, bracket) ==
+      SourceMgr_findBufferContainingLoc(s->sm, SourceMgr_getSpellingLoc(s->sm, index->range.start));
+}
+
+/// Clang's CheckArrayAccess() of a subscript: an index that folds (see Sema_foldForWarning()) out
 /// of the bounds of an array of constant size, not a structure's last member: `array index 5 is
 /// past the end of the array (that has type 'int[4]')` (the index one past the end allowed under
 /// `&`) or `array index -1 is before the beginning of the array`, at the array, with the note
 /// `array 'a' declared here` at its declaration.
 /// If the array is cast to a pointer to another type, the bound is in elements of that one, and the
 /// first text ends in `'int[4]', cast to 'char *')`. The index of an array of no elements is not
-/// checked.
+/// checked, nor that past the end in a system header (isSystemSubscript()).
 ///
 /// \param s The state.
 /// \param sub The subscript.
@@ -131,7 +144,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
       QualType_isVariableArray(at) || !ArrayType_size(at) || isTrailingMember(base))
     return;
   ConstValue v;
-  if (!Sema_foldWrapped(s, index, &v))
+  if (!Sema_foldForWarning(s, index, FOLD_SIDE_EFFECTS, &v))
     return;
   Int128 i = ConstValue_int(&v);
   bool isSigned = TypeTable_isSignedInteger(s->types, v.type);
@@ -164,7 +177,8 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     Int128 bound = Int128_fromU64(size);
     int c = Int128_ucmp(i, bound);
     bool inBounds = c < 0 || (c == 0 && allowOnePastEnd);
-    if (!inBounds)
+    bool warns = !inBounds && !isSystemSubscript(s, sub, ignoreParenImpCasts(index));
+    if (warns)
       Sema_warnWhenRun(
           s,
           base,
@@ -175,7 +189,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
           withoutNames(at),
           cast.data);
     StringBuffer_done(&cast);
-    if (inBounds)
+    if (!warns)
       return;
   } else {
     Sema_warnWhenRun(
@@ -436,7 +450,7 @@ static void checkFloatToInteger(Sema *s, const Expr *e, QualType t) {
   if (e->kind != EXPR_FLOAT_LITERAL && inner->kind != EXPR_FLOAT_LITERAL)
     return;
   ConstValue v;
-  if (!Sema_evaluateConstant(s, e, &v) || !ConstValue_isKnown(&v) || v.kind != CONST_VALUE_FLOAT)
+  if (!Sema_evaluateForWarning(s, e, FOLD_SIDE_EFFECTS, &v) || v.kind != CONST_VALUE_FLOAT)
     return;
   const ConstFloat *f = ConstValue_float(&v);
   unsigned precision = ConstFloat_precision(ConstValue_floatFormat(s->types, e->type));
@@ -493,11 +507,10 @@ static void checkIntegerToFloat(Sema *s, const Expr *e, QualType t) {
   unsigned precision = ConstFloat_precision(format);
   ConstValue v;
   // A warning about what the conversion does when it runs.
-  if (!Sema_mayRun(s) || !Sema_foldWrapped(s, e, &v))
+  if (!Sema_mayRun(s) || !Sema_isIntegerConstantExpr(s, e, &v) || !ConstValue_isKnown(&v))
     return;
   bool isSigned = TypeTable_isSignedInteger(s->types, e->type);
-  if (valueRange(ConstValue_int(&v), isSigned).width <= precision ||
-      !Sema_isIntegerConstantExpr(s, e, &v))
+  if (valueRange(ConstValue_int(&v), isSigned).width <= precision)
     return;
   ConstValue f, back;
   ConstDetail detail;
@@ -563,7 +576,7 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
   IntRange tr = typeRange(s, target);
   ConstValue v;
   // A warning about what the conversion does when it runs.
-  if (Sema_mayRun(s) && Sema_foldWrapped(s, e, &v)) {
+  if (Sema_mayRun(s) && Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v)) {
     Int128 value = ConstValue_int(&v);
     bool sourceSigned = TypeTable_isSignedInteger(s->types, source);
     IntRange vr = valueRange(value, sourceSigned);
@@ -646,7 +659,8 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   // Of an atomic object, whose value is read by a conversion, Clang says nothing.
   const Expr *original = ignoreParenImpCasts(value);
   ConstValue v;
-  if (!QualType_isIntegerType(original->type) || !Sema_foldWrapped(s, original, &v))
+  if (!QualType_isIntegerType(original->type) ||
+      !Sema_foldForWarning(s, original, FOLD_SIDE_EFFECTS, &v))
     return false;
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);

@@ -56,6 +56,7 @@ void Sema_init(
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalSaved_, 64);
+  UintptrVoidTable_initWithCapacity(&s->warnedValues_, 8);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   DiagRecorder_init(&s->recorder, sm);
   GrowableBuffer_init(&s->waiting_, 64);
@@ -81,6 +82,7 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalFrames_);
   GrowableBuffer_done(&s->evalResults_);
   GrowableBuffer_done(&s->evalSaved_);
+  UintptrVoidTable_done(&s->warnedValues_);
   GrowableBuffer_done(&s->evalOverflows_);
   DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->bodyInits_);
@@ -106,7 +108,8 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
   const SemaTags *t = &s->tags_;
   return Scope_currentKind(&s->scopes) == SCOPE_FILE && !t->frames_.used && !t->members_.used &&
       !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
-      !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
+      !s->evalResults_.used && UintptrVoidTable_isEmpty(&s->warnedValues_) &&
+      !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
       !s->deferredTypos_.used && !s->initOwner && Sema_isInitialContext(s) && !s->function &&
       !DiagRecorder_isOpen(&s->recorder) && !s->bodyInits_.used && !s->bodyLabels_.used &&
       !s->waiting_.used && !s->lastWaiting_;

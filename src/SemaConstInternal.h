@@ -6,10 +6,10 @@
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
 /// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstObjectSize.c`
-/// (`__builtin_object_size`), `SemaConstUnknown.c` (whether a
-/// node has a value where the host cannot compute what decides it), `SemaConstCheck.c` (the
-/// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
-/// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
+/// (`__builtin_object_size`), `SemaConstUnknown.c` (whether a node has a value where the host
+/// cannot compute what decides it), `SemaConstMemo.c` (what the evaluations for warnings remember),
+/// `SemaConstCheck.c` (the contexts: what each makes of an evaluation, with Clang 18's diagnostics)
+/// and `SemaConstStatic.c` (the static initializers). Nothing else may include it but
 /// `SemaInitUnion.c`, which looks for the object an initializer copies.
 
 #include "SemaBuiltinInternal.h"
@@ -64,6 +64,15 @@ typedef struct EvalFrame {
   /// Whether it is the address `__builtin_object_size` asks about, or gives its base: an access to
   /// a member of something without a value is then the base itself (see CONST_BASE_MEMBER).
   bool unknownBase;
+  /// Evaluation::sideEffects before it.
+  bool effectsBefore;
+  /// With Evaluation::keeps: whether it is in a `__builtin_constant_p(x) ? a : b` (see
+  /// Sema_isConstantPChoice()), where Clang's evaluator does not ignore side effects before a value
+  /// (its EM_ConstantFold), but in a comma that is not evaluated as an operator of integers (see
+  /// needsLeft() in SemaConst.c), whose left operand it ignores everywhere.
+  bool foldsOnly;
+  /// Sema::evaluatedNodes before it.
+  size_t nodesBefore;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;
@@ -97,6 +106,14 @@ typedef struct Evaluation {
   /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
   /// The evaluation then succeeds if the root has a value, whatever \c state says.
   bool ignoreSideEffects;
+  /// Whether it is for a warning or for what control does, not where a constant is required: then a
+  /// `__builtin_constant_p` of what is not constant has no value unless its operand may have side
+  /// effects (Clang's InConstantContext is false).
+  bool forWarning;
+  /// Whether the results of the nodes are kept for the evaluations after it that keep theirs, and
+  /// taken from them (SemaConstMemo.c): those for warnings do. The integer-constant-expression
+  /// status is then not computed.
+  bool keeps;
   /// Whether side effects may have been skipped so far, as Clang's HasSideEffects: the evaluation
   /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
   /// `__builtin_constant_p` after that is never 1.
@@ -107,8 +124,8 @@ typedef struct Evaluation {
   /// both arms of a `a ? b : c` whose condition has no value, and to the operands of an assignment
   /// of integers.
   bool goesOn;
-  /// Whether a `__builtin_constant_p` was evaluated without \c ignoreSideEffects, here or in a
-  /// compound literal read: it may have no value with it.
+  /// Whether a `__builtin_constant_p` was evaluated without \c forWarning, here or in a compound
+  /// literal read: it may have no value with it.
   bool usesConstantP;
   /// In the operand of a `__builtin_object_size`: whether its address is that of memory whose size
   /// Clang has from the call that allocates it, which is not computed here.
@@ -479,6 +496,23 @@ bool SemaConst_foldBuiltin(
     BuiltinId id,
     const NodeResult *kids,
     NodeResult *r);
+
+/// The result of a node, if an evaluation before kept it (SemaConstMemo.c).
+///
+/// \param ev The evaluation, with Evaluation::keeps; receives what the evaluation of the node
+///   records, too.
+/// \param f The frame of the node, not started.
+/// \param r Receives its result.
+/// \return whether it was kept; otherwise nothing is done.
+bool SemaConst_takeKept(Evaluation *ev, const EvalFrame *f, NodeResult *r);
+
+/// Keep the result of a node, if it is the same in every place, and is no value or took more than a
+/// few nodes (SemaConstMemo.c).
+///
+/// \param ev The evaluation, with Evaluation::keeps, its state that of the node alone.
+/// \param f The frame of the node.
+/// \param r Its result.
+void SemaConst_keep(const Evaluation *ev, const EvalFrame *f, const NodeResult *r);
 
 /// \param e The first argument of `__builtin_object_size`.
 /// \return the address it asks about: without the casts that only change the type pointed to, as

@@ -336,8 +336,8 @@ static bool pointerArithmetic(
 /// \param isDiv Whether it is `/`.
 static void warnDivisionByZero(Sema *s, SMLoc opLoc, const Expr *rhs, bool isDiv) {
   ConstValue v;
-  if (!Sema_mayRun(s) || !QualType_isIntegerType(rhs->type) || !Sema_foldConstant(s, rhs, &v) ||
-      !Int128_isZero(ConstValue_int(&v)))
+  if (!Sema_mayRun(s) || !QualType_isIntegerType(rhs->type) ||
+      !Sema_foldForWarning(s, rhs, FOLD_STRICT, &v) || !Int128_isZero(ConstValue_int(&v)))
     return;
   Sema_warnWhenRun(
       s,
@@ -362,7 +362,7 @@ static void warnDivisionByZero(Sema *s, SMLoc opLoc, const Expr *rhs, bool isDiv
 static void
 warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, bool compound) {
   ConstValue count;
-  if (!Sema_foldConstant(s, rhs, &count))
+  if (!Sema_foldForWarning(s, rhs, FOLD_STRICT, &count))
     return;
   Int128 c = ConstValue_int(&count);
   bool evaluated = Sema_mayRun(s);
@@ -383,8 +383,8 @@ warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, boo
   if (op != EXPR_OP_SHL)
     return;
   ConstValue left;
-  if (TypeTable_isSignedInteger(s->types, lhs->type) && Sema_foldConstant(s, lhs, &left) &&
-      Int128_isNegative(ConstValue_int(&left))) {
+  if (TypeTable_isSignedInteger(s->types, lhs->type) &&
+      Sema_foldForWarning(s, lhs, FOLD_STRICT, &left) && Int128_isNegative(ConstValue_int(&left))) {
     if (evaluated) {
       Sema_warnWhenRun(
           s,

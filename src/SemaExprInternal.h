@@ -1016,9 +1016,9 @@ void Sema_warnCondition(Sema *s, const Expr *cond);
 void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
 
 /// Clang's DiagnoseBadShiftValues() for its warning on by default in every context: a `<<`
-/// whose operands both fold (see Sema_foldConstant()), the right one to a count below the width of
-/// the left one's type, the left one to a value that is signed and not negative, whose result
-/// loses bits beyond the sign bit: `signed shift result (0x200000000) requires 35 bits to
+/// whose operands both fold (see Sema_foldForWarning()), the right one to a count below the
+/// width of the left one's type, the left one to a value that is signed and not negative, whose
+/// result loses bits beyond the sign bit: `signed shift result (0x200000000) requires 35 bits to
 /// represent, but 'int' only has 32 bits`. Its other warnings are given only where Clang's
 /// runtime warnings are (not in the constant expressions of declarations), or are off by
 /// default.
@@ -1069,11 +1069,12 @@ typedef enum SideEffects {
 /// \return whether there is one.
 bool Sema_hasSideEffects(Sema *s, TreeRef root, SideEffects which);
 
-/// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
-/// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails
-/// (an operand that is not a constant, a division by zero), meets undefined behaviour (an
-/// overflow, a conversion out of range), or depends on a value this host cannot compute. A
-/// shift count out of range folds, as in Clang.
+/// Fold \p e to an integer where a constant is required, as Clang's EvaluateAsInt() does in a
+/// constant expression: without a diagnostic, evaluated as Sema_checkConstant() evaluates it,
+/// failing if the evaluation fails (an operand that is not a constant, a division by zero), meets
+/// undefined behaviour (an overflow, a conversion out of range), or depends on a value this host
+/// cannot compute. A shift count out of range folds, as in Clang. A warning about the value of an
+/// expression has Sema_foldForWarning().
 ///
 /// \param s The state.
 /// \param e An expression.
@@ -1081,14 +1082,46 @@ bool Sema_hasSideEffects(Sema *s, TreeRef root, SideEffects which);
 /// \return whether \p e folded.
 bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
-/// Sema_foldConstant() where Clang allows undefined behaviour (its SE_AllowSideEffects): an
-/// overflow has the value that wraps. For the warnings about an index and about a value converted.
+/// Sema_foldConstant() where Clang allows undefined behaviour: an overflow has the value that
+/// wraps. For the constant of a `case`.
 ///
 /// \param s The state.
 /// \param e An expression.
 /// \param out Receives the value, an integer.
 /// \return whether \p e folded.
 bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out);
+
+/// What an evaluation for a warning passes over, as Clang's SideEffectsKind (its third kind, only
+/// undefined behaviour, is used by no check of Sema).
+typedef enum FoldAllow {
+  /// SE_NoSideEffects: a side effect or undefined behaviour leaves no value.
+  FOLD_STRICT,
+  /// SE_AllowSideEffects: both are passed over: `(f(), 3)` is 3, `2147483647 + 1` what it wraps to.
+  FOLD_SIDE_EFFECTS,
+} FoldAllow;
+
+/// Clang's EvaluateAsInt() outside of a constant expression, for a warning: without a diagnostic,
+/// failing if \p e has no value, or depends on one this host cannot compute. A
+/// `__builtin_constant_p` of what is not constant has none, but 0 if its operand may have side
+/// effects. What is found is kept for the evaluations for warnings after it (SemaConstMemo.c), so
+/// that asking for the operands of each operator of a chain costs linear time.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives the value, an integer.
+/// \return whether \p e folded.
+bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
+
+/// Clang's EvaluateAsRValue() and EvaluateAsFloat() there: as Sema_foldForWarning(), but for any
+/// arithmetic value.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives the value, no address.
+/// \return whether \p e has a value.
+bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
 
 /// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of

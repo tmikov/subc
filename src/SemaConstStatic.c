@@ -31,6 +31,7 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
   SemaConst_start(&ev, s);
   if (found) {
     ev.ignoreSideEffects = found->ignoreSideEffects;
+    ev.forWarning = found->forWarning;
     ev.sideEffects = found->sideEffects;
   }
   SemaConst_evaluate(&ev, e, &r);
@@ -41,6 +42,8 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
     ConstInitProblem problem = {
         .state = ev.state, .loc = ev.noteLoc, .usesConstantP = ev.usesConstantP};
     SemaConst_recordProblem(found, true, &problem);
+    // That of any operation, not only of the problem kept.
+    found->state.undefined = found->state.undefined || ev.state.undefined;
     found->sideEffects = ev.sideEffects;
   }
   if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects))
@@ -293,6 +296,7 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, const Evaluation *found, b
     Evaluation dropped;
     SemaConst_start(&dropped, s);
     dropped.ignoreSideEffects = found && found->ignoreSideEffects;
+    dropped.forWarning = found && found->forWarning;
     const Expr *literal;
     SMLoc loc = checkLeaf(s, &leaf, found ? &dropped : NULL, cacheValues, &literal);
     // Not walked, as it may have such updates too: it is a constant if it has a value.
@@ -413,11 +417,12 @@ void Sema_evaluateConstInit(Sema *s, Init *init) {
 static void evaluateWarnedInit(Sema *s, Init *init, bool cacheValues, ConstInitProblem *problem) {
   Evaluation warned;
   SemaConst_start(&warned, s);
-  warned.ignoreSideEffects = true;
+  warned.ignoreSideEffects = warned.forWarning = true;
   problem->hasWarnedValues = !checkInit(s, init, &warned, cacheValues);
   problem->skipsSideEffects = warned.sideEffects;
+  problem->warnedUndefined = warned.state.undefined;
   SemaConst_start(&warned, s);
-  warned.ignoreSideEffects = warned.sideEffects = true;
+  warned.ignoreSideEffects = warned.forWarning = warned.sideEffects = true;
   problem->hasWarnedValuesLater = problem->hasWarnedValues && !checkInit(s, init, &warned, false);
 }
 
@@ -445,6 +450,7 @@ const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cac
       .state = found.state, .loc = found.noteLoc, .usesConstantP = found.usesConstantP};
   if (!found.state.failed && !found.usesConstantP) {
     problem->hasWarnedValues = problem->hasWarnedValuesLater = true;
+    problem->warnedUndefined = found.state.undefined;
     return problem;
   }
   evaluateWarnedInit(s, init, cacheValues && found.state.failed, problem);

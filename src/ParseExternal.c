@@ -325,6 +325,7 @@ static void parseExternalDeclaration(Parser *p) {
 /// \param p The parser, after the declaration.
 static void resetDeclArena(Parser *p) {
   assert(p->sema_->cur == &p->declArena_ && "each place that sets another arena sets it back");
+  Sema_forgetWarnedValues(p->sema_);
   assert(Sema_isBetweenDeclarations(p->sema_) && "nothing of the declaration is open in sema");
   // The stacks whose items point to expressions.
   assert(!p->chunks_.used && !p->operands_.used && !p->prefixes_.used && "nor in the parser");
