@@ -8,8 +8,9 @@ definitions, arrays of variable length), statements and the whole expression gra
 (Clang's builtins, constant expressions, static initializers), with Clang's diagnostics and what it
 leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
 of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
-`not supported yet` (an error); Clang's warnings about empty bodies are missing.
-No code is generated.
+`not supported yet` (an error); of Clang's warnings that are on by default, those about comparisons,
+modifications that are not sequenced, enumerations in a `switch`, uses of deprecated declarations
+and `nonnull` are missing. No code is generated.
 
 ## Working directory
 
@@ -300,16 +301,18 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaStaticAssert.c` `_Static_assert`; the statements: `Stmt` (`Stmt.h`, `Stmt.c`: the statements
   of a body, nodes sized by kind in the arena of expressions, and the walk over them without
   recursion), `SemaStmt.c` (`SemaStmt.h`) the end of a full expression, used or not, conditions,
-  `return`, `break` and `continue`, `SemaSwitch.c` what a `switch` selects by, the constants of its
-  `case`s and those there twice, `SemaLabel.c` the labels of a function body, which are in no scope
-  (`Ident::label`), `SemaJump.c` the jumps of a body into the scope of an object or a typedef name
-  of variably modified type, or of an object with `cleanup` (each new kind of statement needs its
-  place there), `SemaFlow.c` (`SemaFlow.h`) what control comes to in a body, as Clang's graph of it
-  (its CFG) has it, in one walk in the order of execution (each new kind of statement or expression
-  needs its place there too), `SemaFlowCond.c` what
-  a condition is known to be before it runs (Clang's tryEvaluateBool()), `SemaFallthrough.c`
-  whether a label of a `switch` follows each annotation `fallthrough` (each new kind of statement
-  needs its place there too); the expressions, as typed
+  `return`, `break` and `continue`, `SemaStmtWarn.c` Clang's warnings about how a statement is
+  written: an assignment as a condition, `==` in extra parentheses, a `;` as a body on the line of
+  the `)`, a dangling `else`, a `switch` on a truth value (all given at once), `SemaSwitch.c` what a
+  `switch` selects by, the constants of its `case`s and those there twice, `SemaLabel.c` the labels
+  of a function body, which are in no scope (`Ident::label`), `SemaJump.c` the jumps of a body into
+  the scope of an object or a typedef name of variably modified type, or of an object with `cleanup`
+  (each new kind of statement needs its place there), `SemaFlow.c` (`SemaFlow.h`) what control comes
+  to in a body, as Clang's graph of it (its CFG) has it, in one walk in the order of execution (each
+  new kind of statement or expression needs its place there too), `SemaFlowCond.c` what a condition
+  is known to be before it runs (Clang's tryEvaluateBool()), `SemaFallthrough.c` whether a label of
+  a `switch` follows each annotation `fallthrough` (each new kind of statement needs its place there
+  too); the expressions, as typed
   trees of `Expr` (`Expr.h`, `Expr.c`, nodes sized by kind in the arena, implicit conversions as
   nodes; `ExprPrint.c` prints them as Clang's StmtPrinter, for diagnostics and type spellings):
   `SemaExpr.c` (declared in `SemaExpr.h`) literals and unary operators, `SemaExprTrait.c` `sizeof`
