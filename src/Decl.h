@@ -181,7 +181,9 @@ typedef struct DeclExtra {
   /// The attribute `deprecated` of the declaration (see Decl::deprecated), its own or that of an
   /// earlier declaration of the same entity: the message is its first argument (a string without
   /// bytes for none, see Attr_firstArg()), and Attr::loc where it is written. Of several of its own
-  /// it is the first one, as in Clang. NULL for none.
+  /// it is the first one in \c attrs, which sema takes, as Clang 18, in the order of the source,
+  /// but for a list right after a comma: it comes after the others of its declarator (of `int z, A
+  /// d B;` it is \c B). NULL for none.
   const struct Attr *deprecated;
   /// The same for `unavailable` (see Decl::unavailable).
   const struct Attr *unavailable;

@@ -190,10 +190,10 @@ static void testArguments(void) {
        "1 @1, (sizeof struct S) @sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8, 9, "
        "6))); }), 3 @3",
        ""},
-      {"__attribute__((nonnull(1, sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8 +))); "
-       "}), 3)))",
-       "1 @1, (sizeof struct S) @sizeof(struct S { int m __attribute__((annotate(\"b\", 7, 8 +))); "
-       "}), 3 @3",
+      {"__attribute__((nonnull(1, sizeof(struct S { int m "
+       "__attribute__((annotate(\"b\", 7, 8 +))); }), 3)))",
+       "1 @1, (sizeof struct S) @sizeof(struct S { int m "
+       "__attribute__((annotate(\"b\", 7, 8 +))); }), 3 @3",
        "error 1:86 expected expression"},
   };
   for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
@@ -317,10 +317,13 @@ static void expectAvailability(
   StringBuffer_done(&text);
 }
 
+/// An attribute list with `unavailable`.
+#define UNAVAILABLE(message) "__attribute__((unavailable(\"" message "\")))"
+
 /// `deprecated` and `unavailable` with their messages and places, on each kind of declaration, of
-/// several the first one; a later declaration has its own or that of an earlier one, and one after
-/// a definition neither. Clang 18 and 23 have these messages where the last declaration of `d` is
-/// used.
+/// several the first one that is taken; a later declaration has its own or that of an earlier one,
+/// and one after a definition neither. Clang 18 has these messages where the last declaration of
+/// `d` is used, and Clang 23 but where a comment says so.
 static void testAvailability(void) {
   static const struct {
     const char *src;
@@ -342,8 +345,36 @@ static void testAvailability(void) {
       // Several on one declaration.
       {"int d __attribute__((unavailable(\"a\"), unavailable(\"b\")));", NS_ORDINARY, NULL, "a"},
       {"int d __attribute__((deprecated(\"a\"), deprecated(\"b\")));", NS_ORDINARY, "a", NULL},
-      {"struct __attribute__((unavailable(\"a\"))) d { int m; } __attribute__((unavailable(\"b\")));",
+      {"struct __attribute__((unavailable(\"a\"))) d { int m; } "
+       "__attribute__((unavailable(\"b\")));",
        NS_TAG,
+       NULL,
+       "a"},
+      // Several lists on one declaration. After a comma Clang 18 takes those behind the declarator
+      // before the ones in front of it; Clang 23 has "a" in each of these rows but that with `*`.
+      {UNAVAILABLE("a") " int " UNAVAILABLE("b") " d " UNAVAILABLE("c") ";",
+       NS_ORDINARY,
+       NULL,
+       "a"},
+      {"int " UNAVAILABLE("a") " " UNAVAILABLE("b") " d;", NS_ORDINARY, NULL, "a"},
+      {"int d " UNAVAILABLE("a") " " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "a"},
+      {"int *" UNAVAILABLE("a") " d " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "a"},
+      {"void (" UNAVAILABLE("a") " d)(void) " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "a"},
+      {"int z, d " UNAVAILABLE("a") " " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "a"},
+      {"int z, " UNAVAILABLE("a") " " UNAVAILABLE("b") " d;", NS_ORDINARY, NULL, "a"},
+      {"int z, " UNAVAILABLE("a") " d " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "b"},
+      {"int z, " UNAVAILABLE("a") " d " UNAVAILABLE("b") " " UNAVAILABLE("c") ";",
+       NS_ORDINARY,
+       NULL,
+       "b"},
+      {"int z, " UNAVAILABLE("a") " *" UNAVAILABLE("b") " d " UNAVAILABLE("c") ";",
+       NS_ORDINARY,
+       NULL,
+       "b"},
+      {"void z(void), " UNAVAILABLE("a") " d(void) " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "b"},
+      {"typedef int z, " UNAVAILABLE("a") " d " UNAVAILABLE("b") ";", NS_ORDINARY, NULL, "b"},
+      {UNAVAILABLE("a") " int z, " UNAVAILABLE("b") " d " UNAVAILABLE("c") ";",
+       NS_ORDINARY,
        NULL,
        "a"},
       // Several declarations.
@@ -352,11 +383,13 @@ static void testAvailability(void) {
        NS_ORDINARY,
        NULL,
        "a"},
-      {"int d __attribute__((unavailable(\"a\"))); extern int d __attribute__((unavailable(\"b\")));",
+      {"int d __attribute__((unavailable(\"a\"))); "
+       "extern int d __attribute__((unavailable(\"b\")));",
        NS_ORDINARY,
        NULL,
        "b"},
-      {"int d __attribute__((unavailable(\"a\"))); extern int d __attribute__((deprecated(\"b\")));",
+      {"int d __attribute__((unavailable(\"a\"))); "
+       "extern int d __attribute__((deprecated(\"b\")));",
        NS_ORDINARY,
        "b",
        "a"},
