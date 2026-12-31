@@ -256,11 +256,11 @@ cmake --build cmake-build-debug --target gen-templates
   notes, gathered by `ConstEvalState`; `ConstComplex.c` the complex values, `ConstFloat.c`
   (declared in `ConstFloat.h`) the floating values, decoded into integers in the target's formats
   (`ConstFloat`), `ConstAddress.c` (`ConstAddress.h`) the address constants as Clang's evaluator
-  has them (a base, an offset, the path of members and elements to the subobject), their
-  arithmetic and comparisons, `ConstFormat.c` their texts in Clang's diagnostics,
-  `ConstValueInternal.h` what they share; a value of a format the host has no type of is unknown:
-  valid, not computed, except binary16 (`_Float16`), computed exactly through binary32 and
-  rounded once in integer code), `ConstFloatHost` (the host's floating arithmetic
+  has them (a base, perhaps a member of an object that is not known, an offset, the path of members
+  and elements to the subobject), their arithmetic and comparisons, `ConstFormat.c` their texts in
+  Clang's diagnostics, `ConstValueInternal.h` what they share; a value of a format the host has no
+  type of is unknown: valid, not computed, except binary16 (`_Float16`), computed exactly through
+  binary32 and rounded once in integer code), `ConstFloatHost` (the host's floating arithmetic
   on decoded values, a translation unit compiled apart, without contraction, LTO or fast-math),
   `FloatEnv` (a floating-point environment of subc's own around each host operation, the
   caller's and `errno` restored after it) and `ParseHostFloat` (floating literals in the target's
@@ -335,7 +335,12 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaConstRead.c` the reads of constant objects, compound literals and strings,
   `SemaConstBuiltin.c` the builtin calls the evaluator folds (bit operations, `fabs`, `fmax`, the
   classifications, `strcmp`, `memcmp`, the alignment builtins of addresses, the lock-free builtins),
-  `SemaConstCheck.c` each declaration context and the overflow warnings, `SemaConstStatic.c` static
+  `SemaConstObjectSize.c` `__builtin_object_size` (Clang's tryEvaluateBuiltinObjectSize()),
+  `SemaConstMemo.c` what the evaluations for warnings remember of the nodes, until the arena of
+  expressions is reset, `SemaConstCheck.c` each declaration context, the values warnings go by
+  (Sema_foldForWarning(), Sema_evaluateForWarning(): a new warning about a value asks these, not
+  Sema_foldConstant(), which is for where a constant is required) and the overflow warnings,
+  `SemaConstStatic.c` static
   initializers (Clang's isConstantInitializer()) and the values of constant objects,
   `SemaConstInit.c` the values of the nodes of an initializer, and what is left of an expression
   whose value later items with elided braces update, `SemaConstType.c` alignments and variably
@@ -349,11 +354,11 @@ cmake --build cmake-build-debug --target gen-templates
   of the source, with what each is to its parent (a part, never evaluated, not chosen), the one
   place to add those of a new kind to; the walk over them without recursion, and the bounds in a
   type as written. `SemaConst.c`, `SemaExprConv.c`, `SemaFlow.c`, `ExprPrint.c`, `InitDump.c` and
-  `Init_release()` have lists of their own, and say why), `DeclDump` (the text dump of the file-scope
-  declarations with their layouts and initializers and what their types evaluate (`bound`,
-  `typeof`), a test output of the driver; `InitDump.c` its initializers, `StmtDump` its function
-  bodies, `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `TreeDump` (the trees of
-  the
+  `Init_release()` have lists of their own, and say why), `DeclDump` (the text dump of the
+  file-scope declarations with their layouts and initializers and what their types evaluate
+  (`bound`, `typeof`), a test output of the driver; `InitDump.c` its initializers, `StmtDump` its
+  function bodies, `DeclDumpInternal.h` what `DeclDump.c` and `InitDump.c` share), `TreeDump` (the
+  trees of the
   bodies and the declarations as text, a line for each node, for a comparison with Clang's JSON
   AST, a test output of the driver; `TreeDump.h` documents the format, which a script reads: change
   both together; `TreeDump.c` the walk, statements and initializers, `TreeDumpDecl.c` declarations
