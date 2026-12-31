@@ -391,6 +391,10 @@ static void testBits(void) {
        "long double x = 0.0L;",
        TARGET_FLOAT_X87_EXTENDED,
        "00000000000000000000"},
+      {"x86_64-linux-gnu",
+       "long double x = 1.5L;",
+       TARGET_FLOAT_X87_EXTENDED,
+       "3fffc000000000000000"},
   };
   for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
     ParserFixture f;

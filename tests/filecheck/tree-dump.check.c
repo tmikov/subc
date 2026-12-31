@@ -261,7 +261,8 @@ void block(void) {
 // CHECK-NEXT: 3|VarDecl|name=l|type=struct Local|decl=14
 // CHECK-NEXT: 4|null
 
-// Literals and references.
+// Literals and references. The value of `1.5L` is unknown on a host without x87's format, and only
+// there: test_tree_dump.c has that.
 void primary(int n) {
   1u;
   0xffffffffffffffff;
@@ -296,7 +297,7 @@ void primary(int n) {
 // CHECK-NEXT: 2|CharacterLiteral|type=unsigned int|category=prvalue|value=100|prefix=U
 // CHECK-NEXT: 2|FloatingLiteral|type=float|category=prvalue|bits=3fc00000
 // CHECK-NEXT: 2|FloatingLiteral|type=double|category=prvalue|bits=3ff8000000000000
-// CHECK-NEXT: 2|FloatingLiteral|type=long double|category=prvalue|bits=3fffc000000000000000
+// CHECK-NEXT: 2|FloatingLiteral|type=long double|category=prvalue|bits={{(3fffc000000000000000|unknown)}}
 // CHECK-NEXT: 2|ImplicitCastExpr|type=char *|category=prvalue|cast=ArrayToPointerDecay
 // CHECK-NEXT: 3|StringLiteral|type=char[3]|category=lvalue|units=61 62
 // CHECK-NEXT: 2|ImplicitCastExpr|type=char *|category=prvalue|cast=ArrayToPointerDecay
