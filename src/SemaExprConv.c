@@ -521,12 +521,31 @@ static bool isCharType(QualType t) {
   return k == TY_CHAR || k == TY_SCHAR || k == TY_UCHAR;
 }
 
+/// Whether an integer value converted to another integer type is worth one of Clang's warnings that
+/// are off by default (`implicit conversion loses integer precision`, `implicit conversion changes
+/// signedness`): Clang says nothing else of it then.
+///
+/// \param s The state.
+/// \param e The value converted, its parentheses and implicit conversions looked through.
+/// \param tr The range of the type it is converted to, an enumeration type.
+/// \return whether it is.
+static bool hasOtherWarning(Sema *s, const Expr *e, IntRange tr) {
+  IntRange r = Sema_typeRange(s, canonicalUnqualified(e->type));
+  bool isEnum = QualType_kind(QualType_canonical(e->type)) == TY_ENUM;
+  if (r.width <= tr.width && isEnum)
+    return false;
+  r = Sema_exprRange(s, e, true, tr.width);
+  // The sign counts for an enumeration constant, which has an integer type.
+  return r.width > tr.width ||
+      (!isEnum && (tr.nonNegative ? !r.nonNegative : r.nonNegative && r.width == tr.width));
+}
+
 /// Clang's checks of an integer value converted to another integer type: a constant whose value
 /// changes (`implicit conversion from 'int' to 'char' changes value from 300 to 44`, also to a
 /// signed type of the same width from a non-negative value, unless it is written with a leading
 /// 0, nor to a character type directly in the braces of an initializer), and a value of
 /// an enumeration type converted to another (`implicit conversion from enumeration type 'enum E' to
-/// different enumeration type 'enum F'`).
+/// different enumeration type 'enum F'`), unless hasOtherWarning().
 ///
 /// \param s The state.
 /// \param e The value converted, its parentheses and implicit conversions looked through.
@@ -561,11 +580,18 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
   QualType st = enumCoercedType(e);
   if (QualType_kind(st) == TY_ENUM && QualType_kind(target) == TY_ENUM &&
       !QualType_isSame(canonicalUnqualified(st), target) && Sema_enumHasName(st) &&
-      Sema_enumHasName(target) && !Sema_isInSystemMacro(s, ctx)) {
+      Sema_enumHasName(target) && !Sema_isInSystemMacro(s, ctx) && !hasOtherWarning(s, e, tr)) {
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_append(&msg, "implicit conversion from enumeration type ");
-    QualType_printQuoted(st, &msg);
+    if (e->kind == EXPR_ENUM_CONST) {
+      // Not as a type that is written: the name of a typedef has no `enum` before it.
+      StringBuffer_pushBack(&msg, '\'');
+      QualType_printDesugared(st, &msg);
+      StringBuffer_pushBack(&msg, '\'');
+    } else {
+      QualType_printQuoted(st, &msg);
+    }
     StringBuffer_append(&msg, " to different enumeration type ");
     QualType_printQuoted(QualType_unqualified(t), &msg);
     SourceMgr_reportWarning(s->sm, Sema_exprLoc(e), WARN_ENUM_CONVERSION, "%s", msg.data);

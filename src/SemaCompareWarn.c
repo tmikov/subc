@@ -191,7 +191,7 @@ void Sema_warnFloatCompare(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, con
 // ---------------------------------------------------------------------------------------------
 // The range of the values of an expression
 
-/// A step of exprRange().
+/// A step of Sema_exprRange().
 typedef struct RangeStep {
   /// The expression.
   const Expr *e;
@@ -235,12 +235,15 @@ static IntRange joinRanges(IntRange a, IntRange b) {
 
 /// \param op A binary operator that combines the ranges of its operands: `&`, `+`, `-`, `*`, `%`,
 ///   `^` or `|`, or `&=`.
+/// \param approximate See Sema_exprRange().
 /// \param a The range of the left operand.
 /// \param b That of the right one.
 /// \return that of the result, before it is truncated.
-static IntRange combineRanges(ExprOp op, IntRange a, IntRange b) {
+static IntRange combineRanges(ExprOp op, bool approximate, IntRange a, IntRange b) {
   unsigned bits = valueBits(a) > valueBits(b) ? valueBits(a) : valueBits(b);
   bool nonNegative = a.nonNegative && b.nonNegative;
+  if (approximate && (op == EXPR_OP_ADD || op == EXPR_OP_SUB || op == EXPR_OP_MUL))
+    return joinRanges(a, b);
   switch (op) {
   case EXPR_OP_AND:
   case EXPR_OP_AND_ASSIGN: {
@@ -331,10 +334,12 @@ static bool narrowRange(Sema *s, const Expr *e, unsigned maxWidth, IntRange *r) 
 ///
 /// \param s The state.
 /// \param st The step.
+/// \param enough See Sema_exprRange().
 /// \param steps Receives the steps for its operands, and one to combine what they give.
 /// \param out Receives the range if none is needed.
 /// \return whether none is.
-static bool enterRange(Sema *s, RangeStep st, GrowableBuffer *steps, IntRange *out) {
+static bool
+enterRange(Sema *s, RangeStep st, unsigned enough, GrowableBuffer *steps, IntRange *out) {
   const Expr *e = st.e;
   const Expr *first = NULL, *second = NULL;
   unsigned width = st.maxWidth;
@@ -371,6 +376,8 @@ static bool enterRange(Sema *s, RangeStep st, GrowableBuffer *steps, IntRange *o
       }
       break;
     case EXPR_ASSIGN:
+      if (whole.width <= enough)
+        return true;
       if (e->u.assign.op == EXPR_OP_ASSIGN) {
         through = e->u.assign.rhs;
       } else if (e->u.assign.op == EXPR_OP_AND_ASSIGN) {
@@ -449,9 +456,10 @@ static bool enterRange(Sema *s, RangeStep st, GrowableBuffer *steps, IntRange *o
 ///
 /// \param s The state.
 /// \param st The step.
+/// \param approximate See Sema_exprRange().
 /// \param r The ranges of the operands.
 /// \return the range.
-static IntRange leaveRange(Sema *s, RangeStep st, const IntRange *r) {
+static IntRange leaveRange(Sema *s, RangeStep st, bool approximate, const IntRange *r) {
   const Expr *e = st.e;
   QualType type = partType(e->type);
   IntRange whole = Sema_typeRange(s, type), out = r[0];
@@ -469,7 +477,7 @@ static IntRange leaveRange(Sema *s, RangeStep st, const IntRange *r) {
       out.nonNegative = out.nonNegative && r[1].nonNegative;
     return out;
   }
-  out = combineRanges(op, r[0], r[1]);
+  out = combineRanges(op, approximate, r[0], r[1]);
   // The sign of a complex type is none for Clang.
   if (whole.nonNegative && QualType_kind(QualType_valueType(e->type)) != TY_COMPLEX)
     out.nonNegative = true;
@@ -478,15 +486,7 @@ static IntRange leaveRange(Sema *s, RangeStep st, const IntRange *r) {
   return out;
 }
 
-/// The values an expression may have as Clang's GetExprRange() finds them, for any that its
-/// operands may have: more than its type has for some (`1 << n` is as wide as `int` and not
-/// negative). Without recursion; it does not look into the operands of a comparison, `&&`, `||` or
-/// `!`, so that no node is looked at for two comparisons around it.
-///
-/// \param s The state.
-/// \param e An expression of integer type.
-/// \return their range.
-static IntRange exprRange(Sema *s, const Expr *e) {
+IntRange Sema_exprRange(Sema *s, const Expr *e, bool approximate, unsigned enough) {
   GrowableBuffer steps = {NULL, 0, 0}, results = {NULL, 0, 0};
   RangeStep st = {e, Sema_typeRange(s, partType(e->type)).width, false};
   IntRange r;
@@ -499,9 +499,9 @@ static IntRange exprRange(Sema *s, const Expr *e) {
           ? 1
           : 2;
       results.used -= count * sizeof(IntRange);
-      r = leaveRange(s, st, (const IntRange *)(results.data + results.used));
+      r = leaveRange(s, st, approximate, (const IntRange *)(results.data + results.used));
     } else {
-      done = enterRange(s, st, &steps, &r);
+      done = enterRange(s, st, enough, &steps, &r);
     }
     if (!steps.used)
       break;
@@ -679,10 +679,11 @@ void Sema_checkConstantCompare(Sema *s, const Expr *e) {
   if (verdict == RANGE_OPEN || (inRange && (!isTruth || isNamedConstant(s, constant))))
     return;
   // Clang goes by the values of the expression first, of which there may be more.
-  if (!isTruthOfOtherType &&
-      compareRange(exprRange(s, other), common.width, !common.nonNegative, op, value, &unused) ==
-          RANGE_OPEN)
-    return;
+  if (!isTruthOfOtherType) {
+    range = Sema_exprRange(s, other, false, 0);
+    if (compareRange(range, common.width, !common.nonNegative, op, value, &unused) == RANGE_OPEN)
+      return;
+  }
   char digits[INT128_DECIMAL_SIZE];
   Int128_toDecimal(value, !common.nonNegative, digits);
   StringBuffer text;

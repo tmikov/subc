@@ -118,7 +118,8 @@ typedef struct Evaluation {
   /// Whether the results of the nodes are kept for the evaluations after it that keep theirs, and
   /// taken from them (SemaConstMemo.c): those for warnings do, and those that only ask for an
   /// integer constant expression. A result taken has all of its fields, but of a node without a
-  /// value for a warning, whose integer-constant-expression status is then not known.
+  /// value for a warning, whose integer-constant-expression status is then not known. Of what is
+  /// recorded beside the results SemaConst_takeKept() says what is right after one was taken.
   bool keeps;
   /// Whether side effects may have been skipped so far, as Clang's HasSideEffects: the evaluation
   /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
@@ -557,8 +558,14 @@ bool SemaConst_foldBuiltin(
 
 /// The result of a node, if an evaluation before kept it (SemaConstMemo.c).
 ///
-/// \param ev The evaluation, with Evaluation::keeps; receives what the evaluation of the node
-///   records, too.
+/// Of what the evaluation of the node would record, ConstEvalState::undefined,
+/// Evaluation::sideEffects and Evaluation::passedNotComputed are recorded too. The rest is not to
+/// be read once a result was taken: ConstEvalState::failed is set for each node without a value,
+/// also where its evaluation records no failure; the problem (ConstEvalState::problem,
+/// Evaluation::noteLoc), Evaluation::usesConstantP and the count of guesses at a
+/// `__builtin_constant_p` (Sema::guessedConstantPs_) are as if there were nothing in the node.
+///
+/// \param ev The evaluation, with Evaluation::keeps.
 /// \param f The frame of the node, not started.
 /// \param r Receives its result.
 /// \return whether it was kept; otherwise nothing is done.

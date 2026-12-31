@@ -1005,6 +1005,21 @@ IntRange Sema_typeRange(Sema *s, QualType t);
 /// \return its range (Clang's GetValueRange(); SemaExprConv.c).
 IntRange Sema_valueRange(Int128 v, bool isSigned);
 
+/// The values an expression may have as Clang's GetExprRange() finds them, for any that its
+/// operands may have: more than its type has for some (`1 << n` is as wide as `int` and not
+/// negative). Without recursion; it does not look into the operands of a comparison, `&&`, `||` or
+/// `!`, so that no node is looked at for two comparisons around it (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param e An expression of integer type.
+/// \param approximate Whether the result of `+`, `-` and `*` is taken to be no wider than their
+///   operands, which is likely, but not certain.
+/// \param enough An assignment to an object of a type of no more bits than this has the range of
+///   the type, and is not looked into: for the conversion of the value of each assignment in a
+///   chain, which asks only whether there are more.
+/// \return their range.
+IntRange Sema_exprRange(Sema *s, const Expr *e, bool approximate, unsigned enough);
+
 /// Clang's Expr::isSameComparisonOperand(): whether two operands read one object. They are a name,
 /// members of one or elements, under the same implicit conversions, or an enumeration constant.
 /// Without recursion; the walk is over both in step, ends with the smaller one, and does not look

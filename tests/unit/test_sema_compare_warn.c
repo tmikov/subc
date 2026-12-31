@@ -121,7 +121,9 @@ static void checkTime(const char *what, int dimensions, const char *expr, size_t
   StringBuffer src;
   StringBuffer_init(&src);
   StringBuffer_append(
-      &src, "struct N { struct N *n, *a[2]; int v; } *p; int i, j; unsigned char c;\n");
+      &src,
+      "struct N { struct N *n, *a[2]; int v; } *p; int i, j; unsigned char c;\n"
+      "struct { enum N1 { N } n; enum W { W = 0x1ffffffff } w; enum S { S = -1 } s; } e;\n");
   if (dimensions) {
     StringBuffer_append(&src, "int m");
     for (int i = 0; i < dimensions; ++i)
@@ -230,6 +232,10 @@ static void testLong(void) {
   checkLong("a range of `?:`s", "300000000000 == (", "i ? i : ", COUNT, "i)", NULL, 1);
   checkLong("a range of `?:`s that are chosen", "300 == (", "0 ? i : ", COUNT, "c)", NULL, 0);
   checkLong("a range of assignments", "300 == (", "c = ", COUNT, "c)", NULL, 1);
+  // Conversions between enumerations, each of which asks for the range of the assignment in it.
+  checkLong(
+      "conversions to a narrower enumeration", "", "e.n = e.w = ", COUNT, "0", NULL, COUNT * 2 - 1);
+  checkLong("conversions of a sum", "", "e.s = i + e.w, e.n = e.s = ", COUNT, "0", NULL, COUNT);
   checkLong(
       "comparisons in the conditions of ranges",
       "",
