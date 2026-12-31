@@ -1118,8 +1118,9 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 /// whose value is known, `converting the result of '<<' to a boolean always evaluates to true`
 /// (`false`), and a conditional whose second and third operands are integer literals not both 0
 /// or 1, none of them 0: `converting the result of '?:' with integer constants to a boolean
-/// always evaluates to 'true'`. Parentheses and implicit conversions are looked through, a cast
-/// is not. Nothing is said of a condition without a value because of an error (see
+/// always evaluates to 'true'`. Parentheses and implicit conversions around the condition are
+/// looked through, a cast is not; those of the operands are not either: a literal, or `-` and one,
+/// is one only alone. Nothing is said of a condition without a value because of an error (see
 /// EXPR_FLAG_VALUE_UNKNOWN).
 ///
 /// \param s The state.

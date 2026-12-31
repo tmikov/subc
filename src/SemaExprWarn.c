@@ -108,7 +108,13 @@ void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
     ln = ln->u.cast.operand;
   if (ln->kind != EXPR_UNARY || ln->u.unary.op != EXPR_OP_LNOT)
     return;
-  if (Expr_hasFlag(rhs, EXPR_FLAG_BOOLEAN))
+  // An atomic object that `&` reads is no truth value for Clang, whatever its type: it asks before
+  // the object is read. Of a comparison it asks after that.
+  const Expr *right = rhs;
+  while (right->kind == EXPR_IMPLICIT_CAST)
+    right = right->u.cast.operand;
+  if (Expr_hasFlag(rhs, EXPR_FLAG_BOOLEAN) &&
+      !(op == EXPR_OP_AND && QualType_kind(right->type) == TY_ATOMIC))
     return;
   const Expr *sub = ln->u.unary.operand;
   while (sub->kind == EXPR_IMPLICIT_CAST)
@@ -272,6 +278,15 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   StringBuffer_done(&note);
 }
 
+/// \param e An operand of `<<` or `?:`.
+/// \return the integer literal it is, or the `-` of one, with neither a conversion nor parentheses
+///   (Clang's getIntegerLiteral()); NULL if it is something else.
+static const Expr *integerLiteral(const Expr *e) {
+  if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_MINUS)
+    e = e->u.unary.operand;
+  return e->kind == EXPR_INT_LITERAL ? e : NULL;
+}
+
 void Sema_warnCondition(Sema *s, const Expr *cond) {
   if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
     return;
@@ -314,9 +329,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
     return;
   }
   if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_SHL) {
-    const Expr *l = Expr_ignoreParenImpCasts(e->u.binary.lhs);
-    const Expr *r = Expr_ignoreParenImpCasts(e->u.binary.rhs);
-    if (l->kind != EXPR_INT_LITERAL)
+    const Expr *l = integerLiteral(e->u.binary.lhs), *r = integerLiteral(e->u.binary.rhs);
+    if (!l)
       return;
     if (Int128_isZero(l->u.intLiteral.value)) {
       SourceMgr_reportWarning(
@@ -327,7 +341,10 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
       return;
     }
     ConstValue v;
-    if (r->kind == EXPR_INT_LITERAL && !Int128_isNegative(r->u.intLiteral.value) &&
+    // Clang takes a count with the highest bit of its type for negative.
+    if (r &&
+        !Int128_isNegative(Int128_truncate(
+            r->u.intLiteral.value, TypeTable_intWidth(s->types, QualType_kind(r->type)), true)) &&
         Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v)) {
       SourceMgr_reportWarning(
           s->sm,
@@ -341,9 +358,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
   // The second operand of GNU `a ?: b` is no literal.
   if (e->kind != EXPR_CONDITIONAL)
     return;
-  const Expr *t = Expr_ignoreParenImpCasts(e->u.conditional.lhs);
-  const Expr *f = Expr_ignoreParenImpCasts(e->u.conditional.rhs);
-  if (t->kind != EXPR_INT_LITERAL || f->kind != EXPR_INT_LITERAL)
+  const Expr *t = integerLiteral(e->u.conditional.lhs), *f = integerLiteral(e->u.conditional.rhs);
+  if (!t || !f)
     return;
   Int128 tv = t->u.intLiteral.value, fv = f->u.intLiteral.value;
   Int128 one = Int128_fromS64(1);
