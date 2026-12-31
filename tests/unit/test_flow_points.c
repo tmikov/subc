@@ -1,6 +1,7 @@
 /// \file test_flow_points.c
 /// Unit tests for FlowPoints: what is reached by ways and by choices, back too; where two points
-/// meet; the ends of arms, in each other too, and a chain of any length in linear time.
+/// meet; the ends of the arms of forks, in each other too; and a chain of any length in linear
+/// time.
 
 #include "FlowPoints.h"
 
@@ -62,42 +63,74 @@ static void testJoin(void) {
   TEST_PASS();
 }
 
-/// Where arms end.
-static void testArms(void) {
+/// Where the arms of forks end.
+static void testForks(void) {
   FlowPoints p;
   FlowPoints_init(&p);
   FlowPoint at = FlowPoints_new(&p);
-  FlowArm outer = FlowPoints_openArm(&p, FlowPoints_choose(&p, at));
+  FlowPoint start = FlowPoints_openFork(&p, at, FlowPoints_choose(&p, at));
   FlowPoint next = FlowPoints_new(&p), loose = FlowPoints_new(&p);
-  FlowPoints_addWay(&p, outer.start, next);
+  FlowPoints_addWay(&p, start, next);
   FlowPoint chosen = FlowPoints_choose(&p, next);
-  TEST_ASSERT(FlowPoints_alwaysComesTo(&p, outer, outer.start), "its start");
-  TEST_ASSERT(FlowPoints_alwaysComesTo(&p, outer, next), "a way");
-  TEST_ASSERT(!FlowPoints_alwaysComesTo(&p, outer, chosen), "not by a choice");
-  TEST_ASSERT(!FlowPoints_alwaysComesTo(&p, outer, loose), "not without a way");
-  TEST_ASSERT(!FlowPoints_alwaysComesTo(&p, outer, at), "not back");
-  TEST_ASSERT(!FlowPoints_alwaysComesTo(&p, outer, POINT_NOWHERE), "not nowhere");
+  TEST_ASSERT(FlowPoints_baseOf(&p, start) == at, "its start");
+  TEST_ASSERT(FlowPoints_baseOf(&p, next) == at, "a way");
+  TEST_ASSERT(FlowPoints_baseOf(&p, chosen) == POINT_NOWHERE, "not by a choice");
+  TEST_ASSERT(FlowPoints_baseOf(&p, loose) == POINT_NOWHERE, "not without a way");
+  TEST_ASSERT(FlowPoints_baseOf(&p, at) == POINT_NOWHERE, "not back");
+  TEST_ASSERT(FlowPoints_baseOf(&p, POINT_NOWHERE) == POINT_NOWHERE, "not nowhere");
 
-  // One by a way, one by a choice: control always comes from the outer one to what it always comes
-  // to from the first.
-  FlowArm inner = FlowPoints_openArm(&p, next);
+  // A fork in the arm, the first arm of it by a way and the second one by a choice.
+  FlowPoint inner = FlowPoints_openFork(&p, next, next);
   FlowPoint end = FlowPoints_new(&p);
-  FlowPoints_addWay(&p, inner.start, end);
-  TEST_ASSERT(FlowPoints_alwaysComesTo(&p, inner, end), "the inner one");
-  FlowPoints_closeArm(&p, inner);
-  TEST_ASSERT(FlowPoints_alwaysComesTo(&p, outer, end), "the outer one, after it");
-  FlowArm second = FlowPoints_openArm(&p, chosen);
+  FlowPoints_addWay(&p, inner, end);
+  TEST_ASSERT(FlowPoints_baseOf(&p, end) == next, "the inner one");
+  FlowPoint second = FlowPoints_nextArm(&p, end, chosen);
   FlowPoint other = FlowPoints_new(&p);
-  FlowPoints_addWay(&p, second.start, other);
+  FlowPoints_addWay(&p, second, other);
+  TEST_ASSERT(FlowPoints_baseOf(&p, other) == next, "both arms come to their ends");
+  TEST_ASSERT(FlowPoints_baseOf(&p, end) == POINT_NOWHERE, "not to the end of the other arm");
   FlowPoint both = FlowPoints_join(&p, other, end);
-  FlowPoints_closeArm(&p, second);
-  TEST_ASSERT(!FlowPoints_alwaysComesTo(&p, outer, other), "not what is behind a choice");
-  TEST_ASSERT(FlowPoints_alwaysComesTo(&p, outer, both), "where the two meet");
-  FlowPoints_closeArm(&p, outer);
+  FlowPoints_closeFork(&p);
+  TEST_ASSERT(FlowPoints_baseOf(&p, end) == at, "the outer one, after it");
+  TEST_ASSERT(FlowPoints_baseOf(&p, other) == POINT_NOWHERE, "not what is behind a choice");
+  TEST_ASSERT(FlowPoints_baseOf(&p, both) == at, "where the two meet");
+
+  // The first arm that does not come to its end decides for both.
+  FlowPoints_openFork(&p, next, next);
+  second = FlowPoints_nextArm(&p, POINT_NOWHERE, chosen);
+  TEST_ASSERT(FlowPoints_baseOf(&p, second) == POINT_NOWHERE, "the first arm has no end");
+  FlowPoints_closeFork(&p);
+  FlowPoints_closeFork(&p);
 
   FlowPoints_addWay(&p, POINT_START, at);
   FlowPoints_follow(&p);
   TEST_ASSERT(FlowPoints_reach(&p, both) == REACHED_PERHAPS, "all of it is behind a choice");
+  FlowPoints_done(&p);
+  TEST_PASS();
+}
+
+/// Ways to the start of an open arm, from outside of all forks, from another arm and from the arm.
+static void testWayToStart(void) {
+  FlowPoints p;
+  FlowPoints_init(&p);
+  FlowPoint at = FlowPoints_new(&p);
+  FlowPoint outer = FlowPoints_openFork(&p, at, FlowPoints_choose(&p, at));
+  FlowPoint start = FlowPoints_openFork(&p, outer, FlowPoints_choose(&p, outer));
+  FlowPoint end = FlowPoints_new(&p);
+  FlowPoints_addWay(&p, start, end);
+  FlowPoints_addWay(&p, end, start);
+  FlowPoints_addWay(&p, outer, start);
+  FlowPoints_addWay(&p, POINT_START, start);
+  TEST_ASSERT(FlowPoints_baseOf(&p, start) == outer, "still its start");
+  TEST_ASSERT(FlowPoints_baseOf(&p, end) == outer, "still its end");
+  FlowPoints_closeFork(&p);
+  TEST_ASSERT(FlowPoints_baseOf(&p, outer) == at, "the outer one is open");
+  FlowPoints_addWay(&p, outer, start);
+  TEST_ASSERT(FlowPoints_baseOf(&p, end) == at, "a way to the start of a closed arm");
+  FlowPoints_closeFork(&p);
+  FlowPoints_follow(&p);
+  TEST_ASSERT(FlowPoints_reach(&p, at) == REACHED_NEVER, "nothing leads to the fork");
+  TEST_ASSERT(FlowPoints_reach(&p, end) == REACHED_SURELY, "the way to the start is one");
   FlowPoints_done(&p);
   TEST_PASS();
 }
@@ -108,18 +141,17 @@ static void testMany(void) {
   clock_t before = clock();
   FlowPoints p;
   FlowPoints_init(&p);
-  FlowArm outer = FlowPoints_openArm(&p, POINT_START);
-  FlowPoint at = outer.start;
+  FlowPoint at = FlowPoints_openFork(&p, POINT_START, POINT_START);
   bool always = true;
   for (int i = 0; i < COUNT; ++i) {
-    FlowArm arm = FlowPoints_openArm(&p, at);
+    FlowPoint start = FlowPoints_openFork(&p, POINT_START, at);
     at = FlowPoints_new(&p);
-    FlowPoints_addWay(&p, arm.start, at);
-    always = always && FlowPoints_alwaysComesTo(&p, arm, at);
-    FlowPoints_closeArm(&p, arm);
+    FlowPoints_addWay(&p, start, at);
+    always = always && FlowPoints_baseOf(&p, at) == POINT_START;
+    FlowPoints_closeFork(&p);
   }
-  always = always && FlowPoints_alwaysComesTo(&p, outer, at);
-  FlowPoints_closeArm(&p, outer);
+  always = always && FlowPoints_baseOf(&p, at) == POINT_START;
+  FlowPoints_closeFork(&p);
   FlowPoints_follow(&p);
   double seconds = (double)(clock() - before) / CLOCKS_PER_SEC;
   printf("  %d arms: %.3f s\n", (int)COUNT, seconds);
@@ -133,7 +165,8 @@ static void testMany(void) {
 int test_flow_points_main(void) {
   testReach();
   testJoin();
-  testArms();
+  testForks();
+  testWayToStart();
   testMany();
   return 0;
 }

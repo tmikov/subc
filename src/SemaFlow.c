@@ -18,7 +18,7 @@
 ///
 /// A condition may be a constant for Clang whose value subc does not know (FLOW_NOT_COMPUTED). One
 /// of the two ways is excluded then, and the walk cannot tell which: both are choices. What is
-/// behind one of them is not said to be reached; what is behind both is (FlowFork).
+/// behind one of them is not said to be reached; what is behind both is.
 ///
 /// What Clang's graph does not contain is not walked and stays FLOW_NOT_MET: the operand of
 /// `sizeof`, but the bounds of a type name that is an array; the parts of `_Generic` and
@@ -64,8 +64,8 @@ typedef struct FlowFrame {
   FrameKind kind;
   /// FRAME_LOGICAL: whether it leads on in two ways.
   bool isRouted;
-  /// FRAME_LOGICAL, FRAME_CONDITIONAL and `if`: whether the last one of Walk::forks is that of the
-  /// left operand or the condition.
+  /// FRAME_LOGICAL, FRAME_CONDITIONAL and `if`: whether the left operand or the condition is not
+  /// known, so that what is walked is in a fork of Walk::points.
   bool hasFork;
   /// A loop: the start of each round.
   FlowPoint head;
@@ -93,16 +93,6 @@ typedef struct FlowSwitch {
   FlowPoint toDefault;
 } FlowSwitch;
 
-/// A condition that is always true or always false, and nobody knows which, while the parts of its
-/// node after it are walked: the ways out of it are choices. The part after the one is an arm, then
-/// that after the other.
-typedef struct FlowFork {
-  /// From where control comes to one of the two ways for certain; POINT_NOWHERE if from nowhere.
-  FlowPoint base;
-  /// The arm that is walked.
-  FlowArm arm;
-} FlowFork;
-
 /// The state of a walk.
 typedef struct Walk {
   /// The state of sema.
@@ -120,8 +110,6 @@ typedef struct Walk {
   GrowableBuffer frames;
   /// The `switch`es being walked, FlowSwitch, the innermost last.
   GrowableBuffer switches;
-  /// The conditions that are not known around the nodes being walked, FlowFork, the innermost last.
-  GrowableBuffer forks;
   /// The points and the ways between them.
   FlowPoints points;
   /// Where the walk is.
@@ -255,18 +243,8 @@ static void splitBy(Walk *w, const Expr *e) {
 /// \param f The frame of the node, of which FlowFrame::hasFork is set.
 static void enterFirstArm(Walk *w, FlowFrame *f) {
   f->hasFork = w->isFork;
-  if (!w->isFork)
-    return;
-  FlowFork fork = {w->base, FlowPoints_openArm(&w->points, w->at)};
-  GrowableBuffer_append(&w->forks, &fork, sizeof(fork));
-  w->at = fork.arm.start;
-}
-
-/// \param w The walk.
-/// \return the innermost fork.
-static FlowFork *innermostFork(Walk *w) {
-  assert(w->forks.used && "a node with a fork");
-  return (FlowFork *)(void *)(w->forks.data + w->forks.used) - 1;
+  if (w->isFork)
+    w->at = FlowPoints_openFork(&w->points, w->base, w->at);
 }
 
 /// Go on with the other part, once the first one was walked.
@@ -277,15 +255,7 @@ static FlowFork *innermostFork(Walk *w) {
 static void enterSecondArm(Walk *w, FlowFrame *f) {
   FlowPoint otherwise = f->after;
   f->after = w->at;
-  w->at = otherwise;
-  if (!f->hasFork)
-    return;
-  FlowFork *fork = innermostFork(w);
-  if (!FlowPoints_alwaysComesTo(&w->points, fork->arm, f->after))
-    fork->base = POINT_NOWHERE;
-  FlowPoints_closeArm(&w->points, fork->arm);
-  fork->arm = FlowPoints_openArm(&w->points, w->at);
-  w->at = fork->arm.start;
+  w->at = f->hasFork ? FlowPoints_nextArm(&w->points, f->after, otherwise) : otherwise;
 }
 
 /// Leave the node, once both parts were walked.
@@ -297,12 +267,10 @@ static void leaveArms(Walk *w, const FlowFrame *f) {
   w->at = join(w, end, f->after);
   if (!f->hasFork)
     return;
-  const FlowFork *fork = innermostFork(w);
   // Where control comes out of both, it does not matter which one it takes.
-  if (FlowPoints_alwaysComesTo(&w->points, fork->arm, end))
-    FlowPoints_addWay(&w->points, fork->base, w->at);
-  FlowPoints_closeArm(&w->points, fork->arm);
-  w->forks.used -= sizeof(FlowFork);
+  FlowPoint base = FlowPoints_baseOf(&w->points, end);
+  FlowPoints_closeFork(&w->points);
+  FlowPoints_addWay(&w->points, base, w->at);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -612,13 +580,11 @@ static bool stepLogical(Walk *w, FlowFrame *f) {
   if (f->hasFork) {
     // Control comes to one of the ways out if it comes to the end of the right operand whenever it
     // comes to the start, and to the one that both operands lead to if it always may from there.
-    const FlowFork *fork = innermostFork(w);
-    if (FlowPoints_alwaysComesTo(&w->points, fork->arm, ofRight))
-      FlowPoints_addWay(&w->points, fork->base, *both);
-    w->base = FlowPoints_alwaysComesTo(&w->points, fork->arm, w->base) ? fork->base : POINT_NOWHERE;
+    FlowPoint baseOfBoth = FlowPoints_baseOf(&w->points, ofRight);
+    w->base = FlowPoints_baseOf(&w->points, w->base);
     w->isFork = true;
-    FlowPoints_closeArm(&w->points, fork->arm);
-    w->forks.used -= sizeof(FlowFork);
+    FlowPoints_closeFork(&w->points);
+    FlowPoints_addWay(&w->points, baseOfBoth, *both);
   }
   if (!f->isRouted) {
     w->at = join(w, w->onTrue, w->onFalse);
@@ -1093,7 +1059,6 @@ void Sema_analyzeFlow(
       *frameAt(&w, top) = f;
     }
   }
-  assert(!w.forks.used && "each was left");
   FlowPoints_follow(&w.points);
   finishMarks(&w);
   result->reachesEnd = isReached(&w, w.at);
@@ -1101,7 +1066,6 @@ void Sema_analyzeFlow(
   FlowTruths_done(&w.truths);
   GrowableBuffer_done(&w.frames);
   GrowableBuffer_done(&w.switches);
-  GrowableBuffer_done(&w.forks);
   FlowPoints_done(&w.points);
   UintptrVoidTable_done(&w.labels);
   UintptrVoidTable_done(&w.shared);

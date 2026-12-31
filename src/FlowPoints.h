@@ -8,8 +8,8 @@
 /// A way leads on whenever control is at its start. A choice does not: it is one of the ways out of
 /// a condition that is always true or always false when nobody knows which. So a point is reached
 /// for certain by ways alone, and perhaps by choices too. Where both ways out of such a condition
-/// meet again control comes in any case: to see that, each of the two is an arm
-/// (FlowPoints_openArm()) until it is known where it ends.
+/// meet again control comes in any case: to see that, what is behind each of the two is an arm of a
+/// fork (FlowPoints_openFork()) until it is known where it ends.
 
 #include "GrowableBuffer.h"
 
@@ -41,15 +41,9 @@ typedef struct FlowPoints {
   GrowableBuffer points_;
   /// The ways and choices (FlowWay).
   GrowableBuffer ways_;
+  /// The open forks (FlowFork), the innermost last.
+  GrowableBuffer forks_;
 } FlowPoints;
-
-/// One of the two ways out of a condition, while it is walked.
-typedef struct FlowArm {
-  /// Its start: a point of its own.
-  FlowPoint start;
-  /// Where control comes to it from.
-  FlowPoint from;
-} FlowArm;
 
 /// \param p The points to initialize: POINT_NOWHERE and POINT_START.
 void FlowPoints_init(FlowPoints *p);
@@ -64,6 +58,10 @@ void FlowPoints_done(FlowPoints *p);
 FlowPoint FlowPoints_new(FlowPoints *p);
 
 /// Add a way.
+///
+/// One to the start of an open arm counts for FlowPoints_follow() as any other. While the arm is
+/// open it changes nothing in what FlowPoints_baseOf() says: that is asked of what control comes to
+/// from the start, wherever it comes to the start from.
 ///
 /// \param p The points.
 /// \param from Where it starts; from POINT_NOWHERE there is none.
@@ -83,25 +81,35 @@ FlowPoint FlowPoints_choose(FlowPoints *p, FlowPoint from);
 /// \return the point where the ways from the two meet.
 FlowPoint FlowPoints_join(FlowPoints *p, FlowPoint a, FlowPoint b);
 
-/// Start an arm. Arms are closed in the reverse order.
+/// Open a fork, what is behind the two ways out of a condition, and the first arm of it. Forks are
+/// closed in the reverse order.
 ///
 /// \param p The points.
-/// \param from Where control comes to it from; POINT_NOWHERE if it never does.
-/// \return the arm; the walk goes on at its start.
-FlowArm FlowPoints_openArm(FlowPoints *p, FlowPoint from);
+/// \param base From where control comes to one of the two ways for certain; POINT_NOWHERE if from
+///   nowhere.
+/// \param from The way that the arm is behind; POINT_NOWHERE if control never takes it.
+/// \return the start of the arm, a point of its own, where the walk goes on.
+FlowPoint FlowPoints_openFork(FlowPoints *p, FlowPoint base, FlowPoint from);
 
 /// \param p The points.
-/// \param arm The arm opened last.
-/// \param end Where the walk came to in it.
-/// \return whether control always comes to \p end once it is in the arm, and that is known. It is
-///   not said of an end that control comes to from outside of the arm in any case.
-bool FlowPoints_alwaysComesTo(FlowPoints *p, FlowArm arm, FlowPoint end);
+/// \param end Where the walk came to in the open arm of the innermost fork.
+/// \return the base of the fork, if control always comes to \p end once it is in the arm, and the
+///   end of the first arm is come to in the same way, if this is the second one: from there control
+///   comes to the ends for certain. Otherwise, or if that is not known, POINT_NOWHERE.
+FlowPoint FlowPoints_baseOf(FlowPoints *p, FlowPoint end);
 
-/// End the arm opened last.
+/// Close the first arm of the innermost fork and open the second one.
 ///
 /// \param p The points.
-/// \param arm The arm.
-void FlowPoints_closeArm(FlowPoints *p, FlowArm arm);
+/// \param end Where the walk is at the end of the first arm.
+/// \param from The way that the second arm is behind, as with FlowPoints_openFork().
+/// \return the start of the second arm.
+FlowPoint FlowPoints_nextArm(FlowPoints *p, FlowPoint end, FlowPoint from);
+
+/// Close the innermost fork.
+///
+/// \param p The points.
+void FlowPoints_closeFork(FlowPoints *p);
 
 /// Follow the ways, then the choices, from the start of the function. Nothing is added after it.
 ///

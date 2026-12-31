@@ -35,6 +35,17 @@ typedef struct FlowWay {
   bool isChoice;
 } FlowWay;
 
+/// A fork that is open.
+typedef struct FlowFork {
+  /// From where control comes to the end of each arm so far for certain; POINT_NOWHERE if from
+  /// nowhere.
+  FlowPoint base;
+  /// The start of the open arm.
+  FlowPoint start;
+  /// The way that the arm is behind.
+  FlowPoint from;
+} FlowFork;
+
 /// \param p The points.
 /// \param point A point.
 /// \return what is known of it, valid until the next one is made.
@@ -69,6 +80,7 @@ void FlowPoints_init(FlowPoints *p) {
 void FlowPoints_done(FlowPoints *p) {
   GrowableBuffer_done(&p->points_);
   GrowableBuffer_done(&p->ways_);
+  GrowableBuffer_done(&p->forks_);
 }
 
 FlowPoint FlowPoints_new(FlowPoints *p) {
@@ -96,7 +108,10 @@ void FlowPoints_addWay(FlowPoints *p, FlowPoint from, FlowPoint to) {
   add(p, from, to, false);
   FlowPoint root = rootOf(p, to);
   FlowPoint other = rootOf(p, from);
-  // An arm that was opened before is closed after; POINT_START comes before all.
+  // The start of an open arm keeps itself. An arm that was opened before is closed after;
+  // POINT_START comes before all.
+  if (root == to)
+    return;
   if (root == POINT_NOWHERE || (other != POINT_NOWHERE && other < root))
     stateOf(p, to)->root = other;
 }
@@ -120,24 +135,63 @@ FlowPoint FlowPoints_join(FlowPoints *p, FlowPoint a, FlowPoint b) {
   return both;
 }
 
-FlowArm FlowPoints_openArm(FlowPoints *p, FlowPoint from) {
-  FlowArm arm = {FlowPoints_new(p), from};
+/// Open an arm.
+///
+/// \param p The points.
+/// \param fork The fork; its start and the way to it are set.
+/// \param from The way that the arm is behind.
+/// \return its start.
+static FlowPoint openArm(FlowPoints *p, FlowFork *fork, FlowPoint from) {
+  fork->start = FlowPoints_new(p);
+  fork->from = from;
   if (from != POINT_NOWHERE)
-    add(p, from, arm.start, false);
-  stateOf(p, arm.start)->root = arm.start;
-  return arm;
+    add(p, from, fork->start, false);
+  stateOf(p, fork->start)->root = fork->start;
+  return fork->start;
 }
 
-bool FlowPoints_alwaysComesTo(FlowPoints *p, FlowArm arm, FlowPoint end) {
-  return rootOf(p, end) == arm.start;
+/// Close the open arm of a fork.
+///
+/// \param p The points.
+/// \param fork The fork.
+static void closeArm(FlowPoints *p, const FlowFork *fork) {
+  assert(stateOf(p, fork->start)->root == fork->start && "an open arm");
+  stateOf(p, fork->start)->root = rootOf(p, fork->from);
 }
 
-void FlowPoints_closeArm(FlowPoints *p, FlowArm arm) {
-  assert(stateOf(p, arm.start)->root == arm.start && "an open arm");
-  stateOf(p, arm.start)->root = rootOf(p, arm.from);
+/// \param p The points.
+/// \return the innermost fork.
+static FlowFork *innermostFork(FlowPoints *p) {
+  assert(p->forks_.used && "an open fork");
+  return (FlowFork *)(void *)(p->forks_.data + p->forks_.used) - 1;
+}
+
+FlowPoint FlowPoints_openFork(FlowPoints *p, FlowPoint base, FlowPoint from) {
+  FlowFork fork = {base, POINT_NOWHERE, POINT_NOWHERE};
+  openArm(p, &fork, from);
+  GrowableBuffer_append(&p->forks_, &fork, sizeof(fork));
+  return fork.start;
+}
+
+FlowPoint FlowPoints_baseOf(FlowPoints *p, FlowPoint end) {
+  const FlowFork *fork = innermostFork(p);
+  return rootOf(p, end) == fork->start ? fork->base : POINT_NOWHERE;
+}
+
+FlowPoint FlowPoints_nextArm(FlowPoints *p, FlowPoint end, FlowPoint from) {
+  FlowFork *fork = innermostFork(p);
+  fork->base = FlowPoints_baseOf(p, end);
+  closeArm(p, fork);
+  return openArm(p, fork, from);
+}
+
+void FlowPoints_closeFork(FlowPoints *p) {
+  closeArm(p, innermostFork(p));
+  p->forks_.used -= sizeof(FlowFork);
 }
 
 void FlowPoints_follow(FlowPoints *p) {
+  assert(!p->forks_.used && "each fork was closed");
   // The points reached whose ways are still to be followed, and those that a choice leads to.
   GrowableBuffer left, chosen;
   GrowableBuffer_init(&left, 16 * sizeof(FlowPoint));
