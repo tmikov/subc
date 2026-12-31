@@ -213,6 +213,17 @@ int callsAgain(void) { return !never(); }
 // CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-1]]:32: warning: nonnull function call 'never()' will evaluate to 'true' on first encounter{{$}}
 // CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-3]]:18: note: declared 'returns_nonnull' here{{$}}
 
+// A parameter assigned to before the body, in the bound of another one.
+NONNULL void inBound(int *p, int a[(p = &n, 1)]) {
+  if (p)
+// CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-1]]:7: warning: nonnull parameter 'p' will evaluate to 'true' on first encounter{{$}}
+// CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-3]]:1: note: declared 'nonnull' here{{$}}
+    return;
+  p = 0;
+  if (p)
+    return;
+}
+
 // A null pointer returned.
 int *returned(void) RETURNS {
 // CHECK-NEXT: {{^}}{{.*}}nonnull-truth.check.c:[[@LINE-1]]:21: warning: GCC does not allow 'returns_nonnull' attribute in this position on a function definition{{$}}

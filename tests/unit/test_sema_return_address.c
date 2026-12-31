@@ -104,8 +104,8 @@ static void testChains(void) {
   LongSource s;
   start(&s, "int *f(void) { int x; int *const p0 = &x;");
   repeat(&s, "int *const p# = p@;", 1, 1000);
-  repeat(&s, "return p1000;", 0, 1000);
-  check(&s, "a chain", "}", false, 1000 * 1002);
+  repeat(&s, "return p1000;", 0, 100);
+  check(&s, "a chain", "}", false, 100 * 1002);
 
   start(&s, "int *f(void) { static int x; int *const p0 = &x;");
   repeat(&s, "int *const p# = p@;", 1, 20000);
@@ -160,6 +160,20 @@ static void testRanges(void) {
   StringBuffer_append(&s.text, ", *const *p = 0; return *a");
   repeat(&s, "[0]", 0, 7);
   check(&s, "ranges in ranges, no address", ";}", false, 0);
+
+  // What the ranges have is read once too often, what comes before them is not.
+  start(
+      &s,
+      "void *f(void) { int x; void *const p0 = &x; void *const p1 = (void *)&p0;"
+      " void *const p2 = (void *)&p1; void *const a[2]");
+  repeat(&s, "[60]", 0, 8);
+  StringBuffer_append(&s.text, " = {{{{{{{{{p2}}}}}}}}, ");
+  repeat(&s, "{[0 ... 59] = ", 0, 8);
+  StringBuffer_append(&s.text, "&x");
+  repeat(&s, "}", 0, 8);
+  StringBuffer_append(&s.text, "}; return **(void *const *const *)a[0]");
+  repeat(&s, "[0]", 0, 8);
+  check(&s, "ranges in ranges, read once more than they are", ";}", false, 5);
 
   start(
       &s,

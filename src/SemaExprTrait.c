@@ -244,10 +244,9 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
 
 /// \param t The type that a `sizeof` measures.
 /// \return the size that Clang's getTypeSize() gives it: 0 for `void`, a function type and an array
-///   of variable length.
+///   of variable length, which have no constant size.
 static uint64_t constantSize(QualType t) {
-  TypeKind k = QualType_kind(t);
-  return k == TY_VOID || k == TY_FUNCTION || QualType_isVariableArray(t) ? 0 : QualType_sizeOf(t);
+  return QualType_hasConstantSize(t) && !QualType_isTooLarge(t) ? QualType_sizeOf(t) : 0;
 }
 
 /// \param e A `sizeof`.
@@ -262,6 +261,11 @@ void Sema_warnSizeofDivision(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *
     return;
   const Expr *measured = Expr_ignoreParensAndSelections(lhs->u.trait.argExpr);
   QualType left = measured->type, right = measuredType(rhs);
+  // As in Clang nothing is said of a type that depends on an error, as that of a selection does
+  // when what it goes by has one.
+  QualType divisor = rhs->u.trait.isType ? rhs->u.trait.argType : rhs->u.trait.argExpr->type;
+  if (Sema_typeHasError(lhs->u.trait.argExpr->type) || Sema_typeHasError(divisor))
+    return;
   TypeKind kind = QualType_kind(left);
   DiagnosticInfo notes[2] = {{.kind = DIAG_KIND_NOTE}, {.kind = DIAG_KIND_NOTE}};
   WarningID id;

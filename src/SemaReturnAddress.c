@@ -78,8 +78,6 @@ typedef struct Task {
   unsigned reads;
   /// TASK_INIT, TASK_END: how many elements in a row have the initializer.
   unsigned times;
-  /// TASK_END: Search::levels before the initializer.
-  uint32_t outerLevels;
   /// TASK_VALUE, TASK_LVALUE: the expression.
   const Expr *expr;
   /// The others: the initializer.
@@ -100,8 +98,6 @@ typedef struct Search {
   VarSizeVector tasks;
   /// The addresses found (StackAddress), without those that lead nowhere.
   VarSizeVector found;
-  /// The bits of StackAddress::levels of those found since the last TASK_END began.
-  uint32_t levels;
   /// Whether \c shared and \c spans are initialized: once an initializer is shared.
   bool hasShared;
   /// The initializers that are shared and done: the index in \c spans, plus 1.
@@ -116,7 +112,6 @@ typedef struct Search {
 
 /// \param w The search to begin.
 static void Search_init(Search *w) {
-  w->levels = 0;
   w->hasShared = false;
   VarSizeVector_initInline(&w->tasks, sizeof(Task), w->inlineTasks, INLINE_TASKS);
   VarSizeVector_initInline(&w->found, sizeof(StackAddress), w->inlineFound, INLINE_FOUND);
@@ -143,8 +138,17 @@ static void pushTask(Search *w, Task t) {
 static void pushFound(Search *w, StackAddress a) {
   if (!a.levels)
     return;
-  w->levels |= a.levels;
   *(StackAddress *)VarSizeVector_pushBack(&w->found) = a;
+}
+
+/// \param w The search.
+/// \param begin The index of an address found.
+/// \return the bits of StackAddress::levels of that one and of all after it.
+static uint32_t levelsFrom(const Search *w, size_t begin) {
+  uint32_t levels = 0;
+  for (size_t i = begin; i < w->found.size; ++i)
+    levels |= ((const StackAddress *)w->found.data)[i].levels;
+  return levels;
 }
 
 /// Note a name that the search has come to.
@@ -294,9 +298,7 @@ static bool isSharedDone(Search *w, const Task *t) {
   Task end = *t;
   end.kind = TASK_END;
   end.next = w->found.size;
-  end.outerLevels = w->levels;
   pushTask(w, end);
-  w->levels = 0;
   return false;
 }
 
@@ -306,13 +308,13 @@ static bool isSharedDone(Search *w, const Task *t) {
 /// \param w The search.
 /// \param t Its TASK_END.
 static void endShared(Search *w, const Task *t) {
-  StackAddress a = {.levels = w->levels, .begin = (size_t)t->next, .end = w->found.size};
+  size_t begin = (size_t)t->next;
+  StackAddress a = {.levels = levelsFrom(w, begin), .begin = begin, .end = w->found.size};
   *(StackAddress *)VarSizeVector_pushBack(&w->spans) = a;
   UintptrVoidTable_set(&w->shared, (uintptr_t)t->init, (void *)(uintptr_t)w->spans.size);
   a.times = t->times - 1;
   if (a.times)
     pushFound(w, a);
-  w->levels |= t->outerLevels;
 }
 
 /// \param t A type.
@@ -386,10 +388,10 @@ void Sema_findInitAddresses(Sema *s, Decl *decl) {
   Search_init(&w);
   pushTask(&w, (Task){.kind = TASK_INIT, .init = decl->u.var.init, .times = 1});
   searchAll(&w);
-  if (w.levels) {
+  if (w.found.size) {
     size_t size = w.found.size * sizeof(StackAddress);
     struct StackAddresses *a = BumpAlloc_alloc(s->alloc, sizeof(struct StackAddresses) + size);
-    a->levels = w.levels;
+    a->levels = levelsFrom(&w, 0);
     a->count = w.found.size;
     memcpy(a->items, w.found.data, size);
     decl->u.var.addresses = a;
@@ -497,7 +499,7 @@ void Sema_checkReturnedAddress(Sema *s, const Expr *value) {
   Search_init(&w);
   pushTask(&w, (Task){.kind = TASK_VALUE, .expr = value});
   searchAll(&w);
-  if (w.levels & 1)
+  if (levelsFrom(&w, 0) & 1)
     reportAddresses(s, &w.found);
   Search_done(&w);
 }

@@ -15,10 +15,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// \param t A type.
-/// \return its canonical form, unqualified.
-static QualType canonicalUnqualified(QualType t) {
-  return QualType_unqualified(QualType_canonical(t));
+/// \param a A type with a constant size.
+/// \param b Another one.
+/// \return whether they are the same type but for the qualifiers, for an array those of the
+///   elements of the innermost ones (Clang's hasSameUnqualifiedType()).
+static bool isSameUnqualified(QualType a, QualType b) {
+  while (QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
+    if (ArrayType_size(a) != ArrayType_size(b))
+      return false;
+    a = ArrayType_element(a);
+    b = ArrayType_element(b);
+  }
+  return QualType_isSame(
+      QualType_unqualified(QualType_canonical(a)), QualType_unqualified(QualType_canonical(b)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -138,10 +147,11 @@ void Sema_checkSentinel(
 }
 
 /// \param t A type.
-/// \return whether it is an array of constant bound with a size.
+/// \return whether it is an array of constant bound with a size: not one of arrays of variable
+///   length, which is of variable length as a whole for Clang.
 static bool isConstantArray(QualType t) {
   return QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_CONSTANT &&
-      QualType_isComplete(t) && !QualType_isTooLarge(t);
+      QualType_hasConstantSize(t) && !QualType_isTooLarge(t);
 }
 
 void Sema_checkStaticArrayArgument(Sema *s, const Decl *param, const Expr *arg, SMLoc loc) {
@@ -161,7 +171,7 @@ void Sema_checkStaticArrayArgument(Sema *s, const Decl *param, const Expr *arg, 
       goto done;
     QualType wanted = ArrayType_element(array), element = ArrayType_element(given);
     // As in Clang the numbers are cut off to 32 bits.
-    if (QualType_isSame(canonicalUnqualified(wanted), canonicalUnqualified(element))) {
+    if (isSameUnqualified(wanted, element)) {
       uint64_t has = ArrayType_size(given), needs = ArrayType_size(array);
       if (has >= needs)
         goto done;

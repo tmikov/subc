@@ -251,6 +251,9 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
     f->resultType = FunctionType_returnAsWritten(fn->type);
   for (const Decl *d = fn; f->isExternalInline && d && !f->hasStorageClass; d = d->prev)
     f->hasStorageClass = (d->storage & (SC_EXTERN | SC_STATIC)) != 0;
+  // What a bound among the parameters assigned is not of the body.
+  for (size_t i = 0; i < fn->u.function.paramCount; ++i)
+    fn->u.function.params[i]->u.param.isModified = false;
   s->function = f;
   f->around_ = Sema_enterContext(s, EVAL_PLACE_BODY);
 }
