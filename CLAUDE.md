@@ -332,10 +332,14 @@ cmake --build cmake-build-debug --target gen-templates
   that call, fold or declare them; the constant evaluator: `SemaConst.c` the walk (Clang's
   CheckICE() and values, no recursion), `SemaConstUnknown.c` whether a node has a value at all,
   where one this host cannot compute decides it, `SemaConstAddress.c` lvalues and addresses,
-  `SemaConstRead.c` the reads of constant objects, compound literals and strings,
+  `SemaConstRead.c` the reads of constant objects, compound literals and strings (the initializer of
+  a compound literal is evaluated once in each `ConstMode`, as Clang evaluates it with what reads
+  it),
   `SemaConstBuiltin.c` the builtin calls the evaluator folds (bit operations, `fabs`, `fmax`, the
   classifications, `strcmp`, `memcmp`, the alignment builtins of addresses, the lock-free builtins),
-  `SemaConstObjectSize.c` `__builtin_object_size` (Clang's tryEvaluateBuiltinObjectSize()),
+  `SemaConstObjectSize.c` `__builtin_object_size` (Clang's tryEvaluateBuiltinObjectSize()), and the
+  table of the builtin functions that Clang folds and subc does not: one that is folded from now on
+  is to leave it,
   `SemaConstMemo.c` what the evaluations for warnings remember of the nodes, until the arena of
   expressions is reset, `SemaConstCheck.c` each declaration context, the values warnings go by
   (Sema_foldForWarning(), Sema_evaluateForWarning(): a new warning about a value asks these, not
