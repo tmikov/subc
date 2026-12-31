@@ -89,15 +89,23 @@ static bool checkUnrollHint(Sema *s, const Attr *a) {
 /// \param a The attribute.
 /// \param stmt The attributes with it, of kind STMT_ATTRIBUTED.
 /// \param body The statement.
+/// \param target The innermost `switch` around it, or NULL.
 /// \return whether the attribute stays on it.
-static bool takeStmtAttr(Sema *s, const Attr *a, const Stmt *stmt, const Stmt *body) {
+static bool
+takeStmtAttr(Sema *s, const Attr *a, const Stmt *stmt, const Stmt *body, const Stmt *target) {
   if (!checkStmtAttr(s, a, stmtOn(body)))
     return false;
   const char *name = a->name->name->str.data;
   switch (a->kind) {
   case ATTR_FALLTHROUGH:
-    if (body->kind == STMT_NULL)
+    if (body->kind == STMT_NULL && target) {
+      s->function->hasFallthrough = true;
       return true;
+    }
+    if (body->kind == STMT_NULL) {
+      SourceMgr_reportError(s->sm, a->loc, "fallthrough annotation is outside switch statement");
+      return false;
+    }
     SourceMgr_reportError(
         s->sm, a->loc, "'%s' attribute is only allowed on empty statements", name);
     SourceMgr_reportNote(s->sm, stmt->range.end, "did you forget ';'?");
@@ -131,12 +139,12 @@ static bool takeStmtAttr(Sema *s, const Attr *a, const Stmt *stmt, const Stmt *b
   }
 }
 
-Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body) {
+Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body, const Stmt *target) {
   AttrList kept;
   AttrList_init(&kept);
   for (Attr *a = stmt->u.attributed.attrs, *next; a; a = next) {
     next = a->next;
-    if (takeStmtAttr(s, a, stmt, body))
+    if (takeStmtAttr(s, a, stmt, body, target))
       AttrList_append(&kept, a);
   }
   if (!kept.first)

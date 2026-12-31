@@ -21,8 +21,6 @@ WARNING_KIND(WARN_UNUSED_VARIABLE, WARNING)
 WARNING_KIND(WARN_IMPLICIT_CONVERSION, WARNING)
 /// Function without prototype
 WARNING_KIND(WARN_MISSING_PROTOTYPE, WARNING)
-/// Missing return statement
-WARNING_KIND(WARN_MISSING_RETURN, WARNING)
 /// Code that cannot be reached
 WARNING_KIND(WARN_UNREACHABLE_CODE, WARNING)
 /// Comparison between signed and unsigned
@@ -306,6 +304,12 @@ WARNING_KIND(WARN_GNU_POINTER_ARITH, EXTENSION)
 WARNING_KIND(WARN_ADDRESS_OF_VOID, EXTENSION)
 /// `non-void function 'f' should return a value`, `void function 'f' should not return a value`.
 WARNING_KIND(WARN_RETURN_MISMATCH, DEFAULT_ERROR)
+/// `non-void function does not return a value`, `non-void function does not return a value in all
+/// control paths`.
+WARNING_KIND(WARN_MISSING_RETURN, WARNING)
+/// `function 'f' declared 'noreturn' should not return`, `function declared 'noreturn' should not
+/// return`.
+WARNING_KIND(WARN_INVALID_NORETURN, WARNING)
 /// `void function 'f' should not return void expression`.
 WARNING_KIND(WARN_RETURN_VOID_EXPRESSION, EXTENSION)
 /// `ISO C does not allow indirection on operand of type 'T'` (Clang's -Wvoid-ptr-dereference).

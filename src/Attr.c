@@ -144,6 +144,12 @@ const Attr *AttrList_find(const AttrList *list, AttrKind kind) {
   return NULL;
 }
 
+bool Attr_hasNoReturn(const Attr *a) {
+  while (a && (a->kind != ATTR_NORETURN || a->argCount))
+    a = a->next;
+  return a != NULL;
+}
+
 bool AttrList_hasRejected(const AttrList *list) {
   for (const Attr *a = list->first; a; a = a->next) {
     if (a->info && a->info->action == ATTR_REJECT && a->kind != ATTR_MS_STRUCT)

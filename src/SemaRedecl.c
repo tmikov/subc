@@ -307,6 +307,9 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
   case ATTR_WARN_UNUSED_RESULT:
     d->warnUnusedResult = false;
     break;
+  case ATTR_CLEANUP:
+    d->extra->cleanup = NULL;
+    break;
   default:
     // `mode` has changed the type, which stays.
     break;

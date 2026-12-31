@@ -117,4 +117,17 @@ void DiagRecorder_replayItems(
     DiagItemHandler handler,
     void *context);
 
+/// Give each item of a record to \p handler once, in order, however many times over and at how many
+/// places the record holds it (stopping early when the SourceMgr is silenced after a fatal error).
+///
+/// \param r The recorder.
+/// \param record The record (must not be NULL).
+/// \param handler Called with each item; it must not record anything.
+/// \param context Its context.
+void DiagRecorder_visitItems(
+    DiagRecorder *r,
+    const DiagRecord *record,
+    DiagItemHandler handler,
+    void *context);
+
 #endif // DIAG_RECORDER_H

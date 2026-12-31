@@ -2,8 +2,8 @@
 #define SEMASTMT_H
 
 /// \file SemaStmt.h
-/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c, SemaAttrStmt.c) and the bodies
-/// they are in (SemaFunction.c).
+/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c, SemaJump.c, SemaAttrStmt.c) and
+/// the bodies they are in (SemaFunction.c).
 ///
 /// The parser makes the nodes of the statements that others are in, since they have their address
 /// before what is in them is parsed (see Stmt.h), and hands sema the expressions: each full
@@ -46,7 +46,14 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 /// the function (Decl::u.function.body). Its labels are checked (see Sema_finishLabels()), then
 /// that it has a prototype: of a definition with an identifier list, or with `()` after such a one,
 /// Clang warns that it has none, and of the declaration before it if that has none either, unless
-/// the definition was warned of where it was declared. There is no current function any more.
+/// the definition was warned of where it was declared; then the jumps in it (see
+/// Sema_checkJumps()), and the warnings are given that waited for the end of the body, but for
+/// those about what control never comes to (see Sema_analyzeFlow()). There is no current function
+/// any more. At last, unless an error came before, it is reported at the `}` that control comes to
+/// it: of a function that returns a value, but for `main`, `non-void function does not return a
+/// value`, with `in all control paths` if a `return` or a call that does not return is reached; of
+/// one with `_Noreturn` or the attribute `noreturn`, `function declared 'noreturn' should not
+/// return`; then the annotations `fallthrough` are checked (see Sema_checkFallthrough()).
 ///
 /// \param s The state (must not be NULL).
 /// \param body The body, or NULL if nothing is left of it.
@@ -162,7 +169,8 @@ bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e);
 /// should return a value`, an error by default; with one in a function that returns none, `void
 /// function 'f' should not return a value`, an error by default, the value converted to `void`, or
 /// for one of type `void` the extension `void function 'f' should not return void expression`; all
-/// at the `return`.
+/// at the `return`. Before those, in a function declared not to return the warning `function 'f'
+/// declared 'noreturn' should not return` there.
 ///
 /// \param s The state, in a function body (must not be NULL).
 /// \param range From the `return` to the end of its value; the caller adds the `;`.
@@ -309,6 +317,26 @@ Stmt *Sema_actOnGoto(Sema *s, SMRange range, Decl *label);
 bool Sema_finishLabels(Sema *s);
 
 // ---------------------------------------------------------------------------------------------
+// Jumps into scopes (SemaJump.c)
+
+/// \param d A declaration in a block or in a `for`, valid or not, its type and its attributes
+///   there.
+/// \return whether a jump must not enter its scope: that of an object or a typedef name of variably
+///   modified type (C11 6.8.6.1p1, 6.8.4.2p2), or of an object with the attribute `cleanup`.
+bool Sema_makesJumpScope(const Decl *d);
+
+/// Report the jumps of a function body that enter such a scope, as Clang does: `cannot jump from
+/// this goto statement to its label` at the `goto`, `cannot jump from switch statement to this case
+/// label` at each such `case` and `default`; each with a note at the name of every declaration
+/// whose scope it enters, the innermost first: `jump bypasses initialization of variable length
+/// array` for an object, `... of VLA typedef`, `... of variable with __attribute__((cleanup))`. The
+/// last jump comes first, a `goto` or a `switch`, and of a `switch` its last label.
+///
+/// \param s The state, after Sema_finishLabels() (must not be NULL).
+/// \param body The statements of the function, complete (must not be NULL).
+void Sema_checkJumps(Sema *s, const Stmt *body);
+
+// ---------------------------------------------------------------------------------------------
 // Attributes (SemaAttrStmt.c)
 
 /// Take the attributes of a statement once it is parsed, each as Clang's ProcessStmtAttribute()
@@ -318,8 +346,9 @@ bool Sema_finishLabels(Sema *s);
 ///   statement`; one that is for other statements `'x' attribute only applies to ...`; the number
 ///   of its arguments is checked (see Sema_checkAttrArgCount());
 /// - `fallthrough` on a `case` or a `default` is `'fallthrough' attribute is only allowed on empty
-///   statements` with the note `did you forget ';'?`; it is not checked here that a label of a
-///   `switch` follows;
+///   statements` with the note `did you forget ';'?`; on an empty statement outside of a `switch`
+///   the error `fallthrough annotation is outside switch statement` (that a label follows is for
+///   Sema_checkFallthrough());
 /// - `noinline` and `always_inline` are `attribute is ignored on this statement as it only applies
 ///   to functions; use '[[clang::noinline]]' on statements`;
 /// - `nomerge` on a statement without a call is `'nomerge' attribute is ignored because there
@@ -332,7 +361,21 @@ bool Sema_finishLabels(Sema *s);
 /// \param stmt The attributes, a statement of kind STMT_ATTRIBUTED without its statement (must not
 ///   be NULL).
 /// \param body The statement they are on (must not be NULL).
+/// \param target The innermost `switch` around it, or NULL.
 /// \return \p stmt, with the statement and the attributes that stay; or \p body if none does.
-Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body);
+Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body, const Stmt *target);
+
+/// Report the annotations `__attribute__((fallthrough));` of a function body that are not right
+/// before a label of a `switch` (SemaFallthrough.c): the error `fallthrough annotation does not
+/// directly precede switch label` at each one from which no way leads to a `case` or a `default`
+/// over nothing but `;`, blocks, `do`, the ends of `if`s and `switch`es, declarations of no object
+/// and labels with a name, but for a label right on that `case` or `default` (`L: case 1:`), as in
+/// Clang. They are in the order of the source, Clang 18's up to eight of them. One that control
+/// never comes to, even if it comes to each label of a `switch`, is not reported (Clang does, of
+/// some).
+///
+/// \param s The state (must not be NULL).
+/// \param body The statements of the function, complete and without an error (must not be NULL).
+void Sema_checkFallthrough(Sema *s, const Stmt *body);
 
 #endif // SEMASTMT_H

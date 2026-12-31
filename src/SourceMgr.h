@@ -292,6 +292,9 @@ struct SourceMgr {
   unsigned int warningCount_;
   /// Number of fatal errors reported.
   unsigned int fatalCount_;
+  /// Whether an error keeps the program from being compiled (see
+  /// SourceMgr_hasUncompilableError()).
+  bool uncompilable_;
 
   /// Custom diagnostic handler (NULL for the default rendering).
   DiagnosticHandler diagnosticHandler_;
@@ -565,6 +568,12 @@ void SourceMgr_setPedantic(SourceMgr *sm, bool warn, bool errors);
 /// \param ignore Whether the warnings are dropped
 void SourceMgr_setIgnoreAllWarnings(SourceMgr *sm, bool ignore);
 
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc A location (as for SourceMgr_isInSystemHeader())
+/// \return whether every warning at \p loc is dropped: by -w, or because it is in a system header
+///   whose warnings are not reported
+bool SourceMgr_dropsWarningsAt(const SourceMgr *sm, SMLoc loc);
+
 /// Enter `__extension__`: until the matching SourceMgr_popExtensionsSilenced(), every
 /// WARN_KIND_EXTENSION is dropped, whatever its state. The calls nest.
 ///
@@ -764,6 +773,14 @@ unsigned int SourceMgr_getWarningCount(const SourceMgr *sm);
 /// \return true if errors or fatal errors have been reported, including those dropped by the
 ///   diagnostic limit
 bool SourceMgr_hasErrors(const SourceMgr *sm);
+
+/// Check if the program cannot be compiled, as Clang's hasUncompilableErrorOccurred() does: after
+/// that it analyses no function, and withholds no warning of one.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \return whether an error was reported that keeps the program from being compiled: any but those
+///   that only `-pedantic-errors`, or WARN_STATE_ERROR, makes of a warning
+bool SourceMgr_hasUncompilableError(const SourceMgr *sm);
 
 /// Set the error limit: when an error is reported after \p limit errors and fatal errors, the
 /// fatal error "too many errors emitted, stopping now" takes its place, and nothing is reported

@@ -99,6 +99,8 @@ typedef struct Type {
       bool variadic;
       /// Whether it has a prototype.
       bool prototyped;
+      /// Whether a call of it does not return (see Type_isNoReturn()).
+      bool noReturn;
     } function;
     /// TY_STRUCT, TY_UNION and TY_ENUM.
     struct {

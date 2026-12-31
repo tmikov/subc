@@ -216,6 +216,38 @@ static bool isStringToCharPointer(const Expr *arg, QualType param) {
   }
 }
 
+/// \param arg The argument, converted (see Sema_defaultConversion()).
+/// \return whether it is a function designator. As that is no lvalue in C, Clang's
+///   IsStandardConversion() finds no conversion to a pointer, not even to one to its own type: it
+///   is judged by the rules of assignment alone, so that a pointer to another compatible type is as
+///   good.
+static bool isFunctionDesignator(const Expr *arg) {
+  const Expr *e = Expr_ignoreParens(arg);
+  return e->kind == EXPR_IMPLICIT_CAST && e->u.cast.castKind == CAST_FUNCTION_TO_POINTER_DECAY;
+}
+
+/// The implicit conversion that the constraints of assignment alone allow, where Clang finds no
+/// other.
+///
+/// \param s The state.
+/// \param c The conversion, its types known; receives its rank.
+static void rankAsAssignment(Sema *s, ArgConversion *c) {
+  c->second = SECOND_OTHER;
+  CastKind kind;
+  switch (Sema_assignmentConstraints(s, c->target, c->middle, &kind)) {
+  case ASSIGN_COMPATIBLE:
+    c->rank = RANK_C_ONLY;
+    break;
+  case ASSIGN_DISCARDS_QUALIFIERS:
+  case ASSIGN_INCOMPATIBLE_POINTER:
+  case ASSIGN_INCOMPATIBLE_POINTER_SIGN:
+    c->rank = RANK_INCOMPATIBLE_POINTER;
+    break;
+  default:
+    break;
+  }
+}
+
 /// \param s The state.
 /// \param arg The argument, converted (see Sema_defaultConversion()).
 /// \param param The parameter's type.
@@ -231,6 +263,10 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   c.middle = a;
   c.target = p;
   TypeKind ak = QualType_kind(a), pk = QualType_kind(p);
+  if (isFunctionDesignator(arg)) {
+    rankAsAssignment(s, &c);
+    return c;
+  }
   if (QualType_isSame(a, p)) {
     c.rank = RANK_EXACT;
     if (isStringToCharPointer(arg, p)) {
@@ -304,19 +340,7 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
     }
     return c;
   }
-  CastKind kind;
-  switch (Sema_assignmentConstraints(s, p, a, &kind)) {
-  case ASSIGN_COMPATIBLE:
-    c.rank = RANK_C_ONLY;
-    break;
-  case ASSIGN_DISCARDS_QUALIFIERS:
-  case ASSIGN_INCOMPATIBLE_POINTER:
-  case ASSIGN_INCOMPATIBLE_POINTER_SIGN:
-    c.rank = RANK_INCOMPATIBLE_POINTER;
-    break;
-  default:
-    break;
-  }
+  rankAsAssignment(s, &c);
   return c;
 }
 
@@ -463,7 +487,7 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
     const Expr *own = arg;
     while (own->kind == EXPR_IMPLICIT_CAST)
       own = own->u.cast.operand;
-    QualType from = own->type, to = FunctionType_param(fn, c->badArg);
+    QualType from = own->type, to = FunctionType_paramAsWritten(fn, c->badArg);
     QualType pointee = QualType_kind(from) == TY_POINTER ? PointerType_pointee(from) : from;
     TypeKind k = QualType_kind(pointee);
     bool incomplete = k == TY_VOID || (k != TY_FUNCTION && !QualType_isComplete(pointee));

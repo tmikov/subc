@@ -289,8 +289,7 @@ COMPILER_NEVER_INLINE void Parser_keepVisible(Parser *p, DeclChunk *c) {
 /// \param br The `(`.
 /// \param firstAttrs GNU attributes written after the `(`, which belong to the first parameter;
 ///   NULL for none. With them, `)` right after is Clang's `argument required after attribute`.
-static void
-parseFunctionParams(Parser *p, const Declarator *d, ParserBracket *br, AttrList *firstAttrs) {
+static void parseFunctionParams(Parser *p, Declarator *d, ParserBracket *br, AttrList *firstAttrs) {
   DeclChunk c;
   memset(&c, 0, sizeof(c));
   c.kind = CHUNK_FUNCTION;
@@ -352,6 +351,8 @@ parseFunctionParams(Parser *p, const Declarator *d, ParserBracket *br, AttrList 
   }
   c.u.function.paramCount = count;
   c.u.function.prototyped = count != 0 || c.u.function.variadic;
+  c.u.function.noReturn = d->noReturn;
+  d->noReturn = false;
   ParserStack_truncate(&p->params_, base, sizeof(Decl *));
   c.end = p->prevEnd_;
   ParserStack_push(&p->chunks_, &c, sizeof(c));
@@ -362,7 +363,7 @@ parseFunctionParams(Parser *p, const Declarator *d, ParserBracket *br, AttrList 
 ///
 /// \param p The parser.
 /// \param d The declarator.
-static void parseFunctionSuffix(Parser *p, const Declarator *d) {
+static void parseFunctionSuffix(Parser *p, Declarator *d) {
   ParserBracket br;
   if (Parser_openBracket(p, &br))
     parseFunctionParams(p, d, &br, NULL);
@@ -389,6 +390,7 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
     d->grouped = true;
     parseDeclaratorLevel(p, d);
     Parser_closeBracket(p, &br);
+    d->noReturn = d->noReturn || Attr_hasNoReturn(attrs.first);
     AttrList_appendList(&d->chunkAttrs, &attrs);
     return;
   }
@@ -523,20 +525,29 @@ static void parsePointers(Parser *p, Declarator *d) {
     c.kind = CHUNK_POINTER;
     c.u.pointer.block = Parser_kind(p) == TOK_CARET;
     c.loc = Parser_consume(p).start;
+    const Attr *last = d->chunkAttrs.last;
     c.u.pointer.quals = parseTypeQualifiers(p, d, NULL, &c.u.pointer.atomic);
+    c.u.pointer.noReturn = Attr_hasNoReturn(last ? last->next : d->chunkAttrs.first);
     c.end = p->prevEnd_;
     ParserStack_push(&p->pointers_, &c, sizeof(c));
   }
 }
 
 /// Move the pointers from \p from on the stack of pointers to the stack of derivations, the
-/// last written first.
+/// last written first. An attribute `noreturn` after one of them waits for the function derivation
+/// that the pointer is to (see Declarator::noReturn).
 ///
 /// \param p The parser.
+/// \param d The declarator.
 /// \param from Where they start on the stack of pointers.
-static void pushPointers(Parser *p, size_t from) {
-  for (size_t i = ParserStack_count(&p->pointers_, sizeof(DeclChunk)); i-- > from;)
-    ParserStack_push(&p->chunks_, &((DeclChunk *)p->pointers_.data)[i], sizeof(DeclChunk));
+static void pushPointers(Parser *p, Declarator *d, size_t from) {
+  for (size_t i = ParserStack_count(&p->pointers_, sizeof(DeclChunk)); i-- > from;) {
+    DeclChunk *c = &((DeclChunk *)p->pointers_.data)[i];
+    bool noReturn = d->noReturn || c->u.pointer.noReturn;
+    c->u.pointer.noReturn = noReturn && c->u.pointer.atomic;
+    d->noReturn = noReturn && !c->u.pointer.atomic;
+    ParserStack_push(&p->chunks_, c, sizeof(DeclChunk));
+  }
   ParserStack_truncate(&p->pointers_, from, sizeof(DeclChunk));
 }
 
@@ -566,10 +577,10 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
   }
   if (named)
     parseDirectDeclarator(p, d);
-  pushPointers(p, outer);
+  pushPointers(p, d, outer);
   if (misplacedEnd > misplaced)
     finishMisplacedBrackets(p, d, misplaced, misplacedEnd);
-  pushPointers(p, base);
+  pushPointers(p, d, base);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -615,7 +626,7 @@ TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type)
   bool malformed = (ds->invalid && !ds->typeHasError) || d->invalid;
   Parser_finishDeclarator(p, d, tn->base);
   QualType base = Sema_declSpecToType(p->sema_, ds, d->nameRange.start, &d->invalid);
-  *type = Sema_typeForDeclarator(p->sema_, base, d);
+  *type = Sema_typeForDeclarator(p->sema_, ds, base, d);
   Sema_checkTypeNameAttrs(p->sema_, ds, d, *type);
   Parser_popChunks(p, tn->base);
   // A type subc cannot represent (see ATTR_REJECT).

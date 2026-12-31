@@ -136,16 +136,16 @@ static void testUndeclaredBuiltinMarks(void) {
       "x86_64-linux-gnu",
       "int f(void) { return __builtin_abs(1) + __builtin_ffs(1); } void g(void) { exit(1); }");
   TEST_ASSERT(ParserFixture_lookup(&f, "__builtin_abs")->isConst, "__builtin_abs");
-  TEST_ASSERT(!ParserFixture_lookup(&f, "__builtin_abs")->noreturn, "it returns");
+  TEST_ASSERT(!Type_isNoReturn(ParserFixture_lookup(&f, "__builtin_abs")->type.type), "it returns");
   TEST_ASSERT(!ParserFixture_lookup(&f, "exit")->isConst, "exit");
-  TEST_ASSERT(ParserFixture_lookup(&f, "exit")->noreturn, "it does not return");
+  TEST_ASSERT(Type_isNoReturn(ParserFixture_lookup(&f, "exit")->type.type), "it does not return");
   ParserFixture_done(&f);
   TEST_PASS();
 }
 
-/// Which declarations of a function that does not return have the mark: those of the builtin, as in
-/// Clang, but no other function of the name.
-static void testNoreturnMarks(void) {
+/// Which declarations of a function have `noreturn` in its type: those with the name of a builtin
+/// that has it, as in Clang even with another type, but not a `static` one.
+static void testNoreturnTypes(void) {
   static const struct {
     const char *src;
     const char *name;
@@ -159,17 +159,19 @@ static void testNoreturnMarks(void) {
       {"void f(void) { exit(1); } void exit(int);", "exit", true},
       {"void puts(void); void exit(int); int f(void) { void exit(int); return 0; }", "exit", true},
       {"static void exit(int);", "exit", false},
-      {"void exit(long);", "exit", false},
-      {"int abort(void);", "abort", false},
+      {"void exit(long);", "exit", true},
+      {"int abort(void);", "abort", true},
       {"unsigned long strlen(const char *);", "strlen", false},
       {"void f(void) __attribute__((noreturn)); void f(void);", "f", true},
+      {"void f(short) __attribute__((noreturn)); void f(a) short a; { }", "f", true},
       {"void f(void);", "f", false},
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
     parse(&f, "x86_64-linux-gnu", kCases[i].src);
-    TEST_ASSERT(
-        ParserFixture_lookup(&f, kCases[i].name)->noreturn == kCases[i].noreturn, kCases[i].src);
+    const Decl *d = ParserFixture_lookup(&f, kCases[i].name);
+    TEST_ASSERT(Type_isNoReturn(d->type.type) == kCases[i].noreturn, kCases[i].src);
+    TEST_ASSERT(!d->noreturn, "no `_Noreturn`");
     ParserFixture_done(&f);
   }
   TEST_PASS();
@@ -557,7 +559,7 @@ int test_sema_attr_main(void) {
   testTagMark();
   testBuiltinMarks();
   testUndeclaredBuiltinMarks();
-  testNoreturnMarks();
+  testNoreturnTypes();
   testCleanup();
   testUsed();
   testEntityDefinition();

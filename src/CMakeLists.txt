@@ -56,6 +56,7 @@ add_library(c99core STATIC
     TypeAtomic.c
     TypeBuiltin.c
     TypeCompat.c
+    TypeNoReturn.c
     TypePrint.c
     TypeSize.c
     Attr.c
@@ -95,6 +96,9 @@ add_library(c99core STATIC
     SemaExprWarn.c
     SemaSideEffects.c
     SemaField.c
+    SemaFallthrough.c
+    SemaFlow.c
+    SemaFlowCond.c
     SemaFunction.c
     SemaDecl.c
     SemaDeclSpec.c
@@ -108,6 +112,7 @@ add_library(c99core STATIC
     SemaStmt.c
     SemaSwitch.c
     SemaLabel.c
+    SemaJump.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c

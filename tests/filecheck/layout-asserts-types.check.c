@@ -172,7 +172,7 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: extern __typeof__(void (int, int (*)[2][*], int (*)[2][*], int (*)[*][3])) mixed; /* type mixed */
 // CHECK-NEXT: extern __typeof__(prototype) prototype; /* name prototype: void (struct OnlyHere *) */
 // CHECK-NEXT: extern __typeof__(void (struct S *, ST, Inc *, enum E, UE)) again; /* type again */
-// CHECK-NEXT: extern __typeof__(void (int)) exit_; /* type exit_ */
+// CHECK-NEXT: extern __typeof__(void (int)) exit_; /* type exit_: void (int) __attribute__((noreturn)) */
 // CHECK-NEXT: extern __typeof__(const char *const [4]) tab; /* type tab */
 // CHECK-NEXT: extern __typeof__(const size_t[3]) sizes; /* type sizes */
 // CHECK-NEXT: extern __typeof__(volatile int) vi; /* type vi */

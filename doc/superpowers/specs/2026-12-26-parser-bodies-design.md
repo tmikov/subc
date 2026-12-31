@@ -243,7 +243,9 @@ reached. By walks over the tree:
   an error, Clang does no analysis: it gives those warnings unconditionally and no warning of a
   missing `return`, and so does subc. The walk covers
   constant conditions, `&&`, `||`, `?:`, loops without an end, `switch`, `noreturn` calls, and
-  `goto` by repeating until nothing changes. It must give Clang's answers; Clang's come from its
+  `goto`: it goes over the body once and notes the points control can be at and the ways between
+  them, which are then followed from the start (repeating the walk until nothing changes took time
+  that grew with the square of the labels). It must give Clang's answers; Clang's come from its
   graph, so generated functions are compared with Clang.
 
 ### Statement warnings

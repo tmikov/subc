@@ -73,6 +73,7 @@ void SourceMgr_init(SourceMgr *sm) {
   sm->extensionsSilenced_ = 0;
   sm->errorLimit_ = 0;
   sm->errorLimitReached_ = false;
+  sm->uncompilable_ = false;
   sm->fatalReported_ = false;
   sm->silenced_ = false;
   sm->lastDropped_ = false;
@@ -172,6 +173,12 @@ void SourceMgr_setPedantic(SourceMgr *sm, bool warn, bool errors) {
 void SourceMgr_setIgnoreAllWarnings(SourceMgr *sm, bool ignore) {
   assert(sm != NULL && "sm cannot be NULL");
   sm->ignoreAllWarnings_ = ignore;
+}
+
+bool SourceMgr_dropsWarningsAt(const SourceMgr *sm, SMLoc loc) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return sm->ignoreAllWarnings_ ||
+      (!sm->systemHeaderWarnings_ && SourceMgr_isInSystemHeader(sm, loc));
 }
 
 void SourceMgr_pushExtensionsSilenced(SourceMgr *sm) {
@@ -315,6 +322,11 @@ unsigned int SourceMgr_getWarningCount(const SourceMgr *sm) {
 bool SourceMgr_hasErrors(const SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
   return sm->errorCount_ != 0 || sm->fatalCount_ != 0;
+}
+
+bool SourceMgr_hasUncompilableError(const SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return sm->uncompilable_;
 }
 
 bool SourceMgr_getLineInfo(const SourceMgr *sm, SMLoc loc, SourceBufferLineInfo *info) {
@@ -827,10 +839,15 @@ static void reportUnwritten(SourceMgr *sm, const DiagnosticInfo *info) {
       return;
     }
     if (kind == DIAG_KIND_ERROR) {
+      // Whatever else makes an error of a warning, the program can be compiled.
+      if (SourceMgr_getWarningKind(info->warningId) == WARN_KIND_DEFAULT_ERROR)
+        sm->uncompilable_ = true;
       errorInfo = *info;
       errorInfo.kind = DIAG_KIND_ERROR;
       info = &errorInfo;
     }
+  } else if (info->kind != DIAG_KIND_NOTE) {
+    sm->uncompilable_ = true;
   }
 
   if (sm->diagnosticObserver_ != NULL && sm->reportingNotes_ == 0)

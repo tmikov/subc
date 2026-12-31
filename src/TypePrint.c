@@ -38,8 +38,10 @@ typedef struct Printer {
   /// To print a type name of C (see QualType_printTypeName()), tells whether a tag can be named;
   /// NULL to print as Clang does.
   TagNameTest isNamed;
-  /// Set, with \c isNamed, when the type has a tag that cannot be named: the text is no C.
-  bool unnamed;
+  /// Set when something was printed that is no part of a type name of C: a structure, union or
+  /// enumeration that cannot be named, which only \c isNamed tells, or the attribute `noreturn` of
+  /// a function type, with or without \c isNamed.
+  bool notC;
   /// What to print in the brackets of the next array, before its bound: qualifiers and `static`,
   /// each with a space after it; NULL for nothing.
   const char *inBrackets;
@@ -102,7 +104,7 @@ static void printQuals(unsigned quals, StringBuffer *out) {
 static void printWith(Printer *p, QualType t, StringBuffer *out);
 
 /// Append the name of a structure, union or enumeration type for a type name of C. If there is
-/// none, set Printer::unnamed and append `struct (unnamed)`, or the tag that cannot be used.
+/// none, set Printer::notC and append `struct (unnamed)`, or the tag that cannot be used.
 ///
 /// \param p The printer, with \c isNamed.
 /// \param t The type.
@@ -117,7 +119,7 @@ static void printTagName(Printer *p, const Type *t, StringBuffer *out) {
         out, isElement ? "__typeof__((*(__builtin_va_list *)0)[0])" : "__builtin_va_list");
   } else {
     if (!tag || !p->isNamed(t->u.tag.decl))
-      p->unnamed = true;
+      p->notC = true;
     StringBuffer_appendSprintf(
         out, "%s %s", TypeKind_tagKeyword(t->kind), tag ? tag->data : "(unnamed)");
   }
@@ -203,7 +205,7 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
 /// \param out Receives the text.
 static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *out);
 
-/// Append to \p decl the parameter list of the function type \p f.
+/// Append to \p decl the parameter list of the function type \p f, and its attribute.
 ///
 /// \param p The printer.
 /// \param f A function type.
@@ -223,6 +225,10 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
   else if (f->u.function.prototyped && f->u.function.count == 0)
     StringBuffer_append(decl, "void");
   StringBuffer_pushBack(decl, ')');
+  if (f->u.function.noReturn) {
+    StringBuffer_append(decl, " __attribute__((noreturn))");
+    p->notC = true;
+  }
 }
 
 /// Append the brackets of a `[*]` array or one with a size expression to \p decl: `[*]`, `[]` for
@@ -394,7 +400,7 @@ void QualType_printDeclaration(QualType t, const char *declarator, StringBuffer 
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out) {
   Printer p = {.isNamed = isNamed};
   printWith(&p, t, out);
-  return !p.unnamed;
+  return !p.notC;
 }
 
 /// Append \p t to \p out in single quotes, and what it stands for after "aka".

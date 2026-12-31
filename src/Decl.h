@@ -256,8 +256,8 @@ typedef struct Decl {
   /// declarations before its definition has it, as for \c alignedAttr. On the declaration that
   /// defines a tag, once its body is complete, whether the definition has it.
   bool packed : 1;
-  /// Whether it has `_Noreturn` or the `noreturn` attribute, or is a function that declares a
-  /// builtin that does not return, such as `exit` and `abort`.
+  /// Whether it has `_Noreturn`. The attribute `noreturn` is in the type of a function instead (see
+  /// Type_isNoReturn()), as is what a builtin like `exit` and `abort` has.
   bool noreturn : 1;
   /// Whether it has the `inline` specifier.
   bool isInline : 1;
@@ -433,6 +433,9 @@ typedef struct Decl {
       /// after that of such a constant by implicit increments: the type of a reference to it is
       /// then not known. An ordinary constant once the enumeration is complete.
       bool hasError;
+      /// Whether a `switch` over its enumeration has every constant without it, as in Clang: it has
+      /// the attribute `deprecated`, `unavailable` or `unused`.
+      bool mayBeMissing;
     } enumConst;
     /// DECL_TAG.
     struct {
@@ -525,6 +528,11 @@ void Decl_setParamType(
 /// \param d A named declaration (must not be NULL).
 /// \return its name, NUL-terminated.
 const char *Decl_name(const Decl *d);
+
+/// \param d A function (must not be NULL).
+/// \return whether it is declared not to return, by `_Noreturn` or by the attribute `noreturn` in
+///   its type.
+bool Decl_isNoReturn(const Decl *d);
 
 /// \param d A declaration (must not be NULL).
 /// \return the data of its rarely used attributes, all empty if it has none (never NULL).

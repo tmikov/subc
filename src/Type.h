@@ -404,6 +404,35 @@ QualType TypeTable_function(
     bool variadic,
     bool prototyped);
 
+/// Give a function type the attribute `noreturn`, or take it away. The attribute is part of the
+/// type, as in Clang: with it and without it are two types (see QualType_isSame()), which are
+/// compatible (see QualType_compatible()).
+///
+/// \param tt The table (must not be NULL).
+/// \param function A function type.
+/// \param noReturn Whether it is to have the attribute.
+/// \return the function type \p function with or without `__attribute__((noreturn))`: the same
+///   type if it is so already, else one without the typedef names that \p function had around it.
+QualType TypeTable_withNoReturn(TypeTable *tt, QualType function, bool noReturn);
+
+/// Give the function type under the pointers, block pointers and arrays of a type the attribute
+/// `noreturn`, as Clang does where the type is a typedef name (`FP fp __attribute__((noreturn));`).
+/// The typedef names above the function type are lost, but not their qualifiers: Clang loses those
+/// too, so that it lets the program assign to an object declared `const` by such a name.
+///
+/// The alignments that `aligned` gave those names are lost as well, where layout follows Clang.
+/// GCC, which it follows on Linux, takes the attribute only on the declaration of a pointer to a
+/// function, and ignores it elsewhere: such a pointer loses its alignment, even if the function
+/// type has the attribute already, and all others keep theirs.
+///
+/// \param tt The table (must not be NULL).
+/// \param t A type.
+/// \param isDeclared Whether \p t is all of the type of a declaration: no type name, and without
+///   derivations around it.
+/// \return the type; \p t if there is no function type under it, or it has the attribute already
+///   and no such alignment to lose.
+QualType TypeTable_withNoReturnUnder(TypeTable *tt, QualType t, bool isDeclared);
+
 /// What an error in the way a type is written leaves of it, as Clang has it; the stronger last, and
 /// a type has the strongest of what it is made of (see QualType_error()).
 typedef enum TypeError {
@@ -617,7 +646,8 @@ bool QualType_isSameUnqualified(QualType a, QualType b);
 ///   promotions (`char`, `short`, `_Bool`, `float` and their kin are, `_Float16` is not; an
 ///   enumeration parameter is judged by its compatible integer type, and an incomplete one
 ///   makes them incompatible, as in Clang; an atomic one by the type it wraps, as in GCC, where
-///   Clang 18 takes every atomic parameter);
+///   Clang 18 takes every atomic parameter); the attribute `noreturn` makes no difference, as in
+///   Clang (see Type_isNoReturn());
 /// - atomic types: compatible wrapped types; an atomic type is never compatible with a type that
 ///   is not atomic;
 /// - structures and unions: each only with itself;
@@ -702,6 +732,9 @@ QualType TypeTable_passedParam(TypeTable *tt, QualType t);
 /// the type `T1[3]` (alignment 1), `extern int y; extern T1 y;` gives `T1` and
 /// `void f(T1 *); void f(int *);` gives `void (T1 *)`.
 ///
+/// A function type, at any depth, has the attribute `noreturn` if either of the two has it (see
+/// TypeTable_conditionalComposite() for `?:`).
+///
 /// A pointer or atomic type made anew keeps the qualifiers of the two, as C11 and GCC have it;
 /// Clang 18 drops them there: after `extern void (*const p)(int (*)[], int (*)[3]);` and
 /// `extern void (*const p)(int (*)[3], int (*)[]);` it lets the program assign to `p`.
@@ -713,6 +746,17 @@ QualType TypeTable_passedParam(TypeTable *tt, QualType t);
 ///   declarations of an object, the later one's; of a function, the earlier one's.
 /// \return the composite type.
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
+
+/// The composite type of what the second and the third operand of `?:` point to, as
+/// TypeTable_composite() makes it, but that a function type has the attribute `noreturn` only if
+/// both have it: the value may be either operand. What is inside the two types is merged as there,
+/// as in Clang (its mergeFunctionTypes()).
+///
+/// \param tt The table (must not be NULL).
+/// \param a A type.
+/// \param b The type preferred, compatible with \p a (see QualType_compatible()).
+/// \return the composite type.
+QualType TypeTable_conditionalComposite(TypeTable *tt, QualType a, QualType b);
 
 /// The type an operator gives two operands of the same type (see QualType_isSame()), as Clang 18
 /// has it (its getCommonSugaredType()): the one spelled with what the spellings of both have in
@@ -779,6 +823,11 @@ unsigned QualType_elementQuals(QualType t);
 /// \return whether \p t, or the innermost element type of an array, has one of \p qual: with
 ///   QUAL_CONST, whether it is a constant type (Clang's isConstant() in C).
 bool QualType_hasElementQual(QualType t, unsigned qual);
+
+/// \param t A type.
+/// \return whether it is a function type under pointers, block pointers and arrays: what an
+///   attribute of function types applies to (see TypeTable_withNoReturnUnder()).
+bool QualType_hasFunctionUnder(QualType t);
 
 /// \param t A type.
 /// \return the alignment an `aligned` attribute on a typedef gave the canonical type of \p t
@@ -1100,6 +1149,11 @@ bool FunctionType_isVariadic(QualType t);
 /// \return whether it has a prototype (false for `T ()`).
 bool FunctionType_isPrototyped(QualType t);
 
+/// \param t A type (must not be NULL).
+/// \return whether it is a function type a call through which does not return: one with the
+///   attribute `noreturn`, which is part of the type (`_Noreturn` is not, see Decl::noreturn).
+bool Type_isNoReturn(const struct Type *t);
+
 /// Name an anonymous structure, union or enumeration after the first typedef that declares it,
 /// as Clang does (its TypedefNameForAnonDecl): its type is then spelled `struct T` as written, and
 /// `T` where Clang prints the canonical type (after "aka").
@@ -1327,14 +1381,15 @@ typedef bool (*TagNameTest)(const struct Decl *decl);
 /// QualType_print() does, with the typedef names it was declared with, but with `__typeof__` looked
 /// through, a variable bound as `[*]` (which only a parameter may have), and the structure of the
 /// target's `__builtin_va_list`, which has no name in C, by that name. Alignments given by typedefs
-/// are in their names alone, and `noreturn` and other attributes of function types, which the
-/// types do not have, are not written.
+/// are in their names alone. No type name of a function type with `noreturn` is C to both GCC and
+/// Clang: one that has it outside of a typedef name is not written as C, but as QualType_print()
+/// writes it. The other attributes of function types, which the types do not have, are left out.
 ///
 /// \param t A type.
 /// \param isNamed Tells which tags can be named (must not be NULL).
 /// \param out Receives the text (initialized, must not be NULL).
-/// \return false if the spelling has a structure, union or enumeration without a tag, written
-///   `struct (unnamed)`, or with one that \p isNamed refuses, so that it is no C.
+/// \return false if the spelling is no C: it has a structure, union or enumeration without a tag,
+///   written `struct (unnamed)`, or with one that \p isNamed refuses, or the attribute `noreturn`.
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 
 /// Append the canonical type of \p t to \p out as Clang prints it where a diagnostic shows a

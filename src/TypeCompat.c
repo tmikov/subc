@@ -329,6 +329,7 @@ bool QualType_isSame(QualType a, QualType b) {
   case TY_FUNCTION:
     if (ta->u.function.prototyped != tb->u.function.prototyped ||
         ta->u.function.variadic != tb->u.function.variadic ||
+        ta->u.function.noReturn != tb->u.function.noReturn ||
         ta->u.function.count != tb->u.function.count ||
         !QualType_isSame(ta->u.function.ret, tb->u.function.ret))
       return false;
@@ -408,7 +409,7 @@ static QualType commonOfParts(TypeTable *tt, QualType a, QualType b, unsigned *l
         tt, ret, params, count, bare->u.function.variadic, bare->u.function.prototyped);
     if (params != local)
       free(params);
-    return result;
+    return TypeTable_withNoReturn(tt, result, bare->u.function.noReturn);
   }
   default:
     assert(false && "the other types are unique");
@@ -554,16 +555,22 @@ static Composite compositeParam(TypeTable *tt, QualType a, QualType b) {
 /// \param b The canonical type of \p wholeB, its TY_ALIGNED type looked through.
 /// \param wholeA A function type.
 /// \param wholeB The function type preferred.
+/// \param noReturn Whether the composite type has the attribute `noreturn`.
 /// \return their composite type: \p wholeB if each of its parts already is the composite part,
 ///   else \p wholeA if each of its parts is, else a new function type of the composite parts (a
 ///   prototype if either has one).
-static Composite
-compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, QualType wholeB) {
+static Composite compositeFunction(
+    TypeTable *tt,
+    const Type *a,
+    const Type *b,
+    QualType wholeA,
+    QualType wholeB,
+    bool noReturn) {
   Composite ret =
       composite(tt, FunctionType_returnAsWritten(wholeA), FunctionType_returnAsWritten(wholeB));
   unsigned quals = canonicalBase(wholeB).quals;
-  bool allA = ret.isA;
-  bool allB = ret.isB;
+  bool allA = ret.isA && a->u.function.noReturn == noReturn;
+  bool allB = ret.isB && b->u.function.noReturn == noReturn;
   if (!a->u.function.prototyped || !b->u.function.prototyped) {
     // The prototype, if either has one, with its own parameter types: the side without one
     // is not the composite.
@@ -601,10 +608,9 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
   } else if (allA) {
     result = wholeA;
   } else {
-    result = QualType_withQuals(
-        TypeTable_function(
-            tt, ret.type, params, count, b->u.function.variadic, b->u.function.prototyped),
-        quals);
+    result = TypeTable_function(
+        tt, ret.type, params, count, b->u.function.variadic, b->u.function.prototyped);
+    result = QualType_withQuals(TypeTable_withNoReturn(tt, result, noReturn), quals);
   }
   if (params != local)
     free(params);
@@ -638,7 +644,8 @@ static Composite composite(TypeTable *tt, QualType a, QualType b) {
   case TY_ARRAY:
     return compositeArray(tt, ca.type, cb.type, a, b);
   case TY_FUNCTION:
-    return compositeFunction(tt, ca.type, cb.type, a, b);
+    return compositeFunction(
+        tt, ca.type, cb.type, a, b, ca.type->u.function.noReturn || cb.type->u.function.noReturn);
   default:
     assert(false && "the types are not compatible");
     return (Composite){b, false, true};
@@ -656,6 +663,14 @@ static Composite composite(TypeTable *tt, QualType a, QualType b) {
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_compatible(a, b) && "the types are not compatible");
   return composite(tt, a, b).type;
+}
+
+QualType TypeTable_conditionalComposite(TypeTable *tt, QualType a, QualType b) {
+  assert(QualType_compatible(a, b) && "the types are not compatible");
+  const Type *ca = canonicalBase(a).type, *cb = canonicalBase(b).type;
+  if (ca->kind != TY_FUNCTION || ca->u.function.noReturn == cb->u.function.noReturn)
+    return composite(tt, a, b).type;
+  return compositeFunction(tt, ca, cb, a, b, false).type;
 }
 
 /// TypeTable_passedParam() of a type that is variably modified and was not asked for before.
