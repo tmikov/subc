@@ -523,6 +523,9 @@ bool Sema_actOnAttr(
   case ATTR_USED:
   case ATTR_NOMERGE:
   case ATTR_POINTER_RESULT:
+  case ATTR_RETURNS_NONNULL:
+  case ATTR_NONNULL:
+  case ATTR_SENTINEL:
     return Sema_actOnEntityAttr(s, owner, a, out);
   default:
     // Clang keeps those on a declaration; it reports them after a definition.
@@ -617,7 +620,7 @@ void Sema_processDeclAttrs(
       const Attr *a = o.items[i];
       if (isFunctionTypeAttr(a) == (pass == 0)) {
         if (Sema_actOnAttr(s, &owner, a, out, &values[i]))
-          kept[out->keptCount++] = a;
+          kept[out->keptCount++] = Sema_withoutArgExprs(s, a);
         if (a->kind == ATTR_ALIGNED && values[i] > out->alignedAttr)
           out->alignedAttr = values[i];
       }
@@ -670,6 +673,9 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   extra->attrs = a->kept;
   extra->attrCount = a->keptCount;
   extra->cleanup = a->cleanup;
+  extra->nonNull = a->nonNull;
+  extra->sentinel = a->sentinel;
+  extra->returnsNonNullLoc = a->returnsNonNullLoc;
   if (asmLabel) {
     extra->asmLabel = d->asmLabel;
     extra->asmLabelLoc = d->asmLoc;

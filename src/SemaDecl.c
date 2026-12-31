@@ -390,6 +390,7 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     } else {
       Decl_setParams(decl, s->alloc, NULL, 0, FunctionType_isPrototyped(type));
     }
+    Sema_takeParamAttrs(s, decl);
   }
   if (decl->duration == STORAGE_AUTOMATIC && Decl_extra(decl)->asmLabel.data)
     warnAutomaticAsmLabel(s, decl, ds.storageClass == SC_REGISTER);

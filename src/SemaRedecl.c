@@ -97,6 +97,7 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
   d->isPure = d->isPure || old->isPure;
   d->warnUnusedResult = d->warnUnusedResult || old->warnUnusedResult;
   d->allocSize = d->allocSize || old->allocSize;
+  Sema_inheritArgumentAttrs(s, d, old);
 }
 
 void Sema_makeVisible(Sema *s, Decl *d) {
@@ -310,6 +311,15 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
     break;
   case ATTR_CLEANUP:
     d->extra->cleanup = NULL;
+    break;
+  case ATTR_NONNULL:
+    d->extra->nonNull = NULL;
+    break;
+  case ATTR_RETURNS_NONNULL:
+    d->extra->returnsNonNullLoc = NULL;
+    break;
+  case ATTR_SENTINEL:
+    d->extra->sentinel = NULL;
     break;
   default:
     // `mode` has changed the type, which stays.

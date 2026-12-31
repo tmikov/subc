@@ -64,6 +64,12 @@ typedef struct DeclAttrs {
   bool warnUnusedResult;
   /// Whether it has `alloc_size`.
   bool allocSize;
+  /// The last `nonnull` (see DeclExtra::nonNull); NULL for none.
+  const NonNullAttr *nonNull;
+  /// The first `sentinel`; NULL for none.
+  const SentinelAttr *sentinel;
+  /// The first `returns_nonnull`; NULL for none.
+  SMLoc returnsNonNullLoc;
   /// Whether a structure, union, enumeration or member has `packed`.
   bool packed;
   /// The `mode` attribute of an enumeration, which its code applies; NULL for none.
@@ -158,6 +164,21 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
 /// \param decl The new declaration (must not be NULL).
 /// \param old The earlier one (must not be NULL).
 void Sema_inheritAvailability(Sema *s, Decl *decl, const Decl *old);
+
+/// Record on a function which of its parameters have `nonnull` (DeclExtra::nonNullParams).
+///
+/// \param s The state (must not be NULL).
+/// \param fn The function, its parameters set (must not be NULL).
+void Sema_takeParamAttrs(Sema *s, Decl *fn);
+
+/// Give a declaration the `nonnull`, `sentinel` and `returns_nonnull` of the earlier declaration of
+/// its entity: every `nonnull`, before its own, and those of the parameters that have none of their
+/// own; each of the other two unless it has one of its own.
+///
+/// \param s The state (must not be NULL).
+/// \param decl The new declaration (must not be NULL).
+/// \param old The earlier one (must not be NULL).
+void Sema_inheritArgumentAttrs(Sema *s, Decl *decl, const Decl *old);
 
 /// \param d A declaration (must not be NULL).
 /// \param kind A kind of attribute.

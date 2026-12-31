@@ -68,10 +68,17 @@ typedef enum AttrKind {
   ATTR_CLEANUP,
   /// `section("name")`.
   ATTR_SECTION,
-  /// `malloc`, `returns_nonnull`, `alloc_size`, `alloc_align` or `assume_aligned`, of a function
-  /// that
-  /// returns a pointer.
+  /// `malloc`, `alloc_size`, `alloc_align` or `assume_aligned`, of a function that returns a
+  /// pointer.
   ATTR_POINTER_RESULT,
+  /// `returns_nonnull`, of a function that returns a pointer.
+  ATTR_RETURNS_NONNULL,
+  /// `nonnull` or `nonnull(N, ...)`, of a function or a parameter: what sema makes of it is in
+  /// DeclExtra::nonNull.
+  ATTR_NONNULL,
+  /// `sentinel`, `sentinel(N)` or `sentinel(N, 1)`, of a variadic function or a pointer to one:
+  /// what sema makes of it is in DeclExtra::sentinel.
+  ATTR_SENTINEL,
   /// `alias("target")`.
   ATTR_ALIAS,
   /// `ifunc("resolver")`.
@@ -290,7 +297,9 @@ typedef struct AttrArg {
   StringRef string;
   /// The expression, NULL for anything else. That of `aligned` or `_Alignas` is in the
   /// compilation's arena; every other is in the arena of expressions (Sema::cur) and must not be
-  /// read once its external declaration has ended, though the argument is still there.
+  /// read once its external declaration has ended, though the argument is still there. Those of
+  /// `nonnull` and `sentinel` are NULL on a declaration (see DeclExtra::attrs): their values are in
+  /// DeclExtra.
   struct Expr *expr;
 } AttrArg;
 

@@ -66,6 +66,7 @@ add_library(c99core STATIC
     Scope.c
     Sema.c
     SemaAttr.c
+    SemaAttrCall.c
     SemaAttrCheck.c
     SemaAttrEntity.c
     SemaAttrStmt.c

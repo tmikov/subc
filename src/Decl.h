@@ -175,6 +175,38 @@ typedef enum VarConstStatus {
   VAR_CONST_UNKNOWN,
 } VarConstStatus;
 
+/// An attribute `nonnull`, in the compilation's arena.
+typedef struct NonNullAttr {
+  /// The attribute before it, of the same declaration or of an earlier one of the entity; NULL if
+  /// it is the first.
+  const struct NonNullAttr *before;
+  /// Where it is.
+  SMLoc loc;
+  /// The number of \c params; 0 for every argument that is a pointer, also one after the
+  /// parameters.
+  size_t count;
+  /// The indexes of the arguments, from 0; of a variadic function also those after the parameters.
+  unsigned params[];
+} NonNullAttr;
+
+/// The parameters of a function that have the attribute `nonnull` themselves, in the compilation's
+/// arena.
+typedef struct NonNullParams {
+  /// The number of parameters.
+  size_t count;
+  /// The attribute of each; NULL for one without it.
+  SMLoc locs[];
+} NonNullParams;
+
+/// The attribute `sentinel` of a variadic function: one of the arguments of a call that are not for
+/// a parameter must be a null pointer.
+typedef struct SentinelAttr {
+  /// How many arguments follow it.
+  unsigned after;
+  /// Whether it may be the argument of the last parameter.
+  bool mayBeParam;
+} SentinelAttr;
+
 /// The data of the attributes that few declarations have, kept out of Decl (see Decl::extra) to
 /// keep it small; in the compilation's arena.
 typedef struct DeclExtra {
@@ -217,6 +249,19 @@ typedef struct DeclExtra {
   /// address of the object where its scope is left; NULL for none. Of several it is that of the
   /// first one, as in Clang; of those after the declarator GCC takes the last one.
   struct Decl *cleanup;
+  /// The last `nonnull` of a function or a parameter, its own after those of the earlier
+  /// declarations of the function; NULL for none. On a function it says which arguments of its
+  /// calls must not be null, and so it does on a parameter that is a pointer to a function; any
+  /// parameter that has it is not null itself.
+  const NonNullAttr *nonNull;
+  /// Of a function, those of its parameters that have `nonnull` on this declaration, or have none
+  /// here but on an earlier one; NULL if there are none.
+  const NonNullParams *nonNullParams;
+  /// The first `sentinel` of a function, or an object or a parameter that is a pointer to one: its
+  /// own, else that of an earlier declaration; NULL for none.
+  const SentinelAttr *sentinel;
+  /// The first `returns_nonnull` of a function, in the same way; NULL for none.
+  SMLoc returnsNonNullLoc;
   /// On the first declaration of a function, where it is first used (see Decl::used) while it has
   /// no definition and needs one in this translation unit (with internal linkage, or `inline`):
   /// see Sema_reportUndefined(). NULL if it is not, or was used before it became `inline`; a use

@@ -4,6 +4,7 @@
 /// \file SemaAttrInternal.h
 /// What the files of the attributes share: SemaAttr.c (the attributes of declarations),
 /// SemaAttrEntity.c (those that say how an object or a function is linked, called or generated),
+/// SemaAttrCall.c (those that say which arguments a call must have),
 /// SemaAttrTag.c (those of structures, unions and enumerations, and `transparent_union`),
 /// SemaAttrStmt.c (those of statements) and SemaAttrCheck.c (what any of them can be on, and the
 /// number of their arguments). Not part of sema's interface; named `Sema_*` as it is (see
@@ -94,6 +95,16 @@ bool Sema_actOnAttr(
 /// - `tls_model("model")`: one of the four models;
 /// - `warn_unused_result`: not on a function that returns `void`;
 /// - `nomerge` on an object: only on a pointer to a function;
+/// - `returns_nonnull` and the others of ATTR_POINTER_RESULT: only on a function that returns a
+///   pointer;
+/// - `nonnull(N, ...)`: integer constants (`'nonnull' attribute requires parameter 1 to be an
+///   integer constant`), each the number of a parameter (`'nonnull' attribute parameter 1 is out of
+///   bounds`) that is a pointer (`'nonnull' attribute only applies to pointer arguments`; one that
+///   is not is left out); `nonnull attribute applied to function with no pointer arguments`; of a
+///   parameter it is for its own calls, `'nonnull' attribute when used on parameters takes no
+///   arguments` if it is not a function;
+/// - `sentinel(N, M)`: integer constants, `'sentinel' parameter 1 less than zero`, `'sentinel'
+///   parameter 2 not 0 or 1`; only on a variadic function or a pointer to one;
 /// - `pure`, `const`, `weak`, `naked`, `used`: what they need of the merged declaration is
 ///   checked by Sema_checkMergedAttrs().
 ///
@@ -103,6 +114,31 @@ bool Sema_actOnAttr(
 /// \param out What the attributes give.
 /// \return whether Clang keeps the attribute on the declaration.
 bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAttrs *out);
+
+/// \param type A type.
+/// \return the function type it is, or that it points to; {NULL, 0} for any other type (Clang's
+///   Decl::getFunctionType()).
+QualType Sema_functionTypeOf(QualType type);
+
+/// \param type The type of a parameter or of the result of a function.
+/// \return whether `nonnull` and `returns_nonnull` may be said of it: a pointer, or a transparent
+///   union with a member that is one (Clang's isValidPointerAttrType()).
+bool Sema_isNonNullType(QualType type);
+
+/// Act on `nonnull` and `sentinel` (SemaAttrCall.c), as Sema_actOnEntityAttr() says.
+///
+/// \param s The state.
+/// \param owner The declaration.
+/// \param a The attribute.
+/// \param out What the attributes give.
+/// \return whether Clang keeps the attribute on the declaration.
+bool Sema_actOnCallAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAttrs *out);
+
+/// \param s The state.
+/// \param a An attribute that a declaration keeps.
+/// \return \p a, or for `nonnull` and `sentinel`, whose values sema has taken, a copy that does not
+///   lead to the expressions of its arguments, which are gone before the declaration.
+const Attr *Sema_withoutArgExprs(Sema *s, const Attr *a);
 
 /// What Clang checks at the end of each list of attributes: a `weakref` without the name of its
 /// target, there or in an `alias`, is `weakref declaration of 'f' must also have an alias

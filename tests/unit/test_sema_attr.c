@@ -1,7 +1,7 @@
 /// \file test_sema_attr.c
 /// Unit tests of what attributes and uses leave on declarations and statements (SemaAttr.c,
-/// SemaAttrEntity.c, SemaAttrTag.c, SemaUse.c). The diagnostics are those of the FileCheck tests
-/// `attr-*` and `functions-used-undefined`.
+/// SemaAttrEntity.c, SemaAttrCall.c, SemaAttrTag.c, SemaUse.c). The diagnostics are those of the
+/// FileCheck tests `attr-*` and `functions-used-undefined`.
 
 #include "BodyReader.h"
 #include "ParserFixture.h"
@@ -71,6 +71,97 @@ static void testFunctionMarks(void) {
     TEST_ASSERT(d->isConst == kCases[i].isConst, kCases[i].src);
     TEST_ASSERT(d->warnUnusedResult == kCases[i].warnUnusedResult, kCases[i].src);
     ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
+/// Append the attributes `nonnull` of a declaration, from the last to the first, each as the
+/// indexes of its arguments, or `*` for all.
+///
+/// \param out Receives the text.
+/// \param d The declaration.
+static void appendNonNull(StringBuffer *out, const Decl *d) {
+  for (const NonNullAttr *a = Decl_extra(d)->nonNull; a; a = a->before) {
+    StringBuffer_append(out, a->count ? "(" : "*");
+    for (size_t i = 0; i < a->count; ++i)
+      StringBuffer_appendSprintf(out, i ? ",%u" : "%u", a->params[i]);
+    if (a->count)
+      StringBuffer_append(out, ")");
+  }
+}
+
+/// What a declaration has of `nonnull`, `sentinel` and `returns_nonnull`, its own and that of the
+/// earlier ones, as numbers: no expression of an argument can be reached.
+static void testCallAttrs(void) {
+  static const struct {
+    const char *src;
+    const char *expected;
+  } kCases[] = {
+      {"void f(int *p, int *q) __attribute__((nonnull(2, 1 + 0)));", "(1,0)"},
+      {"void f(int *p, int *q) __attribute__((nonnull(1), nonnull(2), nonnull));", "*(1)(0)"},
+      {"void f(int *p) __attribute__((nonnull(1, n))), g(void);", ""},
+      {"void f(int *p, int q) __attribute__((nonnull(2)));", "*"},
+      {"void f(int *p, ...) __attribute__((nonnull(1, -1)));", "(0,4294967294)"},
+      {"void f(int *, int *) __attribute__((nonnull(1)));\n"
+       "void f(int *, int *) __attribute__((nonnull(2), nonnull(1)));\n"
+       "void f(int *, int *);\n"
+       "void f(int *, int *) __attribute__((nonnull));",
+       "*(0)(1)(0)"},
+      {"void f(int *p) {} void f(int *) __attribute__((nonnull));", ""},
+      {"void f(int *) __attribute__((nonnull)); void f(int *p) {}\n"
+       "void f(int *) __attribute__((nonnull(1)));",
+       "(0)*"},
+      {"void f(int *p, int *q __attribute__((nonnull)));", " params -+"},
+      {"void f(int *, int * __attribute__((nonnull)));\n"
+       "void f(int * __attribute__((nonnull)), int *); void f(int *, int *);",
+       " params ++"},
+      {"void f(int * __attribute__((nonnull))); void f(); void f(p) int *p; {}", " params +"},
+      {"void f(p) int *p __attribute__((nonnull)); {}", " params +"},
+      {"void f(int *p) {} void f(int * __attribute__((nonnull)));", " params +"},
+      {"void f(int n, ...) __attribute__((sentinel));", " sentinel 0"},
+      {"void f(int n, ...) __attribute__((sentinel(1 + 1, 1), sentinel(7)));", " sentinel 2+"},
+      {"void f(int n, ...) __attribute__((sentinel(5)));\n"
+       "void f(int n, ...); void f(int n, ...) __attribute__((sentinel(6)));\n"
+       "void f(int n, ...);",
+       " sentinel 6"},
+      {"void f(int n, ...) {} void f(int n, ...) __attribute__((sentinel(6)));", ""},
+      {"extern void (*f)(int, ...) __attribute__((sentinel(3))); void (*f)(int, ...);",
+       " sentinel 3"},
+      {"int *f(void) __attribute__((returns_nonnull)); int *f(void);", " returns"},
+      {"int *f(void) { return &n; } int *f(void) __attribute__((returns_nonnull));", ""},
+      {"int f(void) __attribute__((returns_nonnull));", ""},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    StringBuffer src, text;
+    StringBuffer_init(&src);
+    StringBuffer_init(&text);
+    StringBuffer_appendSprintf(&src, "int n;\n%s", kCases[i].src);
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", src.data);
+    const Decl *d = ParserFixture_lookup(&f, "f");
+    const DeclExtra *extra = Decl_extra(d);
+    appendNonNull(&text, d);
+    if (extra->nonNullParams) {
+      StringBuffer_append(&text, " params ");
+      for (size_t j = 0; j < extra->nonNullParams->count; ++j)
+        StringBuffer_append(&text, extra->nonNullParams->locs[j] ? "+" : "-");
+    }
+    if (extra->sentinel) {
+      StringBuffer_appendSprintf(&text, " sentinel %u", extra->sentinel->after);
+      StringBuffer_append(&text, extra->sentinel->mayBeParam ? "+" : "");
+    }
+    StringBuffer_append(&text, extra->returnsNonNullLoc ? " returns" : "");
+    printf("  %s: '%s'\n", kCases[i].src, text.data);
+    TEST_ASSERT(strcmp(text.data, kCases[i].expected) == 0, kCases[i].expected);
+    for (size_t j = 0; j < extra->attrCount + extra->inheritedCount; ++j) {
+      const Attr *a =
+          j < extra->attrCount ? extra->attrs[j] : extra->inherited[j - extra->attrCount];
+      for (unsigned k = 0; k < a->argCount; ++k)
+        TEST_ASSERT(!a->args[k].expr, "no expression is left");
+    }
+    ParserFixture_done(&f);
+    StringBuffer_done(&text);
+    StringBuffer_done(&src);
   }
   TEST_PASS();
 }
@@ -546,6 +637,11 @@ static void testMany(void) {
       "static int f#(void) __attribute__((weakref(\"g\"), section(\"s\")));\n",
       "");
   checkMany(
+      "redeclarations with `nonnull`",
+      "",
+      "void f(int * __attribute__((nonnull)), ...) __attribute__((nonnull(1, 1#)));\n",
+      "");
+  checkMany(
       "objects with attributes",
       "void done(int *); void f(void) {\n",
       "int a# __attribute__((cleanup(done), unused, aligned(8)));\n",
@@ -555,6 +651,7 @@ static void testMany(void) {
 
 int test_sema_attr_main(void) {
   testFunctionMarks();
+  testCallAttrs();
   testTagMark();
   testBuiltinMarks();
   testUndeclaredBuiltinMarks();

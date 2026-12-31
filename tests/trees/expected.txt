@@ -2,7 +2,7 @@
 # Clang: the nodes, how often it uses each rule, and what only one of the two compilers has. It
 # writes the lines after this comment itself, those of the runs it makes (`--write-expected`, with
 # the options of the ctest test `trees_inputs`); a run that differs from them fails.
-x86_64-linux-gnu clang-18 inputs=36 functions=234 declarations=842 nodes=16193
+x86_64-linux-gnu clang-18 inputs=36 functions=234 declarations=846 nodes=16211
 x86_64-linux-gnu clang-18 rule array-literal 7
 x86_64-linux-gnu clang-18 rule atomic-call 36
 x86_64-linux-gnu clang-18 rule atomic-cast 1
@@ -11,7 +11,7 @@ x86_64-linux-gnu clang-18 rule builtin-declaration 38
 x86_64-linux-gnu clang-18 rule builtin-fn-type 125
 x86_64-linux-gnu clang-18 rule compute-qualifiers 1
 x86_64-linux-gnu clang-18 rule constant-expr 111
-x86_64-linux-gnu clang-18 rule dropped-attribute 4
+x86_64-linux-gnu clang-18 rule dropped-attribute 3
 x86_64-linux-gnu clang-18 rule elided-update 2
 x86_64-linux-gnu clang-18 rule empty-declaration 1
 x86_64-linux-gnu clang-18 rule enumerator-tag 5
@@ -67,7 +67,7 @@ x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
 x86_64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-aarch64-linux-gnu clang-18 inputs=36 functions=234 declarations=842 nodes=16172
+aarch64-linux-gnu clang-18 inputs=36 functions=234 declarations=846 nodes=16190
 aarch64-linux-gnu clang-18 rule array-literal 7
 aarch64-linux-gnu clang-18 rule atomic-call 36
 aarch64-linux-gnu clang-18 rule atomic-cast 1
@@ -76,7 +76,7 @@ aarch64-linux-gnu clang-18 rule builtin-declaration 38
 aarch64-linux-gnu clang-18 rule builtin-fn-type 125
 aarch64-linux-gnu clang-18 rule compute-qualifiers 1
 aarch64-linux-gnu clang-18 rule constant-expr 111
-aarch64-linux-gnu clang-18 rule dropped-attribute 4
+aarch64-linux-gnu clang-18 rule dropped-attribute 3
 aarch64-linux-gnu clang-18 rule elided-update 2
 aarch64-linux-gnu clang-18 rule empty-declaration 1
 aarch64-linux-gnu clang-18 rule enumerator-tag 5
@@ -133,7 +133,7 @@ aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
 aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-arm64-apple-macos clang-18 inputs=34 functions=231 declarations=832 nodes=16107
+arm64-apple-macos clang-18 inputs=34 functions=231 declarations=836 nodes=16125
 arm64-apple-macos clang-18 rule array-literal 7
 arm64-apple-macos clang-18 rule atomic-call 36
 arm64-apple-macos clang-18 rule atomic-cast 1
@@ -142,7 +142,7 @@ arm64-apple-macos clang-18 rule builtin-declaration 38
 arm64-apple-macos clang-18 rule builtin-fn-type 125
 arm64-apple-macos clang-18 rule compute-qualifiers 1
 arm64-apple-macos clang-18 rule constant-expr 111
-arm64-apple-macos clang-18 rule dropped-attribute 4
+arm64-apple-macos clang-18 rule dropped-attribute 3
 arm64-apple-macos clang-18 rule elided-update 2
 arm64-apple-macos clang-18 rule empty-declaration 1
 arm64-apple-macos clang-18 rule enumerator-tag 5
@@ -198,7 +198,7 @@ arm64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 arm64-apple-macos clang-18 not-in-subc 17 the value of a ConstantExpr
 arm64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-x86_64-apple-macos clang-18 inputs=34 functions=231 declarations=832 nodes=16128
+x86_64-apple-macos clang-18 inputs=34 functions=231 declarations=836 nodes=16146
 x86_64-apple-macos clang-18 rule array-literal 7
 x86_64-apple-macos clang-18 rule atomic-call 36
 x86_64-apple-macos clang-18 rule atomic-cast 1
@@ -207,7 +207,7 @@ x86_64-apple-macos clang-18 rule builtin-declaration 38
 x86_64-apple-macos clang-18 rule builtin-fn-type 125
 x86_64-apple-macos clang-18 rule compute-qualifiers 1
 x86_64-apple-macos clang-18 rule constant-expr 111
-x86_64-apple-macos clang-18 rule dropped-attribute 4
+x86_64-apple-macos clang-18 rule dropped-attribute 3
 x86_64-apple-macos clang-18 rule elided-update 2
 x86_64-apple-macos clang-18 rule empty-declaration 1
 x86_64-apple-macos clang-18 rule enumerator-tag 5
@@ -263,7 +263,7 @@ x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-18 not-in-subc 17 the value of a ConstantExpr
 x86_64-apple-macos clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
-x86_64-linux-gnu clang-23 inputs=36 functions=234 declarations=840 nodes=16159
+x86_64-linux-gnu clang-23 inputs=36 functions=234 declarations=844 nodes=16177
 x86_64-linux-gnu clang-23 rule array-literal 6
 x86_64-linux-gnu clang-23 rule atomic-call 36
 x86_64-linux-gnu clang-23 rule atomic-cast 1
@@ -276,7 +276,7 @@ x86_64-linux-gnu clang-23 rule classify-type 5
 x86_64-linux-gnu clang-23 rule complex-operand 5
 x86_64-linux-gnu clang-23 rule compute-qualifiers 1
 x86_64-linux-gnu clang-23 rule constant-expr 118
-x86_64-linux-gnu clang-23 rule dropped-attribute 4
+x86_64-linux-gnu clang-23 rule dropped-attribute 3
 x86_64-linux-gnu clang-23 rule elided-update 2
 x86_64-linux-gnu clang-23 rule empty-declaration 1
 x86_64-linux-gnu clang-23 rule enumerator-tag 5
@@ -334,7 +334,7 @@ x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
 x86_64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
-aarch64-linux-gnu clang-23 inputs=36 functions=234 declarations=840 nodes=16138
+aarch64-linux-gnu clang-23 inputs=36 functions=234 declarations=844 nodes=16156
 aarch64-linux-gnu clang-23 rule array-literal 6
 aarch64-linux-gnu clang-23 rule atomic-call 36
 aarch64-linux-gnu clang-23 rule atomic-cast 1
@@ -347,7 +347,7 @@ aarch64-linux-gnu clang-23 rule classify-type 5
 aarch64-linux-gnu clang-23 rule complex-operand 5
 aarch64-linux-gnu clang-23 rule compute-qualifiers 1
 aarch64-linux-gnu clang-23 rule constant-expr 118
-aarch64-linux-gnu clang-23 rule dropped-attribute 4
+aarch64-linux-gnu clang-23 rule dropped-attribute 3
 aarch64-linux-gnu clang-23 rule elided-update 2
 aarch64-linux-gnu clang-23 rule empty-declaration 1
 aarch64-linux-gnu clang-23 rule enumerator-tag 5
@@ -406,7 +406,7 @@ aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
 aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
-arm64-apple-macos clang-23 inputs=34 functions=231 declarations=830 nodes=16073
+arm64-apple-macos clang-23 inputs=34 functions=231 declarations=834 nodes=16091
 arm64-apple-macos clang-23 rule array-literal 6
 arm64-apple-macos clang-23 rule atomic-call 36
 arm64-apple-macos clang-23 rule atomic-cast 1
@@ -419,7 +419,7 @@ arm64-apple-macos clang-23 rule classify-type 5
 arm64-apple-macos clang-23 rule complex-operand 5
 arm64-apple-macos clang-23 rule compute-qualifiers 1
 arm64-apple-macos clang-23 rule constant-expr 118
-arm64-apple-macos clang-23 rule dropped-attribute 4
+arm64-apple-macos clang-23 rule dropped-attribute 3
 arm64-apple-macos clang-23 rule elided-update 2
 arm64-apple-macos clang-23 rule empty-declaration 1
 arm64-apple-macos clang-23 rule enumerator-tag 5
@@ -477,7 +477,7 @@ arm64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 arm64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 arm64-apple-macos clang-23 not-in-subc 22 the value of a ConstantExpr
 arm64-apple-macos clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
-x86_64-apple-macos clang-23 inputs=34 functions=231 declarations=830 nodes=16094
+x86_64-apple-macos clang-23 inputs=34 functions=231 declarations=834 nodes=16112
 x86_64-apple-macos clang-23 rule array-literal 6
 x86_64-apple-macos clang-23 rule atomic-call 36
 x86_64-apple-macos clang-23 rule atomic-cast 1
@@ -490,7 +490,7 @@ x86_64-apple-macos clang-23 rule classify-type 5
 x86_64-apple-macos clang-23 rule complex-operand 5
 x86_64-apple-macos clang-23 rule compute-qualifiers 1
 x86_64-apple-macos clang-23 rule constant-expr 118
-x86_64-apple-macos clang-23 rule dropped-attribute 4
+x86_64-apple-macos clang-23 rule dropped-attribute 3
 x86_64-apple-macos clang-23 rule elided-update 2
 x86_64-apple-macos clang-23 rule empty-declaration 1
 x86_64-apple-macos clang-23 rule enumerator-tag 5

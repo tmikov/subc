@@ -26,10 +26,7 @@ static const char *nameOfOwner(const AttrOwner *owner) {
   return ident ? ident->name->str.data : "";
 }
 
-/// \param type A type.
-/// \return the function type it is, or that it points to; {NULL, 0} for any other type (Clang's
-///   Decl::getFunctionType()).
-static QualType functionTypeOf(QualType type) {
+QualType Sema_functionTypeOf(QualType type) {
   if (QualType_kind(type) == TY_POINTER)
     type = PointerType_pointee(type);
   else if (QualType_kind(type) == TY_BLOCK_POINTER)
@@ -318,7 +315,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     out->isConst = true;
     return true;
   case ATTR_WARN_UNUSED_RESULT: {
-    QualType fn = functionTypeOf(*owner->type);
+    QualType fn = Sema_functionTypeOf(*owner->type);
     if (fn.type && QualType_kind(FunctionType_return(fn)) == TY_VOID) {
       Sema_warnIgnoredAttr(
           s, a, "attribute '%s' cannot be applied to functions without return value");
@@ -328,7 +325,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     return true;
   }
   case ATTR_POINTER_RESULT: {
-    QualType fn = functionTypeOf(*owner->type);
+    QualType fn = Sema_functionTypeOf(*owner->type);
     if (fn.type && QualType_kind(FunctionType_return(fn)) != TY_POINTER) {
       bool orReferences =
           !strcmp(a->info->name, "alloc_align") || !strcmp(a->info->name, "assume_aligned");
@@ -344,9 +341,22 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
       out->allocSize = true;
     return true;
   }
+  case ATTR_RETURNS_NONNULL: {
+    QualType fn = Sema_functionTypeOf(*owner->type);
+    if (fn.type && !Sema_isNonNullType(FunctionType_return(fn))) {
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to return values that are pointers");
+      return false;
+    }
+    if (!out->returnsNonNullLoc)
+      out->returnsNonNullLoc = a->loc;
+    return true;
+  }
+  case ATTR_NONNULL:
+  case ATTR_SENTINEL:
+    return Sema_actOnCallAttr(s, owner, a, out);
   case ATTR_NOMERGE:
     if (owner->kind != DECL_FUNCTION &&
-        (QualType_kind(*owner->type) != TY_POINTER || !functionTypeOf(*owner->type).type)) {
+        (QualType_kind(*owner->type) != TY_POINTER || !Sema_functionTypeOf(*owner->type).type)) {
       SourceMgr_reportWarning(
           s->sm,
           a->loc,
