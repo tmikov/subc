@@ -235,6 +235,7 @@ static unsigned foldedArity(BuiltinId id) {
   case BUILTIN_FMAX:
   case BUILTIN_FMIN:
   case BUILTIN_STRCMP:
+  case BUILTIN_OBJECT_SIZE:
     return 2;
   case BUILTIN_STRNCMP:
   case BUILTIN_MEMCMP:
@@ -269,6 +270,9 @@ const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i) {
   case BUILTIN_FPCLASSIFY:
     // The value classified first, then the five results.
     return i == 0 ? args[5] : args[i - 1];
+  case BUILTIN_OBJECT_SIZE:
+    // What is asked for, a constant, then the address.
+    return i == 0 ? args[1] : SemaConst_objectSizeOperand(args[0]);
   default:
     return args[i];
   }
@@ -309,6 +313,8 @@ bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResul
   case BUILTIN_CONSTANT_P:
     // It folds its operand without evaluating it.
     return false;
+  case BUILTIN_OBJECT_SIZE:
+    return true;
   case BUILTIN_FPCLASSIFY:
     if (i == 0)
       return true;

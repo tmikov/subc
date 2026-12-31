@@ -55,6 +55,7 @@ void Sema_init(
   GrowableBuffer_init(&s->lateTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
+  GrowableBuffer_init(&s->evalSaved_, 64);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   DiagRecorder_init(&s->recorder, sm);
   GrowableBuffer_init(&s->waiting_, 64);
@@ -79,6 +80,7 @@ void Sema_done(Sema *s) {
   Sema_doneTags(s);
   GrowableBuffer_done(&s->evalFrames_);
   GrowableBuffer_done(&s->evalResults_);
+  GrowableBuffer_done(&s->evalSaved_);
   GrowableBuffer_done(&s->evalOverflows_);
   DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->bodyInits_);

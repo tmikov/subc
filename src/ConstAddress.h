@@ -35,6 +35,10 @@ typedef enum ConstBaseKind {
   CONST_BASE_STRING,
   /// The object of a compound literal: ConstAddress::base.literal.
   CONST_BASE_COMPOUND_LITERAL,
+  /// A member of an object nothing is known of (`p->a`): ConstAddress::base.member. Only within the
+  /// first argument of `__builtin_object_size`, which asks for the size of the member; the address
+  /// is no constant.
+  CONST_BASE_MEMBER,
 } ConstBaseKind;
 
 /// The object of a compound literal (C11 6.5.2.5), as an address designates it. Each occurrence of
@@ -91,7 +95,8 @@ typedef struct ConstAddress {
   /// What the base is; selects the member of \c base.
   ConstBaseKind baseKind;
   /// The base: its first declaration for an object or a function (the identity of the entity),
-  /// the string literal node (EXPR_STRING_LITERAL), or the compound literal's object.
+  /// the string literal node (EXPR_STRING_LITERAL), the compound literal's object, or the member
+  /// access.
   union {
     /// CONST_BASE_DECL: the first declaration of the object or function.
     const struct Decl *decl;
@@ -99,10 +104,13 @@ typedef struct ConstAddress {
     const struct Expr *string;
     /// CONST_BASE_COMPOUND_LITERAL: the object.
     const ConstCompoundLiteral *literal;
+    /// CONST_BASE_MEMBER: the member access (EXPR_MEMBER).
+    const struct Expr *member;
   } base;
   /// The type of the base object: of a declaration, the type of the declaration the reference
   /// named (complete if any declaration completed it); of a string literal, its array type; of
-  /// a compound literal, its object's type. A NULL type for CONST_BASE_NONE.
+  /// a compound literal, its object's type; of a member access, its type. A NULL type for
+  /// CONST_BASE_NONE.
   QualType baseType;
   /// The offset in bytes from the base, wrapping at 64 bits as Clang's does; for
   /// CONST_BASE_NONE the value of the pointer.

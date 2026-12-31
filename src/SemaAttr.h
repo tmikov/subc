@@ -62,6 +62,8 @@ typedef struct DeclAttrs {
   bool isConst;
   /// Whether it has `warn_unused_result`.
   bool warnUnusedResult;
+  /// Whether it has `alloc_size`.
+  bool allocSize;
   /// Whether a structure, union, enumeration or member has `packed`.
   bool packed;
   /// The `mode` attribute of an enumeration, which its code applies; NULL for none.

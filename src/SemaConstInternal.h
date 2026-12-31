@@ -5,7 +5,8 @@
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
-/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstUnknown.c` (whether a
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstObjectSize.c`
+/// (`__builtin_object_size`), `SemaConstUnknown.c` (whether a
 /// node has a value where the host cannot compute what decides it), `SemaConstCheck.c` (the
 /// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
 /// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
@@ -60,6 +61,9 @@ typedef struct EvalFrame {
   bool undefinedBefore;
   /// Whether a problem or a failure was recorded before it.
   bool problemBefore;
+  /// Whether it is the address `__builtin_object_size` asks about, or gives its base: an access to
+  /// a member of something without a value is then the base itself (see CONST_BASE_MEMBER).
+  bool unknownBase;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;
@@ -106,6 +110,9 @@ typedef struct Evaluation {
   /// Whether a `__builtin_constant_p` was evaluated without \c ignoreSideEffects, here or in a
   /// compound literal read: it may have no value with it.
   bool usesConstantP;
+  /// In the operand of a `__builtin_object_size`: whether its address is that of memory whose size
+  /// Clang has from the call that allocates it, which is not computed here.
+  bool allocates;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
@@ -471,6 +478,58 @@ bool SemaConst_foldBuiltin(
     bool evaluated,
     BuiltinId id,
     const NodeResult *kids,
+    NodeResult *r);
+
+/// \param e The first argument of `__builtin_object_size`.
+/// \return the address it asks about: without the casts that only change the type pointed to, as
+///   after one the path to a part of the object is not known any more (Clang's
+///   ignorePointerCastsAndParens(); SemaConstObjectSize.c).
+const Expr *SemaConst_objectSizeOperand(const Expr *e);
+
+/// Enter the operand of a `__builtin_object_size`, whose side effects are ignored: until
+/// SemaConst_leaveObjectSizeOperand() nothing of it counts for the evaluation around it
+/// (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation, saved.
+void SemaConst_enterObjectSizeOperand(Evaluation *ev);
+
+/// Leave the operand entered last (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation, restored.
+/// \param evaluated Whether the call is evaluated: the overflows in its operand are then kept.
+/// \return Evaluation::allocates of the operand.
+bool SemaConst_leaveObjectSizeOperand(Evaluation *ev, bool evaluated);
+
+/// \param e A node with EvalFrame::unknownBase.
+/// \param child One of its children.
+/// \return whether \p child gives the base of its address (SemaConstObjectSize.c).
+bool SemaConst_keepsUnknownBase(const Expr *e, const Expr *child);
+
+/// The result of a node with EvalFrame::unknownBase, if that decides it (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation.
+/// \param e The node.
+/// \param kids The results of its children.
+/// \param r Receives its result.
+/// \return whether it is a member of something without a value; otherwise it is as any node.
+bool SemaConst_unknownBase(Evaluation *ev, const Expr *e, const NodeResult *kids, NodeResult *r);
+
+/// The result of a `__builtin_object_size`: the bytes from the address to the end of its object or
+/// of the part of it, 0 past that; if it is not known, the most or the least there is if the
+/// operand may have side effects, else no value (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation.
+/// \param e The call, with two arguments.
+/// \param evaluated Whether it is evaluated.
+/// \param kids The results of its second argument, then of its operand.
+/// \param allocates What SemaConst_leaveObjectSizeOperand() returned.
+/// \param r Receives its result.
+void SemaConst_objectSizeNode(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    const NodeResult *kids,
+    bool allocates,
     NodeResult *r);
 
 #endif // SEMACONSTINTERNAL_H

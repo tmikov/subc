@@ -173,6 +173,9 @@ struct Sema {
   GrowableBuffer evalFrames_;
   /// The results of the evaluated nodes whose parent is not done yet (SemaConst.c).
   GrowableBuffer evalResults_;
+  /// SavedEvaluation[]: what the evaluation was before each `__builtin_object_size` whose operand
+  /// it is in, the innermost last (SemaConstObjectSize.c).
+  GrowableBuffer evalSaved_;
   /// The number of nodes the evaluations of constant expressions have visited: their cost, which
   /// the tests check.
   size_t evaluatedNodes;

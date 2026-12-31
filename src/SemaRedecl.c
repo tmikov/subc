@@ -99,6 +99,7 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
   d->isConst = d->isConst || old->isConst;
   d->isPure = !d->isConst && (d->isPure || old->isPure);
   d->warnUnusedResult = d->warnUnusedResult || old->warnUnusedResult;
+  d->allocSize = d->allocSize || old->allocSize;
 }
 
 void Sema_makeVisible(Sema *s, Decl *d) {

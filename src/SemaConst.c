@@ -1016,7 +1016,7 @@ static void constantPChoice(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
 static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   GrowableBuffer *frames = &ev->s->evalFrames_, *results = &ev->s->evalResults_;
   assert(!frames->used && !results->used && "evaluations do not nest");
-  EvalFrame first = {root, true, false, ev->state.undefined, hasProblem(ev), 0};
+  EvalFrame first = {root, true, false, ev->state.undefined, hasProblem(ev), false, 0};
   ev->state.undefined = false;
   SemaConst_enter(ev, root);
   GrowableBuffer_append(frames, &first, sizeof(first));
@@ -1032,17 +1032,24 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       bool addressed = (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_ADDR) ||
           (f->addressed && isSelection(e));
       const NodeResult *done = top - f->next;
+      const Expr *sub = childAt(e, f->next);
+      // The address `__builtin_object_size` asks about is evaluated wherever the call is: what it
+      // records is forgotten.
+      bool sized = f->next == 1 && SemaConst_calledBuiltin(e) == BUILTIN_OBJECT_SIZE;
       if (goesOnAfterFailure(ev, (const EvalFrame *)frames->data, f, done))
         ev->sideEffects = true;
       EvalFrame child = {
-          childAt(e, f->next),
-          isChildEvaluated(ev, f, f->next, done),
+          sub,
+          sized || isChildEvaluated(ev, f, f->next, done),
           addressed,
           false,
           hasProblem(ev),
+          sized || (f->unknownBase && SemaConst_keepsUnknownBase(e, sub)),
           0};
       ++f->next;
-      if (ev->quiet && child.evaluated && !child.addressed &&
+      if (sized)
+        SemaConst_enterObjectSizeOperand(ev);
+      if (ev->quiet && !ev->ignoreSideEffects && child.evaluated && !child.addressed &&
           Expr_hasFlag(child.e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED)) {
         // Known to have no value: not walked again.
         NodeResult none;
@@ -1068,7 +1075,12 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       SemaConst_recordFailure(ev, f->evaluated, SemaConst_exprLoc(f->e));
     } else {
       const NodeResult *kids = shared ? shared : top - count;
-      nodeResult(ev, f->e, f->evaluated, kids, &r);
+      if (count == 2 && SemaConst_calledBuiltin(f->e) == BUILTIN_OBJECT_SIZE) {
+        bool allocates = SemaConst_leaveObjectSizeOperand(ev, f->evaluated);
+        SemaConst_objectSizeNode(ev, f->e, f->evaluated, kids, allocates, &r);
+      } else if (!f->unknownBase || !SemaConst_unknownBase(ev, f->e, kids, &r)) {
+        nodeResult(ev, f->e, f->evaluated, kids, &r);
+      }
       if (f->e->kind == EXPR_CONDITIONAL && Sema_isConstantPChoice(f->e))
         constantPChoice(ev, f, &r);
       // Only a child makes a node undecided.
@@ -1119,6 +1131,7 @@ void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->sideEffects = false;
   ev->goesOn = false;
   ev->usesConstantP = false;
+  ev->allocates = false;
   ConstEvalState_init(&ev->state);
   ev->noteLoc = NULL;
   s->evalOverflows_.used = 0;

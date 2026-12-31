@@ -611,6 +611,7 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   decl->isPure = a->isPure;
   decl->isConst = a->isConst;
   decl->warnUnusedResult = a->warnUnusedResult;
+  decl->allocSize = a->allocSize;
   if (a->invalid)
     decl->invalid = true;
   bool asmLabel = d->asmLabel.data && (decl->kind == DECL_VAR || decl->kind == DECL_FUNCTION);

@@ -733,6 +733,13 @@ void ConstAddress_initString(ConstAddress *a, const struct Expr *literal);
 /// \param literal The object (must not be NULL; it must live as long as the compilation).
 void ConstAddress_initCompoundLiteral(ConstAddress *a, const ConstCompoundLiteral *literal);
 
+/// Initialize \p a as the address of a member of something nothing is known of, with an empty path
+/// (see CONST_BASE_MEMBER).
+///
+/// \param a The address to initialize (must not be NULL).
+/// \param member The member access (EXPR_MEMBER; must not be NULL).
+void ConstAddress_initMember(ConstAddress *a, const struct Expr *member);
+
 /// Initialize \p a as a null pointer to \p pointee (Clang's setNull()).
 ///
 /// \param a The address to initialize (must not be NULL).
@@ -903,6 +910,13 @@ bool ConstAddress_isGlobal(const ConstAddress *a);
 /// \return whether it points one past the end of the object or array element it designates
 ///   (Clang's isOnePastTheEnd()).
 bool ConstAddress_isOnePastTheEnd(const ConstAddress *a);
+
+/// \param a An address whose path is known (must not be NULL).
+/// \return whether the subobject it designates is at the end of the base, in what the declarations
+///   say: each member of its path is the last of its structure, or one of a union, and each element
+///   the last of its array, but for the last entry of the path, any element of an array (Clang's
+///   isDesignatorAtObjectEnd(), but for the base itself).
+bool ConstAddress_isAtEnd(const ConstAddress *a);
 
 /// \param a An address whose path is known (must not be NULL).
 /// \return the type of the subobject it designates (Clang's designator getType()).

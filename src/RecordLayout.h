@@ -164,6 +164,13 @@ const RecordMember *RecordType_member(QualType t, size_t i);
 /// \return the offset of the member from the start of the record, in bits.
 uint64_t RecordType_memberBitOffset(QualType t, size_t i);
 
+/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
+///   looked through).
+/// \param i The index of a member, below RecordType_memberCount().
+/// \return whether nothing is after the member in the record: it is the last one declared, unnamed
+///   bit-fields included, or any of a union.
+bool RecordType_isLastMember(QualType t, size_t i);
+
 /// Find the member named \p name, also among the members of anonymous members (to any depth
 /// within \p maxDepth); the first one in declaration order. An incomplete type, \p t or an
 /// anonymous member's (an error at its declaration), has none.

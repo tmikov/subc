@@ -293,6 +293,9 @@ typedef struct Decl {
   /// TagType_decl()) and of a typedef name, a call of any function that returns the type; of a
   /// pointer to a function, a member and a parameter too, a call through it.
   bool warnUnusedResult : 1;
+  /// Whether a function has the `alloc_size` attribute, which says how many bytes its result points
+  /// to: `__builtin_object_size` knows of a call that it has a size, not which.
+  bool allocSize : 1;
   /// On the first declaration of an object or a function, whether it is used where an expression
   /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` does
   /// not count.

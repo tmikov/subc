@@ -340,6 +340,8 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
               : "'%s' attribute only applies to return values that are pointers");
       return false;
     }
+    if (!strcmp(a->info->name, "alloc_size"))
+      out->allocSize = true;
     return true;
   }
   case ATTR_NOMERGE:

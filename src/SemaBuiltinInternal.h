@@ -114,6 +114,9 @@ typedef enum BuiltinId {
   BUILTIN_STRNCMP,
   /// `int __builtin_memcmp(const void *, const void *, size_t)`.
   BUILTIN_MEMCMP,
+  /// `size_t __builtin_object_size(const void *, int)`, `__builtin_dynamic_object_size`: the bytes
+  /// from an address to the end of its object.
+  BUILTIN_OBJECT_SIZE,
   /// `void __builtin_va_start(va_list, ...)`, `__builtin_stdarg_start`.
   BUILTIN_VA_START,
   /// The number of ids.
