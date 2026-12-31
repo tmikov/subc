@@ -516,8 +516,8 @@ static QualType unknownElement(Sema *s, const Expr *lhs, const Expr *rhs) {
 
 Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket) {
   lhs = Sema_defaultConversion(s, lhs);
-  rhs = Sema_defaultConversion(s, rhs);
-  if (!lhs || !rhs)
+  rhs = lhs ? Sema_defaultConversion(s, rhs) : NULL;
+  if (!rhs)
     return NULL;
   // Without a type for one of them, the left one is taken for the pointer.
   bool unknown = Sema_typeHasError(lhs->type) || Sema_typeHasError(rhs->type);

@@ -735,8 +735,9 @@ convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCo
     return makeBinary(s, op, opLoc, rhs->type, lhs, rhs);
   }
   if (ExprOp_isComparison(op)) {
-    Expr *l = Sema_defaultConversion(s, lhs), *r = Sema_defaultConversion(s, rhs);
-    if (!l || !r)
+    Expr *l = Sema_defaultConversion(s, lhs);
+    Expr *r = l ? Sema_defaultConversion(s, rhs) : NULL;
+    if (!r)
       return NULL;
     QualType type = checkCompare(s, op, opLoc, &l, &r);
     if (!type.type) {
@@ -748,8 +749,8 @@ convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCo
   if (op == EXPR_OP_LAND || op == EXPR_OP_LOR)
     Sema_warnConstantLogicalOperand(s, op, opLoc, lhs, rhs);
   lhs = Sema_usualUnaryConversion(s, lhs);
-  rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!lhs || !rhs)
+  rhs = lhs ? Sema_usualUnaryConversion(s, rhs) : NULL;
+  if (!rhs)
     return NULL;
   QualType type = checkOperands(s, op, opLoc, &lhs, &rhs, false);
   if (!type.type)

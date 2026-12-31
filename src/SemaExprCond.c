@@ -207,8 +207,8 @@ checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colo
   if (!cond || !checkCondition(s, cond, questionLoc))
     return NULL;
   lhs = Sema_usualUnaryConversion(s, lhs);
-  rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!lhs || !rhs)
+  rhs = lhs ? Sema_usualUnaryConversion(s, rhs) : NULL;
+  if (!rhs)
     return NULL;
   QualType type;
   if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))

@@ -790,11 +790,18 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   } else {
     // The value of the left operand, converted as the binary operator converts it, gives the
     // type of the operation; the node keeps the left operand itself. The operands are checked
-    // before the left one is found modifiable, as in Clang, which reads it for a shift alone.
-    bool isShift = op == EXPR_OP_SHL_ASSIGN || op == EXPR_OP_SHR_ASSIGN;
-    Expr *value = isShift ? Sema_usualUnaryConversion(s, lhs)
-                          : Sema_promoteOperand(s, Sema_unreadConversion(s, lhs));
-    rhs = Sema_usualUnaryConversion(s, rhs);
+    // before the left one is found modifiable, as in Clang, which reads it for a shift alone, and
+    // converts it first only there: an array is no operand of the others, as it is.
+    Expr *value;
+    if (op == EXPR_OP_SHL_ASSIGN || op == EXPR_OP_SHR_ASSIGN) {
+      value = Sema_usualUnaryConversion(s, lhs);
+      rhs = value ? Sema_usualUnaryConversion(s, rhs) : NULL;
+    } else {
+      rhs = Sema_usualUnaryConversion(s, rhs);
+      value = QualType_kind(lhs->type) == TY_ARRAY
+          ? lhs
+          : Sema_promoteOperand(s, Sema_unreadConversion(s, lhs));
+    }
     if (!value || !rhs)
       return NULL;
     computeType = Sema_checkCompoundOperands(s, ExprOp_compoundBinary(op), opLoc, &value, &rhs);

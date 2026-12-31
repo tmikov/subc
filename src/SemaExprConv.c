@@ -802,6 +802,16 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   QualType t = item.to.type ? item.to : orig->type;
   const Expr *e = Sema_ignoreParenImpCasts(orig);
   SMLoc ctx = item.ctx;
+  // An operand of a conditional (Clang's CheckConditionalOperand()).
+  TypeKind kind = QualType_kind(e->type);
+  if (item.to.type && (kind == TY_STRUCT || kind == TY_UNION) && !QualType_isComplete(e->type)) {
+    Sema_errorIncomplete(
+        s,
+        Sema_exprLoc(e),
+        e->type,
+        "incomplete type %T where a complete type is required",
+        e->type);
+  }
   if (e->kind == EXPR_CONDITIONAL) {
     // Clang's CheckConditionalOperator(): the condition, then each operand converted to the
     // conditional's type. The condition of GNU `a ?: b` is its first operand too, checked once.
