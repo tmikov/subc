@@ -976,6 +976,11 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand);
 
+/// \param e An expression (must not be NULL).
+/// \return whether it is the name of a builtin function, in parentheses or selected perhaps, that
+///   can only be called (SemaExprRef.c).
+bool Sema_isUncalledBuiltin(const Expr *e);
+
 /// Check that an expression is not the name of a builtin function, in parentheses or selected
 /// perhaps, that can only be called: `builtin functions must be directly called`, at its start
 /// (SemaExprRef.c).

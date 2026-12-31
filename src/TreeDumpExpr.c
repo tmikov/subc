@@ -249,10 +249,35 @@ static void exprKeys(TreeWriter *w, const Expr *e) {
   assert(false && "unknown expression kind");
 }
 
+/// \param e An expression.
+/// \param isAddress Set to whether it is the address of the set.
+/// \return whether it is a set of overloaded functions of which none was chosen, in parentheses or
+///   after `&` or `__extension__`.
+static bool isOverOverloadSet(const Expr *e, bool *isAddress) {
+  *isAddress = false;
+  while (e->kind == EXPR_PAREN || e->kind == EXPR_UNARY) {
+    if (e->kind == EXPR_PAREN) {
+      e = e->u.paren.sub;
+      continue;
+    }
+    if (e->u.unary.op != EXPR_OP_ADDR && e->u.unary.op != EXPR_OP_EXTENSION)
+      return false;
+    *isAddress |= e->u.unary.op == EXPR_OP_ADDR;
+    e = e->u.unary.operand;
+  }
+  return e->kind == EXPR_OVERLOAD_REF;
+}
+
 void TreeWriter_expr(TreeWriter *w, const Expr *e, unsigned depth) {
   TreeWriter_startLine(w, depth, exprKind(e));
   // A set of functions has no type of its own; that of the node is that of one of them.
-  if (e->kind != EXPR_OVERLOAD_REF) {
+  bool isAddress;
+  if (isOverOverloadSet(e, &isAddress)) {
+    if (e->kind != EXPR_OVERLOAD_REF) {
+      TreeDump_key(w->out, "type", "<overloaded function type>");
+      TreeDump_key(w->out, "category", isAddress ? "prvalue" : "lvalue");
+    }
+  } else {
     TreeWriter_typeKeys(w, e->type);
     TreeDump_key(w->out, "category", e->category == VALUE_LVALUE ? "lvalue" : "prvalue");
   }

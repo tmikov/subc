@@ -204,7 +204,9 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   if (value && !ownError) {
     value = Sema_readIfAtomic(s, value);
     size_t guessedBefore = s->guessedConstantPs_;
-    ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
+    ConstStatus status = Sema_checkUnevaluatedOperand(s, value)
+        ? Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv)
+        : CONST_STATUS_INVALID;
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;
     Decl *tag = TagType_decl(f->type);
     if (tag &&

@@ -179,7 +179,9 @@
 /// - `CompoundLiteralExpr`: the initializer. An argument that initializes a transparent union is,
 ///   as in Clang, a `CompoundLiteralExpr` with an `InitListExpr`, here a `prvalue`;
 /// - `UnresolvedLookupExpr`: a set of overloaded functions of which none was chosen, the operand of
-///   a `__builtin_choose_expr` that is not: `name`;
+///   a `__builtin_choose_expr` that is not, or an argument of a `__sync_*` builtin after those it
+///   takes: `name`. The parentheses, the `&` and the `__extension__` around it have the type
+///   `<overloaded function type>`, and are an `lvalue` but for `&`;
 /// - `RecoveryExpr`: never, as there is no text after an error.
 ///
 /// ## Initializers

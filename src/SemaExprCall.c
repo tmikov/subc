@@ -359,6 +359,12 @@ static Expr *checkedCall(
     unsigned count,
     SMRange rparen,
     QualType *type) {
+  // The first check of any call: a builtin's name is no argument.
+  bool hasBuiltinName = false;
+  for (unsigned i = 0; i < count; ++i)
+    hasBuiltinName |= !Sema_checkNotBuiltinName(s, args[i]);
+  if (hasBuiltinName)
+    return NULL;
   if (Expr_isUnchecked(callee) || Sema_hasUnchecked(args, count)) {
     countCall(s);
     return Sema_uncheckedCall(s, callee, args, count, rparen);

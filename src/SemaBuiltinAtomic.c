@@ -640,12 +640,11 @@ checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCal
   return true;
 }
 
-/// `__sync_*`, as Clang's SemaBuiltinAtomicOverloaded() checks them: first that no argument is the
-/// name of a builtin (see Sema_checkNotBuiltinName()), then the address, of an integer or a pointer
-/// that is not const (`address argument to atomic builtin cannot be const-qualified`), then the
-/// number of arguments, and each value in turn. More arguments may follow (GCC's list of the
-/// variables that the barrier is about): they stay as written, not converted, so a name among them
-/// is not read. `nand` has Clang's warning that GCC changed its meaning, at the `)`.
+/// `__sync_*`, as Clang's SemaBuiltinAtomicOverloaded() checks them: the address, of an integer or
+/// a pointer that is not const (`address argument to atomic builtin cannot be const-qualified`),
+/// then the number of arguments, and each value in turn. More arguments may follow (GCC's list of
+/// the variables that the barrier is about): they stay as written, not converted, so a name among
+/// them is not read. `nand` has Clang's warning that GCC changed its meaning, at the `)`.
 ///
 /// \param s The state.
 /// \param op Its operation.
@@ -654,11 +653,6 @@ checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCal
 static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
   Expr **args = call->args;
   SMLoc loc = call->calleeRange.start;
-  bool isBuiltinName = false;
-  for (unsigned i = 0; i < call->count; ++i)
-    isBuiltinName |= !Sema_checkNotBuiltinName(s, args[i]);
-  if (isBuiltinName)
-    return false;
   QualType pointee;
   if (!checkArgCount(s, call, 1, true) || !convertAddress(s, call, &pointee))
     return false;
@@ -703,7 +697,8 @@ static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
 /// `__builtin_launder`, as Clang's SemaBuiltinLaunder() checks it: its argument, an array or a
 /// function decayed, must be a pointer to a complete object type (`non-pointer argument to
 /// '__builtin_launder' is not allowed`, `function pointer ...`, `void pointer ...`, `incomplete
-/// type 'T' where a complete type is required`, at the callee); it is the type of the result.
+/// type 'T' where a complete type is required`, at the callee); it is the type of the result. A set
+/// of overloads is reported, then no pointer.
 ///
 /// \param s The state.
 /// \param call The call.
@@ -711,9 +706,12 @@ static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
 static bool checkLaunder(Sema *s, TypecheckedCall *call) {
   if (!checkArgCount(s, call, 1, false))
     return false;
+  bool isResolved = Sema_checkUnevaluatedOperand(s, call->args[0]);
   QualType type = call->args[0]->type;
   TypeKind k = QualType_kind(type);
-  if (k == TY_ARRAY)
+  if (!isResolved)
+    type = Sema_builtinType(s, TY_VOID);
+  else if (k == TY_ARRAY)
     type = Sema_pointerTo(s, ArrayType_element(type));
   else if (k == TY_FUNCTION)
     type = Sema_pointerTo(s, type);

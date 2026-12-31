@@ -126,6 +126,22 @@ void SemaConst_reportOverflows(Sema *s) {
   StringBuffer_done(&value);
 }
 
+/// Report an expression of another type than an integer type where a constant one is needed. The
+/// name of a builtin that must be called and that of a set of overloads have no type for Clang.
+///
+/// \param s The state.
+/// \param e The expression.
+static void reportNotIntegerConstant(Sema *s, const Expr *e) {
+  static const char kFormat[] = "integer constant expression must have integer type, not %s";
+  if (Sema_overloadPlaceholder(e))
+    SourceMgr_reportError(s->sm, e->range.start, kFormat, "'<overloaded function type>'");
+  else if (Sema_isUncalledBuiltin(e))
+    SourceMgr_reportError(s->sm, e->range.start, kFormat, "'<builtin fn type>'");
+  else
+    Sema_error(
+        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
+}
+
 /// Report an expression of another type than an integer type where \p ctx needs one.
 ///
 /// \param s The state.
@@ -141,8 +157,7 @@ static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
   case CONST_BIT_WIDTH:
   case CONST_CASE:
   case CONST_STATIC_ASSERT:
-    Sema_error(
-        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
+    reportNotIntegerConstant(s, e);
     break;
   case CONST_ALIGNMENT:
     SourceMgr_reportError(s->sm, e->range.start, "'aligned' attribute requires integer constant");

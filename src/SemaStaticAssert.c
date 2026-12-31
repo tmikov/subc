@@ -244,6 +244,23 @@ static void appendEscaped(const StringBuffer *msg, StringBuffer *out) {
   }
 }
 
+/// Report the name of a function or of a set of overloads as a condition.
+///
+/// \param s The state.
+/// \param cond The condition.
+static void reportNotCondition(Sema *s, const Expr *cond) {
+  static const char kFormat[] = "value of type %s is not contextually convertible to 'bool'";
+  if (Sema_overloadPlaceholder(cond)) {
+    SourceMgr_reportError(s->sm, cond->range.start, kFormat, "'<overloaded function type>'");
+    return;
+  }
+  Sema_error(
+      s,
+      cond->range.start,
+      "value of type %T is not contextually convertible to 'bool'",
+      cond->type);
+}
+
 Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message) {
   SMRange name = {kwLoc, kwLoc};
   SMRange range = {kwLoc, cond->range.end};
@@ -252,12 +269,21 @@ Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffe
   Scope_recordHidden(&s->scopes, d);
   Sema_addTagChild(s, d);
 
+  // Neither the name of a function nor a set of overloads converts to `_Bool` here. As in Clang,
+  // nothing is said of a type that depends on an error.
+  if (cond->category == VALUE_FUNCTION || Sema_overloadPlaceholder(cond)) {
+    if (Sema_checkNotBuiltinName(s, cond) && !QualType_hasError(cond->type))
+      reportNotCondition(s, cond);
+    d->u.staticAssert.cond = cond;
+    d->invalid = true;
+    return d;
+  }
+
   ConstValue v;
   // The condition is a complete expression: Clang's warnings about its conversions come first.
-  // Its value is converted to `_Bool`: an array decays, an lvalue is read (a function designator
-  // keeps the conversion of its own).
+  // Its value is converted to `_Bool`: an array decays, an lvalue is read.
   BumpAlloc *saved = Sema_setArena(s, s->alloc);
-  Expr *value = cond->category == VALUE_FUNCTION ? cond : Sema_defaultConversion(s, cond);
+  Expr *value = Sema_defaultConversion(s, cond);
   Expr *truth = Sema_convertToBool(s, value ? value : cond);
   Sema_setArena(s, saved);
   d->u.staticAssert.cond = truth;
