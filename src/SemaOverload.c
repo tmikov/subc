@@ -15,6 +15,32 @@
 // ---------------------------------------------------------------------------------------------
 // Overload sets
 
+Expr *Sema_referToChosen(Sema *s, const Expr *from, Decl *chosen) {
+  // The parentheses and the `&`, from the outermost to the reference to the set in them.
+  size_t count = 0, capacity = 8;
+  const Expr **around = xmalloc(capacity * sizeof(const Expr *));
+  const Expr *set = from;
+  while (set->kind != EXPR_OVERLOAD_REF) {
+    if (count == capacity) {
+      capacity *= 2;
+      around = xrealloc(around, capacity * sizeof(const Expr *));
+    }
+    around[count++] = set;
+    set = set->kind == EXPR_PAREN ? set->u.paren.sub : set->u.unary.operand;
+  }
+  Expr *e = Sema_makeDeclRef(s, chosen, set->range);
+  e->kind = EXPR_DECL_REF;
+  Sema_finishExpr(e);
+  Sema_useDecl(s, chosen, set->range.start);
+  while (count-- > 0) {
+    const Expr *outer = around[count];
+    e = outer->kind == EXPR_PAREN ? Sema_actOnParen(s, e, outer->range)
+                                  : Sema_actOnAddressOf(s, outer->range.start, e);
+  }
+  free(around);
+  return e;
+}
+
 size_t Sema_overloadCandidates(Decl *d, Decl ***out) {
   size_t n = 0, capacity = 8;
   Decl **cands = xmalloc(capacity * sizeof(Decl *));

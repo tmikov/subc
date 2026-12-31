@@ -183,6 +183,57 @@ static void testDeclareAround(void) {
   ScopeFixture_done(&f);
 }
 
+/// The tags of a declaration list are recorded apart from the declarations of the file scope, each
+/// with the number of those before it, visible and hidden ones, and so are those in the parameters
+/// of a type; not those of a declared function, nor any in a block.
+static void testListedTags(void) {
+  ScopeFixture f;
+  ScopeFixture_init(&f);
+  size_t count;
+  Scope_listedTags(&f.scopes, &count);
+  TEST_ASSERT(count == 0, "no list yet");
+  Scope_declare(&f.scopes, decl(&f, DECL_VAR, "v"), NS_ORDINARY);
+  Scope_listTag(&f.scopes, decl(&f, DECL_TAG, "A"));
+  Decl *visible = decl(&f, DECL_TAG, "S"), *hidden = decl(&f, DECL_TAG, "T");
+  Decl *inType = decl(&f, DECL_TAG, "U"), *deep = decl(&f, DECL_TAG, "V");
+  Scope_push(&f.scopes, SCOPE_DECLARATION_LIST);
+  Scope_declare(&f.scopes, visible, NS_TAG);
+  Scope_listTag(&f.scopes, visible);
+  Scope_declare(&f.scopes, decl(&f, DECL_PARAM, "a"), NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_TYPE_PROTOTYPE);
+  Scope_declare(&f.scopes, inType, NS_TAG);
+  Scope_listTag(&f.scopes, inType);
+  Scope_pop(&f.scopes);
+  Scope_recordHidden(&f.scopes, hidden);
+  Scope_listTag(&f.scopes, hidden);
+  Scope_pop(&f.scopes);
+  Scope_declare(&f.scopes, decl(&f, DECL_FUNCTION, "f"), NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_PROTOTYPE);
+  Decl *inFunction = decl(&f, DECL_TAG, "W");
+  Scope_listTag(&f.scopes, inFunction);
+  Scope_push(&f.scopes, SCOPE_TYPE_PROTOTYPE);
+  Scope_listTag(&f.scopes, deep);
+  Scope_pop(&f.scopes);
+  Scope_pop(&f.scopes);
+  Scope_push(&f.scopes, SCOPE_BLOCK);
+  Scope_declareAgain(&f.scopes, visible);
+  Scope_push(&f.scopes, SCOPE_CONTROL);
+  Scope_push(&f.scopes, SCOPE_TYPE_PROTOTYPE);
+  Scope_listTag(&f.scopes, decl(&f, DECL_TAG, "X"));
+  Scope_pop(&f.scopes);
+  Scope_pop(&f.scopes);
+  Scope_pop(&f.scopes);
+  const ListedTag *listed = Scope_listedTags(&f.scopes, &count);
+  TEST_ASSERT(count == 5, "those of the list and of the parameters at file scope");
+  TEST_ASSERT(listed[0].decl == visible && listed[1].decl == inType, "in their order");
+  TEST_ASSERT(listed[2].decl == hidden && listed[3].decl == inFunction, "a hidden one too");
+  TEST_ASSERT(listed[4].decl == deep, "to the last");
+  TEST_ASSERT(listed[0].fileDeclsBefore == 1 && listed[2].fileDeclsBefore == 1, "after v");
+  TEST_ASSERT(listed[3].fileDeclsBefore == 2, "after f");
+  TEST_ASSERT(Scope_fileDeclCount(&f.scopes) == 2, "v and f alone at file scope");
+  ScopeFixture_done(&f);
+}
+
 /// A parameter in a prototype scope hides a typedef of the same name (`typedef int T; void
 /// f(int T);`), until the prototype ends.
 static void testPrototypeShadowing(void) {
@@ -325,6 +376,7 @@ int test_scope_main(void) {
   testUndeclared();
   testBlockShadowing();
   testDeclareAround();
+  testListedTags();
   testPrototypeShadowing();
   testNameSpacesApart();
   testRedeclarationInScope();

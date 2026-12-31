@@ -1,0 +1,384 @@
+// Every operator on operands of each class of types.
+
+char c;
+signed char sc;
+unsigned char uc;
+short s;
+unsigned short us;
+int i, j;
+unsigned u;
+long l;
+unsigned long ul;
+long long ll;
+unsigned long long ull;
+_Bool b;
+float f;
+double d;
+long double ld;
+int *p, *q;
+const int *cp;
+void *v;
+struct S {
+  int a;
+  struct S *next;
+} st, *sp;
+int arr[4];
+int (*fp)(void);
+int fn(void);
+
+// The operators with one operand, `&` and `*` that cancel each other among them.
+void unary(void) {
+  +i;
+  -i;
+  ~i;
+  !i;
+  +c;
+  -c;
+  ~c;
+  !c;
+  +b;
+  -b;
+  ~b;
+  !b;
+  +uc;
+  -us;
+  ~s;
+  -u;
+  ~ul;
+  -ll;
+  +f;
+  -f;
+  !f;
+  +d;
+  -d;
+  !d;
+  -ld;
+  !ld;
+  !p;
+  !fp;
+  !fn;
+  !arr;
+  &i;
+  &p;
+  &arr;
+  &arr[1];
+  &st;
+  &st.a;
+  &sp->a;
+  &fn;
+  &*p;
+  &*fn;
+  &"s";
+  &(i);
+  *p;
+  *arr;
+  **&p;
+  *fp;
+  *fn;
+  ***fn;
+  *&i;
+  *sp;
+  *"s";
+  *&fn;
+  ++i;
+  --i;
+  i++;
+  i--;
+  ++c;
+  c++;
+  ++b;
+  b++;
+  ++us;
+  --uc;
+  u++;
+  ull--;
+  ++f;
+  f--;
+  d++;
+  --ld;
+  ++p;
+  p--;
+  ++*p;
+  (*p)++;
+  *p++;
+  *++p;
+  ++st.a;
+  sp->a--;
+  ++sp;
+  __extension__ i;
+  __extension__(i + 1);
+  __extension__ 1.0;
+  - -i;
+  !!i;
+  ~-i;
+  -(i);
+}
+
+// The operators with two operands and their conversions: integers, floating values, pointers with
+// integers, pointers compared with each other, with null pointers and with functions.
+void binary(void) {
+  i *j;
+  i / j;
+  i % j;
+  i + j;
+  i - j;
+  i << j;
+  i >> j;
+  i < j;
+  i > j;
+  i <= j;
+  i >= j;
+  i == j;
+  i != j;
+  i & j;
+  i ^ j;
+  i | j;
+  i &&j;
+  i || j;
+  i, j;
+  c *sc;
+  c + uc;
+  s + us;
+  c + i;
+  i + u;
+  i + l;
+  u + l;
+  ll + ul;
+  ull + l;
+  b + b;
+  c << l;
+  l << c;
+  u >> sc;
+  c == u;
+  b & b;
+  b &&c;
+  f *f;
+  f + d;
+  d / ld;
+  f + i;
+  i + f;
+  d - ull;
+  ld *c;
+  f < d;
+  d == i;
+  i &&d;
+  f || p;
+  f, d;
+  p + 1;
+  1 + p;
+  p - 1;
+  p + c;
+  p + l;
+  p - ul;
+  p - q;
+  p - cp;
+  cp - arr;
+  arr + 1;
+  1 + arr;
+  arr - p;
+  sp + u;
+  p < q;
+  p == q;
+  p != 0;
+  0 == p;
+  p == cp;
+  p == v;
+  v == p;
+  p == (void *)0;
+  fp == 0;
+  fp == fn;
+  fn == fp;
+  fp == &fn;
+  arr == p;
+  p >= arr;
+  v < v;
+  fp != (void *)0;
+  0 < i;
+  p &&q;
+  p || i;
+  !p && !q;
+  fn || arr;
+  (i, j, l);
+  i, p;
+  i, arr;
+  i, st;
+  i, fn();
+  i + j * 2 - (3 + j) / 4;
+  i < j == j < i;
+}
+
+// `=` with each conversion, and the compound ones, whose operation may have another type.
+void assignments(void) {
+  i = j;
+  c = i;
+  i = c;
+  b = i;
+  b = d;
+  b = p;
+  f = d;
+  d = f;
+  i = d;
+  d = i;
+  l = u;
+  p = q;
+  cp = p;
+  v = p;
+  p = v;
+  p = 0;
+  p = (void *)0;
+  fp = fn;
+  fp = &fn;
+  fp = 0;
+  st = st;
+  st = *sp;
+  p = arr;
+  i = j = l;
+  d = i = f;
+  sp->a = 1;
+  arr[1] = c;
+  *p = 2;
+  ld = 1;
+  i *= j;
+  i /= j;
+  i %= j;
+  i += j;
+  i -= j;
+  i <<= j;
+  i >>= j;
+  i &= j;
+  i ^= j;
+  i |= j;
+  c += 1;
+  c += c;
+  c *= d;
+  c <<= l;
+  uc |= i;
+  us -= u;
+  s += f;
+  b += 1;
+  b |= b;
+  b &= i;
+  f += d;
+  f *= i;
+  d += f;
+  d /= 2;
+  ld += i;
+  i += d;
+  i *= f;
+  u += l;
+  l += u;
+  ull -= 1;
+  c %= 3;
+  i <<= ll;
+  ll >>= c;
+  p += 1;
+  p -= i;
+  p += l;
+  p += c;
+  sp += 1;
+  i += (j += 1);
+  c += 1.5L;
+  ul &= -1;
+}
+
+// The common type of the second and the third operand of `?:`.
+void conditionals(void) {
+  i ? j : i;
+  i ? c : d;
+  p ? 1 : 2;
+  d ? 1 : 2u;
+  i ? p : q;
+  i ? p : 0;
+  i ? 0 : p;
+  i ? p : cp;
+  i ? p : v;
+  i ? p : (void *)0;
+  i ? (void *)0 : p;
+  i ? fn : fp;
+  i ? fn : 0;
+  i ? st : *sp;
+  i ? (void)0 : (void)1;
+  i ? arr : p;
+  i ? "a" : "bc";
+  i ? c : c;
+  i ? b : b;
+  i ? c : sc;
+  i ? 1 : l;
+  f ? f : i;
+  i ? i ? 1 : 2 : 3;
+  i ? fn() : c;
+  i ? (void)0 : fn();
+  i ? cp : v;
+  i ? v : cp;
+  i ? v : p;
+  c = i ? 1 : 2;
+  p = i ? p : 0;
+}
+
+// Parentheses are nodes, around lvalues and functions too.
+void parentheses(void) {
+  (i);
+  ((i));
+  (i) = 1;
+  ((p))[0];
+  (*p);
+  (fn)();
+  (*fp)();
+  (**fp)();
+  ((st)).a;
+  (st.a) = 2;
+  (i + j) * 2;
+}
+
+// Subscripts, the index on either side, of arrays of arrays.
+void subscripts(void) {
+  arr[0];
+  p[i];
+  1 [arr];
+  i[p];
+  arr[c];
+  arr[ul];
+  p[-1];
+  "abc"[1];
+  sp[0].a;
+  sp[1].next->a;
+  (arr)[1];
+  int m[2][3];
+  m[1][2];
+  m[1];
+  *m[1];
+  &m[1][2];
+}
+
+// Members with `.` and `->`, of qualified structures.
+void members(void) {
+  st.a;
+  sp->a;
+  sp->next->next->a;
+  (*sp).a;
+  (&st)->a;
+  st.next;
+  const struct S cs = st;
+  cs.a;
+  cs.next;
+  volatile struct S *vp = sp;
+  vp->a;
+  vp->next->a;
+  ++vp->a;
+  vp->a--;
+  vp->a = 1;
+  vp->a += 1;
+}
+
+// Members of what `,` and `?:` give, and chains of operators that lean to the left and to the
+// right.
+void chains(void) {
+  (i, st).a;
+  (i ? st : *sp).a;
+  (i ? sp : &st)->a;
+  i + j + i + j;
+  i + (j + (i + j));
+  i = j = i = j;
+  i ? j : i ? j : i;
+  i, j, i;
+}

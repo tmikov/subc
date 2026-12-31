@@ -1,0 +1,86 @@
+trees
+0	TypedefDecl	name=Number	file=declarations.c	type=int	decl=12
+0	TypedefDecl	name=Pointer	file=declarations.c	type=Number *	decl=13
+0	RecordDecl	name=Point	file=declarations.c	decl=14	tag=struct	complete=1
+1	FieldDecl	name=x	type=int	decl=15
+1	FieldDecl	name=y	type=int	decl=16	width=5
+1	FieldDecl	name=p	type=Pointer	desugared=Number *	decl=17
+1	RecordDecl	type=struct (unnamed struct at declarations.c:3:41)	decl=18	tag=struct	complete=1
+2	FieldDecl	name=in	type=int	decl=19
+1	FieldDecl	type=struct (unnamed struct at declarations.c:3:41)	desugared=struct (unnamed at declarations.c:3:41)	decl=20
+1	RecordDecl	type=union (unnamed union at declarations.c:3:61)	decl=21	tag=union	complete=1
+2	FieldDecl	name=i	type=int	decl=22
+2	FieldDecl	name=f	type=float	decl=23
+1	FieldDecl	name=u	type=union (unnamed union at declarations.c:3:61)	desugared=union (unnamed at declarations.c:3:61)	decl=24
+0	RecordDecl	name=Point	file=declarations.c	decl=14	previous=1	tag=struct
+0	EnumDecl	name=Color	file=declarations.c	decl=25	complete=1
+1	EnumConstantDecl	name=RED	type=int	decl=26	value=0
+1	EnumConstantDecl	name=GREEN	type=int	decl=27	value=5
+1	EnumConstantDecl	name=BLUE	type=int	decl=28	value=6
+0	VarDecl	name=counter	file=declarations.c	type=int	storage=extern	decl=7
+1	null
+0	VarDecl	name=counter	file=declarations.c	type=int	storage=extern	decl=7	previous=1
+1	null
+0	VarDecl	name=threaded	file=declarations.c	type=int	storage=static	tls=1	decl=29
+1	null
+1	Attr	name=aligned	value=16
+0	StaticAssertDecl	file=declarations.c
+1	ImplicitCastExpr	type=_Bool	category=prvalue	cast=IntegralToBoolean
+2	BinaryOperator	type=int	category=prvalue	op===
+3	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int
+3	ImplicitCastExpr	type=unsigned long	category=prvalue	cast=IntegralCast
+4	IntegerLiteral	type=int	category=prvalue	value=4
+0	RecordDecl	name=Aligned	file=declarations.c	decl=30	tag=struct	complete=1
+1	FieldDecl	name=c	type=char	decl=31
+1	FieldDecl	name=packed	type=int	decl=32
+2	Attr	name=packed
+1	FieldDecl	name=aligned	type=int	decl=33
+2	Attr	name=aligned	value=32
+0	TypedefDecl	name=Wide	file=declarations.c	type=int	decl=34
+1	Attr	name=aligned	value=64
+0	FunctionDecl	name=variadic	file=declarations.c	type=int (const char *, ...)	decl=35
+1	ParmVarDecl	name=text	type=const char *	decl=36
+1	null
+1	Attr	name=format
+0	FunctionDecl	name=stop	file=declarations.c	type=void (void)	inline=1	noreturn=1	decl=11
+1	null
+0	FunctionDecl	name=clean	file=declarations.c	type=void (int *)	decl=2
+1	ParmVarDecl	type=int *	decl=37
+1	null
+0	FunctionDecl	name=definition	file=declarations.c	type=int (int, Pointer, struct Point *)	decl=38
+1	ParmVarDecl	name=shadowed	type=int	decl=5
+1	ParmVarDecl	name=q	type=Pointer	desugared=Number *	decl=39
+1	ParmVarDecl	name=s	type=struct Point *	decl=40
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=cleaned	type=int	decl=1
+4	CharacterLiteral	type=int	category=prvalue	value=97
+4	Attr	name=cleanup	function=clean	decl=2
+3	VarDecl	name=bound	type=int[shadowed]	decl=3
+4	null
+2	DeclStmt
+3	TypedefDecl	name=Row	type=int[shadowed]	decl=4
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=5	declkind=ParmVarDecl	name=shadowed	decltype=int
+2	DeclStmt
+3	VarDecl	name=register_	type=const int *	storage=static	decl=6
+4	null
+2	DeclStmt
+3	VarDecl	name=counter	type=int	storage=extern	decl=7	previous=1
+4	null
+2	DeclStmt
+3	RecordDecl	name=Local	decl=8	tag=struct	complete=1
+4	FieldDecl	name=n	type=Number	desugared=int	decl=9
+3	VarDecl	name=local	type=struct Local	decl=10
+4	InitListExpr	type=struct Local	category=prvalue
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=VarDecl	name=counter	decltype=int
+2	ReturnStmt
+3	BinaryOperator	type=Number	desugared=int	category=prvalue	op=,
+4	CallExpr	type=void	category=prvalue
+5	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=void (void)	category=prvalue	decl=11	declkind=FunctionDecl	name=stop	decltype=void (void)
+4	ImplicitCastExpr	type=Number	desugared=int	category=prvalue	cast=LValueToRValue
+5	MemberExpr	type=Number	desugared=int	category=lvalue	name=n	index=0	decl=9
+6	DeclRefExpr	type=struct Local	category=lvalue	decl=10	declkind=VarDecl	name=local	decltype=struct Local
+end	functions=1	declarations=15	nodes=84

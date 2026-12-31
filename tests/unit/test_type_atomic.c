@@ -434,7 +434,7 @@ static void testDeepComposite(void) {
     double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
     printf("  the composite of %d levels: %.3f s\n", 2 * DEPTH, seconds);
     TEST_ASSERT(QualType_equals(c, types[2]), "the composite");
-    TEST_ASSERT(seconds < 0.5, "the time is linear in the depth");
+    TEST_ASSERT(seconds < TEST_MAX_SECONDS(0.5), "the time is linear in the depth");
   }
   SemaFixture_done(&f);
 }

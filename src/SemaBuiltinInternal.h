@@ -77,6 +77,10 @@ typedef enum BuiltinId {
   /// `int __builtin_clrsb(int)`, `__builtin_clrsbl`, `__builtin_clrsbll`: the leading bits
   /// equal to the sign bit, after it.
   BUILTIN_CLRSB,
+  /// `int __builtin_eh_return_data_regno(int)`: the number of the register for one of the two
+  /// values a handler of exceptions gets, the same as its argument on every target; -1 for
+  /// another one.
+  BUILTIN_EH_RETURN_DATA_REGNO,
   /// `__builtin_bswap16`, `__builtin_bswap32`, `__builtin_bswap64`: the bytes reversed.
   BUILTIN_BSWAP,
   /// `double __builtin_fabs(double)`, `__builtin_fabsf`, `__builtin_fabsl`.
@@ -100,12 +104,18 @@ typedef enum BuiltinId {
   /// `int __builtin_fpclassify(int, int, int, int, int, ...)`: the argument the class of the
   /// floating value (the sixth) selects, NaN, infinite, normal, subnormal or zero.
   BUILTIN_FPCLASSIFY,
+  /// `int __builtin_isfpclass(...)`, `__builtin_issignaling`, `__builtin_issubnormal`,
+  /// `__builtin_iszero`, `__builtin_signbit`: the other questions about a floating value; not
+  /// folded.
+  BUILTIN_FP_TEST,
   /// `int __builtin_strcmp(const char *, const char *)`.
   BUILTIN_STRCMP,
   /// `int __builtin_strncmp(const char *, const char *, size_t)`.
   BUILTIN_STRNCMP,
   /// `int __builtin_memcmp(const void *, const void *, size_t)`.
   BUILTIN_MEMCMP,
+  /// `void __builtin_va_start(va_list, ...)`, `__builtin_stdarg_start`.
+  BUILTIN_VA_START,
   /// The number of ids.
   BUILTIN_COUNT,
 } BuiltinId;
@@ -113,6 +123,14 @@ typedef enum BuiltinId {
 /// \param d A declaration (must not be NULL).
 /// \return the builtin function it declares whose calls sema folds or checks, or BUILTIN_NONE.
 BuiltinId Sema_builtinId(const Decl *d);
+
+/// As in Clang, such a choice is an integer constant expression if it folds, whatever its operands
+/// are (SemaBuiltin.c).
+///
+/// \param e A conditional operator (EXPR_CONDITIONAL).
+/// \return whether its second operand is written and its condition is a call of
+///   `__builtin_constant_p`, through parentheses, casts and selections.
+bool Sema_isConstantPChoice(const Expr *e);
 
 /// \param name The name of a builtin of the table.
 /// \return the BuiltinId of that name, or BUILTIN_NONE (SemaBuiltin.c).
@@ -165,6 +183,8 @@ bool Sema_builtinHasNoType(const Decl *d);
 typedef struct TypecheckedCall {
   /// Where the callee is written.
   SMRange calleeRange;
+  /// Where the call starts: the callee, or the parentheses around it.
+  SMLoc start;
   /// The arguments, not converted; converted in place.
   Expr **args;
   /// Their number.
@@ -181,15 +201,11 @@ typedef struct TypecheckedCall {
 /// \param d A declaration (must not be NULL).
 /// \return whether it is a builtin whose calls Sema_checkTypecheckedBuiltinCall() checks: one
 ///   whose type Clang checks apart (see Sema_builtinChecksItsType()) that is atomic, `__sync_*`,
-///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down` or
-///   `__builtin_is_aligned`, or that has no type (see Sema_builtinHasNoType())
-///   (SemaBuiltinAtomic.c).
+///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down`,
+///   `__builtin_is_aligned`, `__builtin_assume_aligned`, a comparison (`__builtin_isless`), an
+///   operation with a check for overflow (`__builtin_add_overflow`), or that has no type (see
+///   Sema_builtinHasNoType()) (SemaBuiltinAtomic.c).
 bool Sema_isTypecheckedBuiltin(const Decl *d);
-
-/// \param builtin A builtin (must not be NULL).
-/// \return whether it is of the families `__c11_atomic_*`, `__atomic_*` and `__sync_*`, the fences,
-///   the builtins of flags and the lock-free ones included (SemaBuiltinAtomic.c).
-bool Sema_isAtomicBuiltin(const Decl *builtin);
 
 /// \param builtin A builtin (must not be NULL).
 /// \return whether its calls are Clang's AtomicExpr, not a CallExpr: the operations of
@@ -204,8 +220,10 @@ bool Sema_isAtomicOperation(const Decl *builtin);
 /// builtin of the value's size), the values, converted as arguments are, and the memory orders; of
 /// `__builtin_launder`, its pointer argument; of `__builtin_align_up` and
 /// `__builtin_align_down`, the operand and the alignment (the operand's type, `_Bool` for
-/// `__builtin_is_aligned`). Any other is Clang's `expressions of this kind are not supported yet`
-/// (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
+/// `__builtin_is_aligned`); of the comparisons, two floating values, converted to their common type
+/// (`int`); of the operations with a check for overflow, two integers, not promoted, and the
+/// address of an integer (`_Bool`). Any other is Clang's `expressions of this kind are not
+/// supported yet` (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
 ///
 /// \param s The state.
 /// \param builtin The builtin.
@@ -303,6 +321,22 @@ bool Sema_checkCustomBuiltinCall(
 /// \param id A builtin whose arguments are checked apart (see Sema_checkCustomBuiltinCall()).
 /// \return whether it is one.
 bool Sema_isCustomBuiltin(BuiltinId id);
+
+/// What a call does with an argument its function has no parameter for.
+typedef enum VariadicPassing {
+  /// The default argument promotions (C11 6.5.2.2p6).
+  PASS_PROMOTED,
+  /// The default conversions alone, no promotion: a `float` stays one.
+  PASS_CONVERTED,
+  /// Nothing: an lvalue stays one.
+  PASS_AS_WRITTEN,
+} VariadicPassing;
+
+/// \param fn The function a call names, or NULL.
+/// \return what a call to it does with the arguments that have no parameter, as in Clang: the
+///   builtins that classify a floating value take the value itself, and `__builtin_va_start` its
+///   last parameter, not the value of that; any other function has them promoted.
+VariadicPassing Sema_variadicPassing(const Decl *fn);
 
 /// Fold a call to a builtin function: `__builtin_constant_p` from its operand's folding (\p
 /// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_strlen` of a

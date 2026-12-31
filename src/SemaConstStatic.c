@@ -19,8 +19,8 @@
 ///
 /// \param s The state.
 /// \param e The expression, an rvalue.
-/// \param found If it initializes an automatic object, receives what the evaluation reports, after
-///   what is there; NULL if not.
+/// \param found If it initializes an automatic object, whether side effects are ignored, and
+///   receives what the evaluation reports, after what is there; NULL if not.
 /// \param out Receives the value (may be NULL).
 /// \return whether it is a constant.
 static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue *out) {
@@ -29,15 +29,21 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
+  if (found) {
+    ev.ignoreSideEffects = found->ignoreSideEffects;
+    ev.sideEffects = found->sideEffects;
+  }
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
   if (found) {
     if (!r.hasValue && !ev.state.failed)
       SemaConst_recordFailure(&ev, true, NULL);
-    ConstInitProblem problem = {ev.state, ev.noteLoc};
+    ConstInitProblem problem = {
+        .state = ev.state, .loc = ev.noteLoc, .usesConstantP = ev.usesConstantP};
     SemaConst_recordProblem(found, true, &problem);
+    found->sideEffects = ev.sideEffects;
   }
-  if (!r.hasValue || ev.state.failed)
+  if (!r.hasValue || (ev.state.failed && !ev.ignoreSideEffects))
     return false;
   if (r.value.kind == CONST_VALUE_ADDRESS && !found && !ConstAddress_isGlobal(&r.value.u.a))
     return false;
@@ -48,9 +54,12 @@ static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue
 
 /// \param s The state.
 /// \param init An initializer converted to its object's type.
+/// \param literal Receives an automatic compound literal whose value is that of \p init: its own
+///   initializer is still to be checked; NULL if there is none.
 /// \return where the first expression in it is that a static initializer may not have (see
 ///   Sema_checkStaticInitializer()); NULL if there is none.
-static SMLoc notConstantAt(Sema *s, const Expr *init) {
+static SMLoc notConstantAt(Sema *s, const Expr *init, const Expr **literal) {
+  *literal = NULL;
   // Clang's isConstantInitializer(): through the nodes that do not change the value, to the first
   // that must evaluate; the last lvalue-to-rvalue conversion passed reads the lvalue there.
   const Expr *e = init, *read = NULL;
@@ -91,7 +100,9 @@ static SMLoc notConstantAt(Sema *s, const Expr *init) {
     case EXPR_STRING_LITERAL:
       return NULL;
     case EXPR_COMPOUND_LITERAL:
-      // Its initializer, a constant: checked when it was made (Clang walks it again).
+      // That of a static one was checked when it was made (see Sema_actOnCompoundLiteral()).
+      if (!e->u.compound.object->isStatic)
+        *literal = e;
       return NULL;
     default:
       break;
@@ -103,6 +114,8 @@ static SMLoc notConstantAt(Sema *s, const Expr *init) {
   return SemaConst_exprLoc(e);
 }
 
+static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues);
+
 /// Report an expression that is not a constant in a static initializer.
 ///
 /// \param s The state.
@@ -112,7 +125,10 @@ static void reportNotConstant(Sema *s, SMLoc loc) {
 }
 
 bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
-  SMLoc loc = notConstantAt(s, init);
+  const Expr *literal;
+  SMLoc loc = notConstantAt(s, init, &literal);
+  if (literal)
+    loc = checkInit(s, literal->u.compound.init, NULL, false);
   if (loc)
     reportNotConstant(s, loc);
   return !loc;
@@ -191,8 +207,15 @@ static void keepValue(Sema *s, Init *leaf, const ConstValue *v) {
 /// \param found If the object is automatic, receives what the evaluation of the leaf reports: any
 ///   expression with a value is then constant. NULL if it is not.
 /// \param cacheValues Whether to keep its value, or those of its parts.
+/// \param literal Receives what notConstantAt() gives.
 /// \return where the first expression in it is that is not a constant; NULL if there is none.
-static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bool cacheValues) {
+static SMLoc checkLeaf(
+    Sema *s,
+    const SemaConstLeaf *leaf,
+    Evaluation *found,
+    bool cacheValues,
+    const Expr **literal) {
+  *literal = NULL;
   Init *n = leaf->init;
   ConstValue v;
   if (n->kind == INIT_EXPR) {
@@ -214,7 +237,7 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bo
       if (!evaluateRvalue(s, n->u.expr, found, &v))
         return SemaConst_exprLoc(n->u.expr);
     } else {
-      SMLoc loc = notConstantAt(s, n->u.expr);
+      SMLoc loc = notConstantAt(s, n->u.expr, literal);
       if (loc)
         return loc;
     }
@@ -250,13 +273,13 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bo
 ///
 /// \param s The state.
 /// \param updates The updates (const Init *) of an initializer.
-/// \param automatic Whether the object is automatic: the values are kept, nothing is reported (what
-///   Clang evaluates is the list alone).
+/// \param found If the object is automatic, whether side effects are ignored (see checkInit());
+///   nothing is reported (what Clang evaluates is the list alone). NULL if it is not.
 /// \param cacheValues Whether to keep the values of the leaves.
 /// \return where the first expression of which something is left is that is not constant; NULL if
 ///   there is none.
 static SMLoc
-checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cacheValues) {
+checkReplaced(Sema *s, const GrowableBuffer *updates, const Evaluation *found, bool cacheValues) {
   GrowableBuffer leaves;
   GrowableBuffer_init(&leaves, 16 * sizeof(SemaConstLeaf));
   SemaConst_replacedLeaves(updates, &leaves);
@@ -269,7 +292,12 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
     memcpy(&leaf, leaves.data + i, sizeof(leaf));
     Evaluation dropped;
     SemaConst_start(&dropped, s);
-    SMLoc loc = checkLeaf(s, &leaf, automatic ? &dropped : NULL, cacheValues);
+    dropped.ignoreSideEffects = found && found->ignoreSideEffects;
+    const Expr *literal;
+    SMLoc loc = checkLeaf(s, &leaf, found ? &dropped : NULL, cacheValues, &literal);
+    // Not walked, as it may have such updates too: it is a constant if it has a value.
+    if (literal && !evaluateRvalue(s, leaf.init->u.expr, NULL, NULL))
+      loc = SemaConst_exprLoc(leaf.init->u.expr);
     if (loc) {
       UintptrVoidTable_set(&notConstant, (uintptr_t)leaf.init, (void *)loc);
       any = true;
@@ -286,8 +314,8 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
 ///
 /// \param s The state.
 /// \param init The tree.
-/// \param found If the object is automatic, receives what is reported (see checkLeaf()); NULL if it
-///   is not.
+/// \param found If the object is automatic, whether side effects are ignored, and receives what is
+///   reported (see checkLeaf()); NULL if it is not.
 /// \param cacheValues Whether the values are kept.
 /// \return where the first expression in it is that is not constant; NULL if there is none.
 static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues) {
@@ -305,9 +333,14 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
   SMLoc loc = NULL;
+  // From where on the stack has nodes of an automatic compound literal, whose values are kept with
+  // the literal if at all.
+  size_t literalAt = SIZE_MAX;
   while (work.used && !loc) {
     work.used -= sizeof(cur);
     memcpy(&cur, work.data + work.used, sizeof(cur));
+    if (work.used < literalAt)
+      literalAt = SIZE_MAX;
     Init *n = cur.init;
     if (Init_isShared(n)) {
       bool inserted;
@@ -319,35 +352,29 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     switch (n->kind) {
     case INIT_STRING:
       break;
-    case INIT_UPDATE: {
-      SemaConstLeaf updater = {n->u.update.updater, NULL}, base = {n->u.update.base, cur.member};
-      GrowableBuffer_append(&work, &updater, sizeof(updater));
+    case INIT_UPDATE:
       if (n->u.update.elided)
         GrowableBuffer_append(&updates, &n, sizeof(n));
-      else
-        GrowableBuffer_append(&work, &base, sizeof(base));
+      SemaConst_pushParts(&cur, !n->u.update.elided, &work);
       break;
-    }
-    case INIT_ATOMIC: {
-      SemaConstLeaf value = {n->u.atomic.value, NULL};
-      GrowableBuffer_append(&work, &value, sizeof(value));
+    case INIT_ATOMIC:
+      SemaConst_pushParts(&cur, true, &work);
       break;
-    }
     case INIT_EXPR:
     case INIT_LIST: {
       if (n->kind == INIT_EXPR || !SemaConst_isAggregate(n->type)) {
-        loc = checkLeaf(s, &cur, found, cacheValues);
+        const Expr *literal;
+        loc = checkLeaf(s, &cur, found, cacheValues && literalAt == SIZE_MAX, &literal);
+        if (literal) {
+          // Clang's walk goes on in its initializer.
+          if (literalAt == SIZE_MAX)
+            literalAt = work.used;
+          SemaConstLeaf inside = {literal->u.compound.init, NULL};
+          GrowableBuffer_append(&work, &inside, sizeof(inside));
+        }
         break;
       }
-      TypeKind k = QualType_kind(n->type);
-      for (uint64_t e = Init_entryCount(n); e-- > 0;) {
-        uint64_t i;
-        Init *slot = Init_entry(n, e, &i, NULL);
-        if (!slot || (k == TY_UNION && i != n->u.list.unionMember))
-          continue;
-        SemaConstLeaf kid = {slot, k != TY_ARRAY ? RecordType_member(n->type, i) : NULL};
-        GrowableBuffer_append(&work, &kid, sizeof(kid));
-      }
+      SemaConst_pushParts(&cur, true, &work);
       if (n->u.list.overridden) {
         // Clang checks it, as the base of an update.
         SemaConstLeaf base = {n->u.list.overridden, cur.member};
@@ -358,7 +385,7 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     }
   }
   if (!loc && updates.used)
-    loc = checkReplaced(s, &updates, found != NULL, cacheValues);
+    loc = checkReplaced(s, &updates, found, cacheValues);
   GrowableBuffer_done(&work);
   GrowableBuffer_done(&updates);
   UintptrVoidTable_done(&seen);
@@ -376,14 +403,51 @@ void Sema_evaluateConstInit(Sema *s, Init *init) {
   checkInit(s, init, NULL, true);
 }
 
+/// Evaluate the initializer of a compound literal as Clang does with a warning that reads it: with
+/// its side effects ignored, and where some were skipped before.
+///
+/// \param s The state.
+/// \param init The tree.
+/// \param cacheValues Whether the values are kept.
+/// \param problem Receives whether there are values, and whether side effects are skipped.
+static void evaluateWarnedInit(Sema *s, Init *init, bool cacheValues, ConstInitProblem *problem) {
+  Evaluation warned;
+  SemaConst_start(&warned, s);
+  warned.ignoreSideEffects = true;
+  problem->hasWarnedValues = !checkInit(s, init, &warned, cacheValues);
+  problem->skipsSideEffects = warned.sideEffects;
+  SemaConst_start(&warned, s);
+  warned.ignoreSideEffects = warned.sideEffects = true;
+  problem->hasWarnedValuesLater = problem->hasWarnedValues && !checkInit(s, init, &warned, false);
+}
+
+const ConstInitProblem *Sema_evaluateStaticInit(Sema *s, Init *init) {
+  Evaluation found;
+  SemaConst_start(&found, s);
+  checkInit(s, init, &found, false);
+  if (!found.usesConstantP)
+    return NULL;
+  ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
+  *problem = (ConstInitProblem){.usesConstantP = true};
+  ConstEvalState_init(&problem->state);
+  evaluateWarnedInit(s, init, false, problem);
+  return problem;
+}
+
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues) {
   Evaluation found;
   SemaConst_start(&found, s);
   checkInit(s, init, &found, cacheValues);
-  if (!found.state.failed && found.state.problem == CONST_PROBLEM_NONE)
+  if (!found.state.failed && found.state.problem == CONST_PROBLEM_NONE && !found.usesConstantP)
     return NULL;
   ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
-  *problem = (ConstInitProblem){found.state, found.noteLoc};
+  *problem = (ConstInitProblem){
+      .state = found.state, .loc = found.noteLoc, .usesConstantP = found.usesConstantP};
+  if (!found.state.failed && !found.usesConstantP) {
+    problem->hasWarnedValues = problem->hasWarnedValuesLater = true;
+    return problem;
+  }
+  evaluateWarnedInit(s, init, cacheValues && found.state.failed, problem);
   return problem;
 }
 
@@ -424,6 +488,21 @@ static bool replacedHaveValues(const GrowableBuffer *updates) {
   return have;
 }
 
+/// Push the nodes under one of an initializer tree on a stack, the first first: all but the base of
+/// an update.
+///
+/// \param init The node, not a leaf.
+/// \param work The stack (const Init *).
+static void pushNodes(const Init *init, GrowableBuffer *work) {
+  TreeRef ref = {.sort = TREE_INIT, .node = init};
+  size_t count = Tree_childCount(ref);
+  for (size_t i = init->kind == INIT_UPDATE ? 1 : 0; i < count; ++i) {
+    TreeRef part = Tree_childAt(ref, i);
+    if (part.node)
+      GrowableBuffer_append(work, &part.node, sizeof(const Init *));
+  }
+}
+
 /// \param init A node of an initializer tree.
 /// \return whether every leaf under it that gives the object a value has the one the evaluation
 ///   kept, and Clang has no update in it (its evaluator does not take a DesignatedInitUpdateExpr:
@@ -456,11 +535,11 @@ static bool allLeavesConstant(const Init *init) {
       break;
     case INIT_UPDATE:
       constant = cur->u.update.elided;
-      GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
       GrowableBuffer_append(&updates, &cur, sizeof(cur));
+      pushNodes(cur, &work);
       break;
     case INIT_ATOMIC:
-      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
+      pushNodes(cur, &work);
       break;
     case INIT_LIST:
       if (cur->u.list.overridden) {
@@ -468,11 +547,7 @@ static bool allLeavesConstant(const Init *init) {
         constant = false;
         break;
       }
-      for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
-        const Init *slot = Init_entry(cur, i, NULL, NULL);
-        if (slot)
-          GrowableBuffer_append(&work, &slot, sizeof(slot));
-      }
+      pushNodes(cur, &work);
       break;
     }
   }
@@ -485,40 +560,35 @@ static bool allLeavesConstant(const Init *init) {
 }
 
 SMLoc Sema_firstUpdate(const Init *init) {
-  // In order, off the machine stack: the children of a list pushed from the last; a node held by
-  // several places looked at once (it has no update, or the walk stopped there).
-  GrowableBuffer work;
-  GrowableBuffer_init(&work, 16 * sizeof(const Init *));
-  GrowableBuffer_append(&work, &init, sizeof(init));
+  // A node held by several places is looked at once (it has no update, or the walk stopped there).
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
+  TreeWalk w;
+  TreeWalk_init(&w, (TreeRef){.sort = TREE_INIT, .node = init});
+  TreeStep step;
   SMLoc loc = NULL;
-  while (work.used && !loc) {
-    const Init *cur;
-    work.used -= sizeof(cur);
-    memcpy(&cur, work.data + work.used, sizeof(cur));
-    if (Init_isShared(cur)) {
+  while (!loc && TreeWalk_next(&w, &step)) {
+    if (!step.entering || !step.ref.node)
+      continue;
+    const Init *cur = step.ref.sort == TREE_INIT ? step.ref.node : NULL;
+    // The walk goes into no update but one that elided braces made, which has only its changes.
+    bool isBase = cur && step.depth && !step.index &&
+        ((const Init *)TreeWalk_ancestor(&w, 1).node)->kind == INIT_UPDATE;
+    bool skip = !cur || isBase;
+    if (!skip && Init_isShared(cur)) {
       bool inserted;
       UintptrVoidTable_insertKey(&seen, (uintptr_t)cur, &inserted);
-      if (!inserted)
-        continue;
+      skip = !inserted;
     }
-    if (cur->kind == INIT_UPDATE && cur->u.update.elided) {
-      GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
-    } else if (cur->kind == INIT_UPDATE || (cur->kind == INIT_LIST && cur->u.list.overridden)) {
+    if (skip) {
+      TreeWalk_skip(&w);
+      continue;
+    }
+    if ((cur->kind == INIT_UPDATE && !cur->u.update.elided) ||
+        (cur->kind == INIT_LIST && cur->u.list.overridden))
       loc = Init_start(cur);
-    } else if (cur->kind == INIT_ATOMIC) {
-      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
-    } else if (cur->kind == INIT_LIST) {
-      for (uint64_t e = Init_entryCount(cur); e-- > 0;) {
-        uint64_t i;
-        const Init *slot = Init_entry(cur, e, &i, NULL);
-        if (slot && (QualType_kind(cur->type) != TY_UNION || i == cur->u.list.unionMember))
-          GrowableBuffer_append(&work, &slot, sizeof(slot));
-      }
-    }
   }
-  GrowableBuffer_done(&work);
+  TreeWalk_done(&w);
   UintptrVoidTable_done(&seen);
   return loc;
 }

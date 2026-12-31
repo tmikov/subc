@@ -263,6 +263,9 @@ WARNING_KIND(WARN_BUILTIN_REQUIRES_HEADER, WARNING)
 /// `aligning a value to 1 byte is a no-op` and its `__builtin_is_aligned` form.
 WARNING_KIND(WARN_ALIGNMENT_BUILTIN_USELESS, WARNING)
 
+/// `requested alignment must be 4294967296 bytes or smaller; maximum alignment assumed`.
+WARNING_KIND(WARN_BUILTIN_ASSUME_ALIGNED_ALIGNMENT, WARNING)
+
 /// `accessing a member of an atomic structure or union is undefined behavior` (Clang's
 /// -Watomic-access, an error by default).
 WARNING_KIND(WARN_ATOMIC_ACCESS, DEFAULT_ERROR)

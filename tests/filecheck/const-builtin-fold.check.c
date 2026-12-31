@@ -89,6 +89,11 @@ int a2[(int)__builtin_fabs(-2.0)];
 static int s1 = __builtin_ctz(0);
 static double s2 = __builtin_fmin(1.0, dg);
 static double s3 = __builtin_copysign(1.0, -0.0);
+_Static_assert(__builtin_eh_return_data_regno(0) == 0, "");
+_Static_assert(__builtin_eh_return_data_regno(1) == 1, "");
+_Static_assert(__builtin_eh_return_data_regno(2) == -1, "");
+_Static_assert(__builtin_eh_return_data_regno(-1) == -1, "");
+static int s4 = __builtin_eh_return_data_regno(0);
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu{{$}}

@@ -81,10 +81,11 @@ typedef enum StringInitKind {
   STRING_INIT_OTHER,
 } StringInitKind;
 
-/// Whether \p init, under parentheses, is a string literal that can initialize an array of type
-/// \p type (Clang's IsStringInit()): an array of known or unknown bound whose element type is a
-/// character type for a narrow literal, or compatible with the target's `wchar_t`, `char16_t` or
-/// `char32_t` for an `L`, `u` or `U` literal (SemaInit.c).
+/// Whether \p init, under parentheses or selected (see Expr_ignoreParensAndSelections()), is a
+/// string literal that can initialize an array of type \p type (Clang's IsStringInit()): an array
+/// of known or unknown bound whose element type is a character type for a narrow literal, or
+/// compatible with the target's `wchar_t`, `char16_t` or `char32_t` for an `L`, `u` or `U` literal
+/// (SemaInit.c).
 ///
 /// \param s The state.
 /// \param init An initializer expression (must not be NULL).
@@ -98,7 +99,7 @@ StringInitKind Sema_isStringInit(Sema *s, const Expr *init, QualType type);
 /// the NUL is silent) (SemaInit.c).
 ///
 /// \param s The state.
-/// \param literal The string literal, under parentheses perhaps.
+/// \param literal The string literal, under parentheses or selected perhaps.
 /// \param type The array type; an array of unknown bound is completed.
 /// \return the node.
 Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type);
@@ -108,12 +109,6 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type);
 /// \param type The type it is converted to.
 /// \return a leaf of the tree for it.
 Init *Sema_exprInit(Sema *s, Expr *e, QualType type);
-
-/// \param s The state.
-/// \param init A node of the tree (must not be NULL).
-/// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
-///   possible ones decides (SemaInit.c; see Sema_exprHasSideEffects()).
-bool Sema_initHasSideEffects(Sema *s, const Init *init);
 
 /// \param t The type of an object or a subobject.
 /// \return the type its initializer is checked against: the type an atomic type holds, else \p t.
@@ -433,7 +428,7 @@ void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot);
 
 /// \param c The checker.
 /// \param type The type of a subobject.
-/// \param value A list or an update of its Sema_initializedType().
+/// \param value A list or an update of its Sema_initializedType(), qualified or not.
 /// \return the node of the subobject: a new INIT_ATOMIC over \p value for an atomic type, else
 ///   \p value.
 Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value);
@@ -442,7 +437,8 @@ Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value);
 /// \param type The type of the subobject, not an atomic type.
 /// \param range Where the list is written.
 /// \param keepHoles Whether its holes keep the value of an update.
-/// \return a new structured list for a subobject of type \p type.
+/// \return a new structured list for a subobject of type \p type, of that type unqualified, but
+///   for an array type.
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles);
 
 /// Diagnose that \p old, or part of it, is overridden by an initializer starting at \p loc

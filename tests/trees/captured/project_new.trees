@@ -1,0 +1,36 @@
+trees
+0	TypedefDecl	name=other_t	file=project.h	type=typeof (sizeof(int))	desugared=unsigned long	decl=4
+0	FunctionDecl	name=in_header	file=project.h	type=int (int)	storage=static	inline=1	decl=3
+1	ParmVarDecl	name=x	type=int	decl=1
+1	CompoundStmt
+2	SwitchStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=1	declkind=ParmVarDecl	name=x	decltype=int
+3	CompoundStmt
+4	CaseStmt	constant=1
+5	IntegerLiteral	type=int	category=prvalue	value=1
+5	null
+5	ReturnStmt
+6	IntegerLiteral	type=int	category=prvalue	value=2
+2	ReturnStmt
+3	IntegerLiteral	type=int	category=prvalue	value=0
+0	TypedefDecl	name=own_t	file=own/project_new.c	type=typeof (sizeof(int))	desugared=unsigned long	decl=5
+0	FunctionDecl	name=in_project	file=own/project_new.c	type=int (int)	decl=6
+1	ParmVarDecl	name=x	type=int	decl=2
+1	CompoundStmt
+2	SwitchStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+3	CompoundStmt
+4	CaseStmt	constant=3
+5	IntegerLiteral	type=int	category=prvalue	value=3
+5	null
+5	ReturnStmt
+6	IntegerLiteral	type=int	category=prvalue	value=4
+2	ReturnStmt
+3	CallExpr	type=int	category=prvalue
+4	ImplicitCastExpr	type=int (*)(int)	category=prvalue	cast=FunctionToPointerDecay
+5	DeclRefExpr	type=int (int)	category=prvalue	decl=3	declkind=FunctionDecl	name=in_header	decltype=int (int)
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=x	decltype=int
+end	functions=2	declarations=4	nodes=34

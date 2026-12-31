@@ -143,7 +143,8 @@ static void testTranslationUnit(void) {
       d = Scope_fileDecl(&f.sema.scopes, i);
   }
   TEST_ASSERT(d, "the assertion is recorded");
-  ParserFixture_expectTree(d->u.staticAssert.cond, false, "(== (+ 1 2) 3)");
+  ParserFixture_expectTree(
+      d->u.staticAssert.cond, true, "(implicit _Bool IntegralToBoolean (== (+ 1 2) 3))");
   const Decl *c = ParserFixture_lookup(&f, "c");
   ParserFixture_expectTree(c->u.var.init->u.expr, false, "(+ A B)");
   TEST_ASSERT(c->u.var.constStatus == VAR_CONST_VALUE, "c has a value");

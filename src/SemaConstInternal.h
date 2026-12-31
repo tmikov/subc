@@ -5,7 +5,8 @@
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
-/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstCheck.c` (the
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstUnknown.c` (whether a
+/// node has a value where the host cannot compute what decides it), `SemaConstCheck.c` (the
 /// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
 /// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
 /// `SemaInitUnion.c`, which looks for the object an initializer copies.
@@ -19,7 +20,8 @@ typedef enum IceKind {
   /// An integer constant expression.
   ICE_YES,
   /// One only where it is not evaluated: a `/` or `%` whose right operand is 0, the signed
-  /// `MIN / -1` and `MIN % -1`, a comma.
+  /// `MIN / -1` and `MIN % -1`, a comma; also an operator with such an operand, where which one is
+  /// evaluated depends on a value this host cannot compute.
   ICE_IF_UNEVALUATED,
   /// Not one.
   ICE_NO,
@@ -37,6 +39,10 @@ typedef struct NodeResult {
   /// Of an lvalue (and a function designator), the address of the object (or function) it
   /// designates, of the node's type.
   ConstValue value;
+  /// Of a node with \c hasValue: if a value this host cannot compute decides whether it has one, as
+  /// in `1.0L ? 1 : i` and `1 / (int)1.0L`, the floating type whose format the host lacks (see
+  /// ConstValue::unknownCause); otherwise its type is NULL. `__builtin_constant_p` depends on it.
+  QualType undecidedCause;
 } NodeResult;
 
 /// A node on the path of the walk.
@@ -45,12 +51,15 @@ typedef struct EvalFrame {
   const Expr *e;
   /// Whether it is evaluated: the operations it does are those of the expression's value.
   bool evaluated;
-  /// Whether it is the operand of `&` (through parentheses): an lvalue of type `void` (`*` of a
-  /// `void *`) designates an object only there; elsewhere its value is wanted, which it has not.
+  /// Whether it is the operand of `&` (through parentheses, `__extension__` and selections): an
+  /// lvalue of type `void` (`*` of a `void *`) designates an object only there; elsewhere its value
+  /// is wanted, which it has not.
   bool addressed;
   /// ConstEvalState::undefined before it: while a node is evaluated, that says whether something in
   /// the node was undefined behaviour.
   bool undefinedBefore;
+  /// Whether a problem or a failure was recorded before it.
+  bool problemBefore;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;
@@ -84,12 +93,19 @@ typedef struct Evaluation {
   /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
   /// The evaluation then succeeds if the root has a value, whatever \c state says.
   bool ignoreSideEffects;
-  /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was
-  /// ignored.
+  /// Whether side effects may have been skipped so far, as Clang's HasSideEffects: the evaluation
+  /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
+  /// `__builtin_constant_p` after that is never 1.
   bool sideEffects;
-  /// Whether the operands of an assignment of integers, which has no value, are evaluated all the
-  /// same, for the overflows in them (see Sema_checkIntOverflow()).
-  bool walksAssignments;
+  /// Whether the evaluation goes on where nothing can give the whole a value any more, for the
+  /// overflows in what is left (see Sema_checkIntOverflow()), as Clang's does with
+  /// CheckingForUndefinedBehavior: to the other operand of a binary operator or a subscript, to
+  /// both arms of a `a ? b : c` whose condition has no value, and to the operands of an assignment
+  /// of integers.
+  bool goesOn;
+  /// Whether a `__builtin_constant_p` was evaluated without \c ignoreSideEffects, here or in a
+  /// compound literal read: it may have no value with it.
+  bool usesConstantP;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
@@ -176,11 +192,31 @@ void SemaConst_reportOverflows(Sema *s);
 ///   else (a cast, a conditional, a call, an implicit conversion, a parenthesized expression).
 SMLoc SemaConst_exprLoc(const Expr *e);
 
+/// \param done The results of nodes.
+/// \param count Their number.
+/// \return whether each has a value (SemaConstBuiltin.c).
+bool SemaConst_haveValues(const NodeResult *done, unsigned count);
+
 /// \param r A result.
 /// \param truth Receives whether its value is true.
 /// \return whether its truth is known: it has a value, which this host computed, and which is
 ///   not the address of a weak declaration (SemaConstAddress.c).
 bool SemaConst_truth(const NodeResult *r, bool *truth);
+
+/// \param e A call.
+/// \return the builtin function it calls, or BUILTIN_NONE.
+BuiltinId SemaConst_calledBuiltin(const Expr *e);
+
+/// \param e A binary operator.
+/// \return whether it is a `/` or `%` of (complex) integers, which has no value for a divisor of 0.
+bool SemaConst_isIntegerDivision(const Expr *e);
+
+/// \param e A node.
+/// \param kids The results of its children (see SemaConst.c), or that of the source of an
+///   EXPR_OPAQUE_VALUE.
+/// \param count Their number.
+/// \return its NodeResult::undecidedCause, if it has a value (SemaConstUnknown.c).
+QualType SemaConst_undecidedCause(const Expr *e, const NodeResult *kids, unsigned count);
 
 /// What an evaluated node does on its way down, before its children (SemaConstAddress.c): a
 /// conversion between a pointer and an integer records Clang's note before it evaluates its
@@ -280,19 +316,6 @@ void SemaConst_noValue(NodeResult *r);
 /// \param a The address.
 void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a);
 
-/// Give \p r the pointer an integer value converts to (SemaConstAddress.c).
-///
-/// \param r The result.
-/// \param tt The table.
-/// \param v The value.
-/// \param type The pointer type.
-/// \return whether \p v is a known integer; otherwise nothing is done.
-bool SemaConst_integerToPointer(
-    NodeResult *r,
-    const TypeTable *tt,
-    const ConstValue *v,
-    QualType type);
-
 /// \param t A type.
 /// \return whether it is an array, structure or union type.
 static inline bool SemaConst_isAggregate(QualType t) {
@@ -339,6 +362,15 @@ Init *SemaConst_unbracedPart(Init *part);
 /// \return false if the check of the list kept no value of a part, or one is not a number (the
 ///   address in `{(long)&g, 0}`).
 bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
+
+/// Push the nodes under one of an initializer tree on a stack, the last first, so that they come
+/// off it in the order of Tree_childAt() (SemaConstInit.c).
+///
+/// \param node An INIT_LIST of a structure, union, array or complex type, an INIT_UPDATE or an
+///   INIT_ATOMIC, and the member it initializes: the base of an update initializes it as well.
+/// \param withBase Whether the base of an update is one of them.
+/// \param work The stack (SemaConstLeaf, of a node that is a leaf or not).
+void SemaConst_pushParts(const SemaConstLeaf *node, bool withBase, GrowableBuffer *work);
 
 /// The leaves under the bases of updates that elided braces made (Init::u.update.elided), which
 /// Clang has no more in the initializer (SemaConstInit.c).
@@ -419,7 +451,8 @@ const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i);
 /// \param i The index of its next child (see SemaConst_builtinChildCount()).
 /// \param done The results of its children before \p i.
 /// \return whether child \p i is evaluated: not the operand of `__builtin_constant_p`, which is
-///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects.
+///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects, nor what
+///   is after an argument without a value.
 bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done);
 
 /// Fold a call of one of the builtins SemaConstBuiltin.c lists from the values of its children,

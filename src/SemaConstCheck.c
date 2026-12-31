@@ -130,20 +130,19 @@ void SemaConst_reportOverflows(Sema *s) {
 ///
 /// \param s The state.
 /// \param e The expression.
-/// \param type Its type, that of its value for an array size.
 /// \param ctx The context.
-static void reportNotInteger(Sema *s, const Expr *e, QualType type, ConstContext ctx) {
+static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
   switch (ctx) {
   case CONST_ARRAY_SIZE_FILE:
   case CONST_ARRAY_SIZE_FIELD:
-    Sema_error(s, e->range.start, "size of array has non-integer type %T", type);
+    Sema_error(s, e->range.start, "size of array has non-integer type %T", e->type);
     break;
   case CONST_ENUMERATOR:
   case CONST_BIT_WIDTH:
   case CONST_CASE:
   case CONST_STATIC_ASSERT:
     Sema_error(
-        s, e->range.start, "integer constant expression must have integer type, not %T", type);
+        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
     break;
   case CONST_ALIGNMENT:
     SourceMgr_reportError(s->sm, e->range.start, "'aligned' attribute requires integer constant");
@@ -181,16 +180,11 @@ static void reportNotEvaluable(Evaluation *ev, const Expr *e) {
 
 ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out) {
   bool bound = ctx == CONST_ARRAY_SIZE_FILE || ctx == CONST_ARRAY_SIZE_FIELD;
-  // As Clang, the size of an array is the value read from an lvalue, whose type may be known where
-  // the lvalue is not checked. An array is not read.
-  bool read = bound && e->category == VALUE_LVALUE && QualType_kind(e->type) != TY_ARRAY;
-  QualType type = read ? QualType_unqualified(e->type) : e->type;
-  bool checked = read ? !Sema_typeHasError(type) : !Expr_isUnchecked(e);
   // Its error was reported; a bound's type is checked if it is known.
-  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) && (!checked || !bound))
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) && (Expr_isUnchecked(e) || !bound))
     return CONST_STATUS_UNKNOWN;
-  if (!QualType_isIntegerType(type)) {
-    reportNotInteger(s, e, type, ctx);
+  if (!QualType_isIntegerType(e->type)) {
+    reportNotInteger(s, e, ctx);
     return CONST_STATUS_INVALID;
   }
   if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
@@ -384,6 +378,34 @@ static const Expr *ignoreParenCasts(const Expr *e) {
   }
 }
 
+/// Find the children of an expression that Clang's CheckForIntOverflow() looks into: the arguments
+/// of a call, but not those of an AtomicExpr, the index of a subscript and the initializer of a
+/// compound literal.
+///
+/// \param e An expression that is no operator.
+/// \param first Receives the index of the first one (see Tree_childAt()).
+/// \return the index after the last one, \p first if there is none.
+static size_t overflowChildren(const Expr *e, size_t *first) {
+  *first = 0;
+  switch (e->kind) {
+  case EXPR_CALL: {
+    const Decl *builtin = Expr_builtinCallee(e);
+    // The called expression is the first child.
+    *first = 1;
+    return builtin && Sema_isAtomicOperation(builtin) ? 1 : (size_t)e->u.call.argCount + 1;
+  }
+  case EXPR_SUBSCRIPT:
+    *first = e->u.subscript.swapped ? 0 : 1;
+    return *first + 1;
+  case EXPR_COMPOUND_LITERAL:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+static void checkInitOverflow(Sema *s, const Init *init, bool directOnly);
+
 void Sema_checkIntOverflow(Sema *s, const Expr *e) {
   // Iterative over the arguments of calls and the indexes of subscripts.
   GrowableBuffer work;
@@ -399,28 +421,38 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
       Evaluation ev;
       NodeResult r;
       SemaConst_start(&ev, s);
-      ev.walksAssignments = true;
+      ev.goesOn = ev.ignoreSideEffects = true;
       SemaConst_evaluate(&ev, cur, &r);
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;
-    } else if (cur->kind == EXPR_CALL) {
-      // Not the operands of an AtomicExpr; the arguments of a call, the last first.
-      const Decl *builtin = Expr_builtinCallee(cur);
-      if (builtin && Sema_isAtomicOperation(builtin))
-        continue;
-      for (unsigned i = 0; i < cur->u.call.argCount; ++i)
-        GrowableBuffer_append(&work, &cur->u.call.args[i], sizeof(const Expr *));
-    } else if (cur->kind == EXPR_SUBSCRIPT) {
-      const Expr *index = cur->u.subscript.swapped ? cur->u.subscript.lhs : cur->u.subscript.rhs;
-      GrowableBuffer_append(&work, &index, sizeof(index));
-    } else if (cur->kind == EXPR_COMPOUND_LITERAL) {
-      Sema_checkIntOverflowInit(s, cur->u.compound.init);
+      continue;
+    }
+    // The last argument is taken first.
+    TreeRef ref = {.sort = TREE_EXPR, .node = cur};
+    size_t first, end = overflowChildren(cur, &first);
+    for (size_t i = first; i < end; ++i) {
+      TreeRef child = Tree_childAt(ref, i);
+      if (child.sort == TREE_INIT)
+        checkInitOverflow(s, child.node, cur->u.compound.object->isStatic);
+      else
+        GrowableBuffer_append(&work, &child.node, sizeof(const Expr *));
     }
   }
   GrowableBuffer_done(&work);
 }
 
 void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
+  checkInitOverflow(s, init, false);
+}
+
+/// Sema_checkIntOverflowInit(), of the initializer of a compound literal too.
+///
+/// \param s The state.
+/// \param init The initializer.
+/// \param directOnly Whether the lists in it are left out: Clang makes a ConstantExpr of each
+///   element of the list of a literal outside of a function, through which it finds an operator,
+///   but no list.
+static void checkInitOverflow(Sema *s, const Init *init, bool directOnly) {
   // Clang's CheckForIntOverflow() on an initializer list: its elements, the last first; a run of
   // a sparse list as its elements. A node held by several places (Init_isShared()) is checked
   // once, what that reports recorded and reported again for the other places (the record, or
@@ -473,32 +505,25 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
     case INIT_STRING:
       break;
     case INIT_UPDATE:
-      // Clang looks into no update.
-      if (cur->u.update.elided) {
-        const Init *updater = cur->u.update.updater;
-        Item kid = {updater, Init_isShared(updater), Init_isShared(updater), 0};
+    case INIT_ATOMIC:
+    case INIT_LIST: {
+      // Clang looks into no update, which has only the list of the changes if braces were elided.
+      bool isUpdate = cur->kind == INIT_UPDATE;
+      if ((isUpdate && !cur->u.update.elided) || (cur->kind == INIT_LIST && cur->u.list.overridden))
+        break;
+      TreeRef ref = {.sort = TREE_INIT, .node = cur};
+      size_t count = Tree_childCount(ref);
+      for (size_t i = isUpdate ? 1 : 0; i < count; ++i) {
+        TreeRef child = Tree_childAt(ref, i);
+        const Init *part = child.node;
+        if (!part || (directOnly && part->kind != INIT_EXPR))
+          continue;
+        bool shared = Init_isShared(part);
+        Item kid = {part, shared, shared, child.last - child.first};
         GrowableBuffer_append(&work, &kid, sizeof(kid));
       }
-      break;
-    case INIT_ATOMIC: {
-      const Init *value = cur->u.atomic.value;
-      Item kid = {value, Init_isShared(value), Init_isShared(value), 0};
-      GrowableBuffer_append(&work, &kid, sizeof(kid));
       break;
     }
-    case INIT_LIST:
-      if (cur->u.list.overridden)
-        break;
-      for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
-        uint64_t firstIndex, lastIndex;
-        const Init *slot = Init_entry(cur, i, &firstIndex, &lastIndex);
-        if (!slot)
-          continue;
-        bool shared = Init_isShared(slot);
-        Item kid = {slot, shared, shared, lastIndex - firstIndex};
-        GrowableBuffer_append(&work, &kid, sizeof(kid));
-      }
-      break;
     }
   }
   GrowableBuffer_done(&work);

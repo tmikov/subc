@@ -29,6 +29,8 @@ static size_t payloadSize(ExprKind kind) {
     return sizeof(e->u.binary);
   case EXPR_CONDITIONAL:
     return sizeof(e->u.conditional);
+  case EXPR_OPAQUE_VALUE:
+    return sizeof(e->u.opaque);
   case EXPR_CAST:
   case EXPR_IMPLICIT_CAST:
     return sizeof(e->u.cast);
@@ -303,13 +305,32 @@ const Expr *Expr_ignoreParenImpCasts(const Expr *e) {
   }
 }
 
+const Decl *Expr_calleeDecl(const Expr *call) {
+  const Expr *e = call->u.call.callee;
+  for (;;) {
+    e = Expr_ignoreParensAndSelections(e);
+    if (e->kind == EXPR_IMPLICIT_CAST)
+      e = e->u.cast.operand;
+    else if (
+        e->kind == EXPR_UNARY && (e->u.unary.op == EXPR_OP_DEREF || e->u.unary.op == EXPR_OP_ADDR))
+      e = e->u.unary.operand;
+    else
+      break;
+  }
+  if (e->kind == EXPR_DECL_REF)
+    return e->u.declRef.decl;
+  if (e->kind == EXPR_MEMBER && e->u.member.record.type)
+    return RecordType_member(e->u.member.record, e->u.member.memberIndex)->decl;
+  return NULL;
+}
+
 Decl *Expr_builtinCallee(const Expr *e) {
   if (e->kind != EXPR_CALL)
     return NULL;
   const Expr *callee = e->u.call.callee;
   if (callee->kind != EXPR_IMPLICIT_CAST || callee->u.cast.castKind != CAST_BUILTIN_FN_TO_FN_PTR)
     return NULL;
-  callee = Expr_ignoreParens(callee->u.cast.operand);
+  callee = Expr_ignoreParensAndSelections(callee->u.cast.operand);
   return callee->kind == EXPR_DECL_REF ? callee->u.declRef.decl : NULL;
 }
 

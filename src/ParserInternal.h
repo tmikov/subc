@@ -457,11 +457,13 @@ Decl *Parser_parseStaticAssert(Parser *p);
 /// Parse a declarator, its derivations appended to the parser's stack of derivations.
 ///
 /// \param p The parser.
+/// \param ds The specifiers before it.
 /// \param d Receives the declarator; its chunks are set by Parser_finishDeclarator().
 /// \param context Where it is parsed.
 /// \return where its derivations start on the stack: give it to Parser_finishDeclarator(), then
 ///   to Parser_popChunks().
-size_t Parser_parseDeclarator(Parser *p, Declarator *d, DeclaratorContext context);
+size_t
+Parser_parseDeclarator(Parser *p, const DeclSpec *ds, Declarator *d, DeclaratorContext context);
 
 /// Point \p d at its derivations, the elements of the stack from \p base on. The pointer stays
 /// valid until the stack grows.

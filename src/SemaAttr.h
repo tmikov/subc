@@ -45,7 +45,8 @@ typedef struct DeclAttrs {
   bool gnuInline;
   /// Whether a function has `overloadable`.
   bool overloadable;
-  /// The function of the `cleanup` attribute of an automatic object; NULL for none.
+  /// The function of the first `cleanup` attribute of an automatic object, the one Clang calls;
+  /// NULL for none.
   Decl *cleanup;
   /// The first `section`, `alias` (or `ifunc`) and `weakref` that stay; NULL for none. A `weakref`
   /// with the name of its target is an `alias` too, as in Clang.
@@ -57,9 +58,9 @@ typedef struct DeclAttrs {
   /// Whether an `alias` or `ifunc` was on the definition of a function, an error that makes the
   /// definition invalid.
   bool aliasOnDefinition;
-  /// Whether a function has `pure`.
+  /// Whether it has `pure`.
   bool isPure;
-  /// Whether a function has `const`.
+  /// Whether it has `const`.
   bool isConst;
   /// Whether it has `warn_unused_result`.
   bool warnUnusedResult;

@@ -377,7 +377,9 @@ void Init_setSlot(Init *init, BumpAlloc *alloc, uint64_t i, Init *value) {
 }
 
 void Init_release(Init *init) {
-  // Off the machine stack: a tree let go of may be deep.
+  // Off the machine stack: a tree let go of may be deep. The nodes held are not taken from
+  // Tree_childAt() (Tree.h): the base that is there for the diagnostics is one of them, a run holds
+  // its node twice, and the entries of a list that changes are not made for it.
   GrowableBuffer work;
   GrowableBuffer_init(&work, 8 * sizeof(Init *));
   if (init)

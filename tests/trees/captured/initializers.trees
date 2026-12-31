@@ -1,0 +1,88 @@
+trees
+0	TypedefDecl	name=Pointer	file=initializers.c	type=int *	decl=17
+0	RecordDecl	name=Point	file=initializers.c	decl=18	tag=struct	complete=1
+1	FieldDecl	name=x	type=int	decl=19
+1	FieldDecl	name=y	type=int	decl=20	width=5
+1	FieldDecl	name=p	type=Pointer	desugared=int *	decl=21
+1	RecordDecl	type=struct (unnamed struct at initializers.c:2:41)	decl=22	tag=struct	complete=1
+2	FieldDecl	name=in	type=int	decl=23
+1	FieldDecl	type=struct (unnamed struct at initializers.c:2:41)	desugared=struct (unnamed at initializers.c:2:41)	decl=24
+1	RecordDecl	type=union (unnamed union at initializers.c:2:61)	decl=25	tag=union	complete=1
+2	FieldDecl	name=i	type=int	decl=26
+2	FieldDecl	name=f	type=float	decl=4
+1	FieldDecl	name=u	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	decl=16
+0	VarDecl	name=counter	file=initializers.c	type=int	decl=13
+1	null
+0	FunctionDecl	name=initializers	file=initializers.c	type=struct Point (void)	decl=27
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=table	type=const int[4]	storage=static	decl=1
+4	InitListExpr	type=const int[4]	category=prvalue
+5	IntegerLiteral	type=int	category=prvalue	value=1	first=0	last=0
+5	ImplicitValueInitExpr	type=const int	category=prvalue	first=1	last=1
+5	IntegerLiteral	type=int	category=prvalue	value=3	first=2	last=2
+5	ImplicitValueInitExpr	type=const int	category=prvalue	first=3	last=3
+3	VarDecl	name=register_	type=const int *	storage=static	decl=2
+4	UnaryOperator	type=const int *	category=prvalue	op=&
+5	ArraySubscriptExpr	type=const int	category=lvalue
+6	ImplicitCastExpr	type=const int *	category=prvalue	cast=ArrayToPointerDecay
+7	DeclRefExpr	type=const int[4]	category=lvalue	decl=1	declkind=VarDecl	name=table	decltype=const int[4]
+6	IntegerLiteral	type=int	category=prvalue	value=1
+2	DeclStmt
+3	VarDecl	name=point	type=struct Point	decl=3
+4	InitListExpr	type=struct Point	category=prvalue
+5	IntegerLiteral	type=int	category=prvalue	value=1
+5	ImplicitValueInitExpr	type=int	category=prvalue
+5	ImplicitValueInitExpr	type=Pointer	desugared=int *	category=prvalue
+5	ImplicitValueInitExpr	type=struct (unnamed struct at initializers.c:2:41)	desugared=struct (unnamed at initializers.c:2:41)	category=prvalue
+5	InitListExpr	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=prvalue	field=f	decl=4
+6	FloatingLiteral	type=float	category=prvalue	bits=40200000
+3	VarDecl	name=twice	type=struct Point[2]	decl=5
+4	InitListExpr	type=struct Point[2]	category=prvalue
+5	DesignatedInitUpdateExpr	type=struct Point	category=prvalue	first=0	last=0
+6	ImplicitCastExpr	type=struct Point	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=struct Point	category=lvalue	decl=3	declkind=VarDecl	name=point	decltype=struct Point
+6	InitListExpr	type=struct Point	category=prvalue
+7	IntegerLiteral	type=int	category=prvalue	value=7
+7	NoInitExpr	type=int	category=prvalue
+7	NoInitExpr	type=Pointer	desugared=int *	category=prvalue
+7	NoInitExpr	type=struct (unnamed struct at initializers.c:2:41)	desugared=struct (unnamed at initializers.c:2:41)	category=prvalue
+7	NoInitExpr	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=prvalue
+5	ImplicitValueInitExpr	type=struct Point	category=prvalue	first=1	last=1
+2	DeclStmt
+3	RecordDecl	type=union (unnamed union at initializers.c:7:3)	decl=6	tag=union	complete=1
+4	FieldDecl	name=i	type=int	decl=7
+4	FieldDecl	name=d	type=double	decl=8
+3	VarDecl	name=either	type=union (unnamed union at initializers.c:7:3)	desugared=union (unnamed at initializers.c:7:3)	decl=9
+4	InitListExpr	type=union (unnamed union at initializers.c:7:3)	desugared=union (unnamed at initializers.c:7:3)	category=prvalue	field=d	decl=8
+5	FloatingLiteral	type=double	category=prvalue	bits=3ff8000000000000
+2	DeclStmt
+3	RecordDecl	name=Local	decl=10	tag=struct	complete=1
+4	FieldDecl	name=n	type=int	decl=11
+3	VarDecl	name=local	type=struct Local	decl=12
+4	InitListExpr	type=struct Local	category=prvalue
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=13	declkind=VarDecl	name=counter	decltype=int
+2	DeclStmt
+3	VarDecl	name=text	type=char[4]	decl=14
+4	StringLiteral	type=char[4]	category=lvalue	units=61 62 0a	init=char[4]
+3	VarDecl	name=wide	type=char *	decl=15
+4	CStyleCastExpr	type=char *	category=prvalue	cast=BitCast
+5	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+6	StringLiteral	type=int[2]	category=lvalue	units=77	prefix=L
+2	BinaryOperator	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=prvalue	op==
+3	MemberExpr	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=lvalue	name=u	index=4	decl=16
+4	DeclRefExpr	type=struct Point	category=lvalue	decl=3	declkind=VarDecl	name=point	decltype=struct Point
+3	ImplicitCastExpr	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=prvalue	cast=LValueToRValue
+4	MemberExpr	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=lvalue	name=u	index=4	decl=16
+5	CompoundLiteralExpr	type=struct Point	category=lvalue
+6	InitListExpr	type=struct Point	category=prvalue
+7	IntegerLiteral	type=int	category=prvalue	value=1
+7	ImplicitValueInitExpr	type=int	category=prvalue
+7	ImplicitValueInitExpr	type=Pointer	desugared=int *	category=prvalue
+7	ImplicitValueInitExpr	type=struct (unnamed struct at initializers.c:2:41)	desugared=struct (unnamed at initializers.c:2:41)	category=prvalue
+7	ImplicitValueInitExpr	type=union (unnamed union at initializers.c:2:61)	desugared=union (unnamed at initializers.c:2:61)	category=prvalue
+2	ReturnStmt
+3	ImplicitCastExpr	type=struct Point	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=struct Point	category=lvalue	decl=3	declkind=VarDecl	name=point	decltype=struct Point
+end	functions=1	declarations=4	nodes=86

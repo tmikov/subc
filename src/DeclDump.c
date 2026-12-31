@@ -46,6 +46,20 @@ static bool isAnonymousRecord(const RecordMember *m) {
       QualType_isComplete(m->type);
 }
 
+/// Append the marks of a declaration that say something about calls: ` pure`, ` const` and
+/// ` warn_unused_result`.
+///
+/// \param decl The declaration.
+/// \param out Receives them.
+static void appendCallMarks(const Decl *decl, StringBuffer *out) {
+  if (decl->isPure)
+    StringBuffer_append(out, " pure");
+  if (decl->isConst)
+    StringBuffer_append(out, " const");
+  if (decl->warnUnusedResult)
+    StringBuffer_append(out, " warn_unused_result");
+}
+
 /// Append the lines of the members of a structure or union, those of anonymous members indented
 /// under them.
 ///
@@ -75,8 +89,8 @@ static void dumpMembers(Dump *d, QualType record, unsigned depth, uint64_t base)
       StringBuffer_appendSprintf(d->out_, " offset=%" PRIu64, offset / 8);
     if (m->decl && m->decl->invalid)
       StringBuffer_append(d->out_, " invalid");
-    if (m->decl && m->decl->warnUnusedResult)
-      StringBuffer_append(d->out_, " warn_unused_result");
+    if (m->decl)
+      appendCallMarks(m->decl, d->out_);
     StringBuffer_pushBack(d->out_, '\n');
     if (isAnonymousRecord(m))
       dumpMembers(d, m->type, depth + 1, offset);
@@ -237,12 +251,7 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
     StringBuffer_append(out, " invalid");
   if (decl->packed)
     StringBuffer_append(out, " packed");
-  if (decl->isPure)
-    StringBuffer_append(out, " pure");
-  if (decl->isConst)
-    StringBuffer_append(out, " const");
-  if (decl->warnUnusedResult)
-    StringBuffer_append(out, " warn_unused_result");
+  appendCallMarks(decl, out);
   if (Decl_extra(decl)->cleanup)
     StringBuffer_appendSprintf(out, " cleanup=%s", Decl_name(Decl_extra(decl)->cleanup));
   unsigned aligned = decl->alignedAttr > decl->alignAs ? decl->alignedAttr : decl->alignAs;
@@ -273,11 +282,10 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
       Dump_indent(d, depth + 1);
       StringBuffer_appendSprintf(out, "param %s", p->ident ? Decl_name(p) : "(unnamed)");
       Dump_appendType(d, p->type);
-      StringBuffer_appendSprintf(
-          out,
-          "%s%s\n",
-          p->invalid ? " invalid" : "",
-          p->warnUnusedResult ? " warn_unused_result" : "");
+      if (p->invalid)
+        StringBuffer_append(out, " invalid");
+      appendCallMarks(p, out);
+      StringBuffer_pushBack(out, '\n');
       if (body)
         appendEvaluated(d, p->u.param.writtenType, depth + 2);
     }

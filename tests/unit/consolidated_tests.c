@@ -53,6 +53,8 @@ extern int test_decl_main(void);
 extern int test_scope_main(void);
 extern int test_sema_types_main(void);
 extern int test_sema_decl_main(void);
+extern int test_sema_expr_convert_main(void);
+extern int test_sema_gnu_conditional_main(void);
 extern int test_parse_decl_main(void);
 extern int test_attr_main(void);
 extern int test_parse_expr_main(void);
@@ -64,6 +66,8 @@ extern int test_sema_knr_main(void);
 extern int test_parse_body_errors_main(void);
 extern int test_parse_stmt_main(void);
 extern int test_stmt_main(void);
+extern int test_tree_main(void);
+extern int test_tree_dump_main(void);
 extern int test_parse_atomic_main(void);
 extern int test_sema_const_main(void);
 extern int test_type_arith_main(void);
@@ -157,6 +161,8 @@ static Test tests[] = {
     {"scope", test_scope_main},
     {"sema_types", test_sema_types_main},
     {"sema_decl", test_sema_decl_main},
+    {"sema_expr_convert", test_sema_expr_convert_main},
+    {"sema_gnu_conditional", test_sema_gnu_conditional_main},
     {"parse_decl", test_parse_decl_main},
     {"attr", test_attr_main},
     {"parse_expr", test_parse_expr_main},
@@ -168,6 +174,8 @@ static Test tests[] = {
     {"parse_body_errors", test_parse_body_errors_main},
     {"parse_stmt", test_parse_stmt_main},
     {"stmt", test_stmt_main},
+    {"tree", test_tree_main},
+    {"tree_dump", test_tree_dump_main},
     {"parse_atomic", test_parse_atomic_main},
     {"sema_const", test_sema_const_main},
     {"type_arith", test_type_arith_main},

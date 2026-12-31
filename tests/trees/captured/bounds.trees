@@ -1,0 +1,84 @@
+trees
+0	FunctionDecl	name=f	file=bounds.c	type=int (int, int)	decl=12
+1	ParmVarDecl	name=n	type=int	decl=2
+1	ParmVarDecl	name=m	type=int	decl=3
+1	CompoundStmt
+2	DeclStmt
+3	TypedefDecl	name=A	type=int[n][m]	decl=1
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=n	decltype=int
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=3	declkind=ParmVarDecl	name=m	decltype=int
+2	DeclStmt
+3	TypedefDecl	name=P	type=int (*)[n]	decl=4
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=n	decltype=int
+2	DeclStmt
+3	TypedefDecl	name=T	type=typeof(int[n])	desugared=int[n]	decl=5
+2	ReturnStmt
+3	ImplicitCastExpr	type=int	category=prvalue	cast=IntegralCast
+4	BinaryOperator	type=unsigned long	category=prvalue	op=+
+5	BinaryOperator	type=unsigned long	category=prvalue	op=+
+6	BinaryOperator	type=unsigned long	category=prvalue	op=+
+7	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int[n][m]
+8	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+9	DeclRefExpr	type=int	category=lvalue	decl=2	declkind=ParmVarDecl	name=n	decltype=int
+8	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+9	DeclRefExpr	type=int	category=lvalue	decl=3	declkind=ParmVarDecl	name=m	decltype=int
+7	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=int (*)[n]
+6	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=A
+5	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=typeof(int[n])
+0	FunctionDecl	name=g	file=bounds.c	type=int (int, void *, int (*)(int (*)[n]))	decl=13
+1	ParmVarDecl	name=n	type=int	decl=14
+1	ParmVarDecl	name=p	type=void *	decl=8
+1	ParmVarDecl	name=call	type=int (*)(int (*)[n])	decl=11
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=row	type=int[n + 1]	decl=6
+4	null
+2	DeclStmt
+3	VarDecl	name=rows	type=int (*)[n]	decl=7
+4	ImplicitCastExpr	type=int (*)[n]	category=prvalue	cast=BitCast
+5	ImplicitCastExpr	type=void *	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=void *	category=lvalue	decl=8	declkind=ParmVarDecl	name=p	decltype=void *
+2	DeclStmt
+3	VarDecl	name=same	type=typeof(int[n])	desugared=int[n]	decl=9
+4	null
+2	DeclStmt
+3	VarDecl	name=sum	type=typeof (n + 1)	desugared=int	decl=10
+4	ImplicitCastExpr	type=typeof (n + 1)	desugared=int	category=prvalue	cast=IntegralCast
+5	UnaryExprOrTypeTraitExpr	type=unsigned long	category=prvalue	name=sizeof	argtype=typeof (n + 1)
+2	ReturnStmt
+3	BinaryOperator	type=int	category=prvalue	op=+
+4	BinaryOperator	type=int	category=prvalue	op=+
+5	BinaryOperator	type=int	category=prvalue	op=+
+6	BinaryOperator	type=int	category=prvalue	op=+
+7	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+8	ArraySubscriptExpr	type=int	category=lvalue
+9	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+10	DeclRefExpr	type=int[n + 1]	category=lvalue	decl=6	declkind=VarDecl	name=row	decltype=int[n + 1]
+9	IntegerLiteral	type=int	category=prvalue	value=0
+7	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+8	ArraySubscriptExpr	type=int	category=lvalue
+9	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+10	DeclRefExpr	type=typeof(int[n])	desugared=int[n]	category=lvalue	decl=9	declkind=VarDecl	name=same	decltype=typeof(int[n])
+9	IntegerLiteral	type=int	category=prvalue	value=0
+6	ImplicitCastExpr	type=typeof (n + 1)	desugared=int	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=typeof (n + 1)	desugared=int	category=lvalue	decl=10	declkind=VarDecl	name=sum	decltype=typeof (n + 1)
+5	CallExpr	type=int	category=prvalue
+6	ImplicitCastExpr	type=int (*)(int (*)[n])	category=prvalue	cast=LValueToRValue
+7	DeclRefExpr	type=int (*)(int (*)[n])	category=lvalue	decl=11	declkind=ParmVarDecl	name=call	decltype=int (*)(int (*)[n])
+6	ImplicitCastExpr	type=int (*)[*]	category=prvalue	cast=BitCast
+7	ImplicitCastExpr	type=int (*)[n]	category=prvalue	cast=LValueToRValue
+8	DeclRefExpr	type=int (*)[n]	category=lvalue	decl=7	declkind=VarDecl	name=rows	decltype=int (*)[n]
+4	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+5	ArraySubscriptExpr	type=int	category=lvalue
+6	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+7	ArraySubscriptExpr	type=int[n]	category=lvalue
+8	ParenExpr	type=int (*)[n]	category=prvalue
+9	CStyleCastExpr	type=int (*)[n]	category=prvalue	cast=BitCast
+10	ImplicitCastExpr	type=void *	category=prvalue	cast=LValueToRValue
+11	DeclRefExpr	type=void *	category=lvalue	decl=8	declkind=ParmVarDecl	name=p	decltype=void *
+8	IntegerLiteral	type=int	category=prvalue	value=0
+6	IntegerLiteral	type=int	category=prvalue	value=0
+end	functions=2	declarations=2	nodes=82

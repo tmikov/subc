@@ -107,7 +107,8 @@ InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fu
   SMLoc start = Init_start(old);
   if (!start)
     return;
-  bool effects = fully && Sema_initHasSideEffects(c->s, old);
+  bool effects = fully &&
+      Sema_hasSideEffects(c->s, (TreeRef){.sort = TREE_INIT, .node = old}, SIDE_EFFECTS_POSSIBLE);
   DiagnosticInfo n = {
       .kind = DIAG_KIND_NOTE,
       .message = effects
@@ -156,7 +157,7 @@ static Init *keepLeaf(InitChecker *c, const Expr *e, Init *leaf) {
 /// \param value The value, or NULL after an error.
 static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
   // The tree replaced is looked at while it is held: its shared nodes once (see
-  // Sema_initHasSideEffects()).
+  // Sema_hasSideEffects()).
   Init *prev = Init_slot(sl, *si);
   if (prev && value)
     InitChecker_diagnoseOverride(c, prev, value->range.start, true);
@@ -197,8 +198,15 @@ Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value) {
   return atomic;
 }
 
+/// \param t The type of an object or a subobject, not an atomic one.
+/// \return the type of the list that initializes it, a value: unqualified, but an array type as it
+///   is, whose elements have the qualifiers.
+static QualType listType(QualType t) {
+  return QualType_kind(t) == TY_ARRAY ? t : QualType_unqualified(t);
+}
+
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles) {
-  Init *list = Init_create(c->s->cur, INIT_LIST, type, range);
+  Init *list = Init_create(c->s->cur, INIT_LIST, listType(type), range);
   list->keepHoles = keepHoles;
   TypeKind k = QualType_kind(type);
   if (k == TY_STRUCT || k == TY_UNION)
@@ -214,7 +222,7 @@ Init *InitChecker_startUpdate(
     SMRange range,
     bool elided) {
   Init *existing = Init_slot(sl, si), *base = Init_valueNode(existing);
-  QualType valueType = Sema_initializedType(type);
+  QualType valueType = listType(Sema_initializedType(type));
   Init *update = Init_create(c->s->cur, INIT_UPDATE, valueType, existing->range);
   Init *updater = InitChecker_newList(c, valueType, range, true);
   update->u.update.base = Init_retain(base);
@@ -290,7 +298,7 @@ static void checkExplicitList(
   size_t index = 0;
   uint64_t si = 0;
   checkListElementTypes(c, ent, il, type, true, &index, sl, &si, topLevel);
-  sl->type = *type;
+  sl->type = listType(*type);
   if (c->hadError)
     return;
   TypeKind k = QualType_kind(*type);
@@ -378,6 +386,7 @@ static void checkImplicitList(
     }
     Init *node = Init_slot(sl, *si), *value = Init_valueNode(node);
     node->range = value->range = sub->range;
+    // As in Clang, a list without braces of its own keeps the qualifiers of the subobject.
     sub->type = value->type = t;
     InitChecker_dropBase(c, sl, *si);
   }

@@ -83,7 +83,8 @@ bool Sema_actOnAttr(
 /// - `cleanup(f)`: `f` must be a function (`'cleanup' argument is not a function`, `'cleanup'
 ///   argument 'f' is not a function`) of one parameter (`'cleanup' function 'f' must take 1
 ///   parameter`) that takes the address of the object without a diagnostic (`'cleanup' function 'f'
-///   parameter has type 'T' which is incompatible with type 'U'`);
+///   parameter has type 'T' which is incompatible with type 'U'`); each of several is checked, the
+///   first that passes counts;
 /// - `section("name")`: on macOS the name must have the form of Mach-O (`argument to 'section'
 ///   attribute is not valid for this target: ...`); one that differs from an earlier one of the
 ///   declaration is `section does not match previous declaration`, and is dropped;

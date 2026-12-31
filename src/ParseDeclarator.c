@@ -56,16 +56,19 @@ static DeclChunk *chunkAt(Parser *p, size_t i) {
   return &((DeclChunk *)p->chunks_.data)[i];
 }
 
-size_t Parser_parseDeclarator(Parser *p, Declarator *d, DeclaratorContext context) {
+size_t
+Parser_parseDeclarator(Parser *p, const DeclSpec *ds, Declarator *d, DeclaratorContext context) {
   memset(d, 0, sizeof(*d));
   d->context = context;
+  d->mayDeclareFunction = ds->storageClass != SC_TYPEDEF &&
+      (context == DECLARATOR_FILE || context == DECLARATOR_BLOCK || context == DECLARATOR_FOR);
   d->range.start = Parser_tokLoc(p);
   d->nameRange.start = d->nameRange.end = d->range.start;
-  size_t base = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
+  d->chunkStart = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
   SMLoc before = p->prevEnd_;
   parseDeclaratorLevel(p, d);
   d->range.end = p->prevEnd_ != before ? p->prevEnd_ : d->range.start;
-  return base;
+  return d->chunkStart;
 }
 
 void Parser_finishDeclarator(Parser *p, Declarator *d, size_t base) {
@@ -239,7 +242,7 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
   Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_PARAM);
   Sema_finishDeclSpec(p->sema_, &ds);
   Declarator d;
-  size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_PARAM);
+  size_t base = Parser_parseDeclarator(p, &ds, &d, DECLARATOR_PARAM);
   Parser_finishDeclarator(p, &d, base);
   Parser_parseDeclaratorAttributes(p, &d, false);
   Decl *param = NULL;
@@ -282,16 +285,20 @@ COMPILER_NEVER_INLINE void Parser_keepVisible(Parser *p, DeclChunk *c) {
 /// more than PARSER_MAX_PROTOTYPE_DEPTH others is Clang's fatal error.
 ///
 /// \param p The parser.
+/// \param d The declarator.
 /// \param br The `(`.
 /// \param firstAttrs GNU attributes written after the `(`, which belong to the first parameter;
 ///   NULL for none. With them, `)` right after is Clang's `argument required after attribute`.
-static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAttrs) {
+static void
+parseFunctionParams(Parser *p, const Declarator *d, ParserBracket *br, AttrList *firstAttrs) {
   DeclChunk c;
   memset(&c, 0, sizeof(c));
   c.kind = CHUNK_FUNCTION;
   c.loc = br->openLoc;
   size_t base = ParserStack_count(&p->params_, sizeof(Decl *));
-  Sema_pushScope(p->sema_, SCOPE_PROTOTYPE);
+  bool isFunction =
+      d->mayDeclareFunction && ParserStack_count(&p->chunks_, sizeof(DeclChunk)) == d->chunkStart;
+  Sema_pushScope(p->sema_, isFunction ? SCOPE_PROTOTYPE : SCOPE_TYPE_PROTOTYPE);
   ++p->prototypeDepth_;
   bool inRecord = p->inRecord_;
   p->inRecord_ = false;
@@ -354,10 +361,11 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
 /// parseFunctionParams()).
 ///
 /// \param p The parser.
-static void parseFunctionSuffix(Parser *p) {
+/// \param d The declarator.
+static void parseFunctionSuffix(Parser *p, const Declarator *d) {
   ParserBracket br;
   if (Parser_openBracket(p, &br))
-    parseFunctionParams(p, &br, NULL);
+    parseFunctionParams(p, d, &br, NULL);
 }
 
 /// Parse a `(` followed by GNU attributes in a direct declarator, the current token being the
@@ -385,7 +393,7 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
     return;
   }
   d->nameRange.start = d->nameRange.end = tok->range.start;
-  parseFunctionParams(p, &br, &attrs);
+  parseFunctionParams(p, d, &br, &attrs);
 }
 
 /// Parse array brackets written before the name of a declarator that must have one (at file
@@ -498,7 +506,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
     if (kind == TOK_LBRACKET)
       parseArraySuffix(p, d);
     else if (kind == TOK_LPAREN)
-      parseFunctionSuffix(p);
+      parseFunctionSuffix(p, d);
     else
       break;
   }
@@ -590,7 +598,7 @@ static void beginTypeName(Parser *p, ParsedTypeName *tn, bool operand) {
     Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
   }
   Sema_checkTypeNameSpecifiers(p->sema_, &tn->ds);
-  tn->base = Parser_parseDeclarator(p, &tn->d, DECLARATOR_TYPE_NAME);
+  tn->base = Parser_parseDeclarator(p, &tn->ds, &tn->d, DECLARATOR_TYPE_NAME);
 }
 
 void Parser_beginTypeName(Parser *p, ParsedTypeName *tn) {

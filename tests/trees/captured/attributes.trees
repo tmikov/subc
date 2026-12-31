@@ -1,0 +1,58 @@
+trees
+0	FunctionDecl	name=label_attribute	file=attributes.c	type=void (void)	decl=5
+1	CompoundStmt
+2	GotoStmt	label=1	name=end
+2	LabelStmt	label=1	name=end
+3	Attr	name=unused
+3	NullStmt
+0	RecordDecl	name=dropped_attribute	file=attributes.c	decl=6	tag=struct	complete=1
+1	FieldDecl	name=member	type=int	decl=7
+2	Attr	name=packed
+0	FunctionDecl	name=dropped_and_kept	file=attributes.c	type=int (int)	decl=8
+1	ParmVarDecl	name=x	type=int	decl=9
+1	null
+1	Attr	name=hot
+1	Attr	name=pure
+0	VarDecl	name=kept_object	file=attributes.c	type=int	decl=10
+1	null
+1	Attr	name=annotate	argument=text
+0	FunctionDecl	name=dropped_parameter	file=attributes.c	type=void (int)	decl=11
+1	ParmVarDecl	name=p	type=int	decl=3
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=kept_local	type=int	decl=2
+4	null
+4	Attr	name=annotate	argument=text
+2	AttributedStmt
+3	Attr	name=suppress
+3	BinaryOperator	type=int	category=prvalue	op==
+4	DeclRefExpr	type=int	category=lvalue	decl=3	declkind=ParmVarDecl	name=p	decltype=int
+4	IntegerLiteral	type=int	category=prvalue	value=1
+0	FunctionDecl	name=loop_hint	file=attributes.c	type=void (int)	decl=12
+1	ParmVarDecl	name=n	type=int	decl=4
+1	CompoundStmt
+2	WhileStmt
+3	UnaryOperator	type=int	category=prvalue	op=--	postfix=1
+4	DeclRefExpr	type=int	category=lvalue	decl=4	declkind=ParmVarDecl	name=n	decltype=int
+3	NullStmt
+0	FunctionDecl	name=overloaded	file=attributes.c	type=int (int)	decl=13
+1	ParmVarDecl	type=int	decl=14
+1	null
+1	Attr	name=overloadable
+0	FunctionDecl	name=overloaded	file=attributes.c	type=int (float)	decl=15
+1	ParmVarDecl	type=float	decl=16
+1	null
+1	Attr	name=overloadable
+0	FunctionDecl	name=unresolved	file=attributes.c	type=int (void)	decl=17
+1	CompoundStmt
+2	ReturnStmt
+3	ChooseExpr	type=int	category=prvalue	chosen=1
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	IntegerLiteral	type=int	category=prvalue	value=1
+4	UnresolvedLookupExpr	name=overloaded
+0	VarDecl	name=kept_arguments	file=attributes.c	type=int	decl=18
+1	null
+1	Attr	name=section	argument=text
+1	Attr	name=aligned	value=8
+1	Attr	name=deprecated	argument=text
+end	functions=4	declarations=10	nodes=56

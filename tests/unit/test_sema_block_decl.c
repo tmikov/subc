@@ -311,7 +311,7 @@ static void testManyDeclarations(void) {
     double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
     printf("  %s: %.3f s\n", kMany[i], seconds);
     // A comparison with each declaration before it would take longer in any build.
-    TEST_ASSERT(seconds < 6, "the time is linear in the number of declarations");
+    TEST_ASSERT(seconds < TEST_MAX_SECONDS(6), "the time is linear in the number of declarations");
     ParserFixture_done(&seen.f);
     StringBuffer_done(&src);
   }
@@ -336,7 +336,7 @@ static void testTypedefChain(void) {
   ParserFixture_parse(&seen.f);
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
   printf("  %d typedef names: %.3f s\n", CHAIN, seconds);
-  TEST_ASSERT(seconds < 6, "the time is linear in the number of names");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(6), "the time is linear in the number of names");
   ParserFixture_expectDiags(&seen.f, "");
   ParserFixture_done(&seen.f);
   StringBuffer_done(&src);

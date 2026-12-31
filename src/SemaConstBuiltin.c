@@ -4,9 +4,10 @@
 /// values. `__builtin_constant_p` and the alignment builtins of an address; the bit operations
 /// (`__builtin_clz`, `__builtin_ctz`, `__builtin_popcount`, `__builtin_parity`, `__builtin_ffs`,
 /// `__builtin_clrsb`, with their `l` and `ll` forms, and `__builtin_bswap16/32/64`), a clz or ctz
-/// of 0 not a constant; `__builtin_expect` and `__builtin_expect_with_probability`, of which only
-/// the first argument is evaluated; `__builtin_fabs`, `__builtin_copysign`, `__builtin_fmax` and
-/// `__builtin_fmin` (`f` and `l` forms too); the classifications of a floating value
+/// of 0 not a constant; `__builtin_eh_return_data_regno`; `__builtin_expect` and
+/// `__builtin_expect_with_probability`, of which only the first argument is evaluated;
+/// `__builtin_fabs`, `__builtin_copysign`, `__builtin_fmax` and `__builtin_fmin` (`f` and `l` forms
+/// too); the classifications of a floating value
 /// (`__builtin_isnan`, `__builtin_isinf`, `__builtin_isfinite`, `__builtin_isnormal`,
 /// `__builtin_isinf_sign`, and `__builtin_fpclassify`, which evaluates only the argument the class
 /// selects), of the value as written, before its promotion to `double`; and `__builtin_strcmp`,
@@ -44,18 +45,18 @@ static void fail(Evaluation *ev, const Expr *e, bool evaluated, NodeResult *r) {
 /// \param ev The evaluation.
 /// \param e The call.
 /// \param evaluated Whether it is evaluated.
-/// \param arg The unknown value.
+/// \param cause The floating type that made it unknown (see ConstValue::unknownCause).
 /// \param r Receives the result.
 static void
-unknownResult(Evaluation *ev, const Expr *e, bool evaluated, const ConstValue *arg, NodeResult *r) {
+unknownResult(Evaluation *ev, const Expr *e, bool evaluated, QualType cause, NodeResult *r) {
   r->ice = ICE_YES;
   r->hasValue = true;
-  ConstValue_initUnknown(&r->value, ev->s->types, e->type, arg->unknownCause);
+  ConstValue_initUnknown(&r->value, ev->s->types, e->type, cause);
   ConstDetail d;
   SemaConst_startDetail(&d);
   d.problem = CONST_PROBLEM_NOT_EVALUABLE;
   d.type = e->type;
-  d.floatType = arg->unknownCause;
+  d.floatType = cause;
   SemaConst_record(ev, evaluated, CONST_PROBLEM_NOT_EVALUABLE, &d, SemaConst_exprLoc(e), &r->value);
 }
 
@@ -151,7 +152,13 @@ bool SemaConst_addressBuiltin(
     NodeResult *r) {
   switch (id) {
   case BUILTIN_CONSTANT_P: {
-    if (!kids[0].hasValue || kids[0].value.kind != CONST_VALUE_ADDRESS)
+    if (!kids[0].hasValue)
+      return false;
+    if (kids[0].undecidedCause.type && QualType_isArithmeticType(e->u.call.args[0]->type)) {
+      unknownResult(ev, e, evaluated, kids[0].undecidedCause, r);
+      return true;
+    }
+    if (kids[0].value.kind != CONST_VALUE_ADDRESS)
       return false;
     // Clang's EvaluateBuiltinConstantPForLValue(): an address without a base, or the start of a
     // string literal; nothing else is constant enough for GCC.
@@ -183,7 +190,7 @@ bool SemaConst_addressBuiltin(
       if (ConstValue_isKnown(&kids[i].value))
         continue;
       if (QualType_isIntegerType(e->type))
-        unknownResult(ev, e, evaluated, &kids[i].value, r);
+        unknownResult(ev, e, evaluated, kids[i].value.unknownCause, r);
       else
         fail(ev, e, evaluated, r);
       return true;
@@ -212,6 +219,7 @@ static unsigned foldedArity(BuiltinId id) {
   case BUILTIN_PARITY:
   case BUILTIN_FFS:
   case BUILTIN_CLRSB:
+  case BUILTIN_EH_RETURN_DATA_REGNO:
   case BUILTIN_BSWAP:
   case BUILTIN_FABS:
   case BUILTIN_ISNAN:
@@ -255,27 +263,12 @@ unsigned SemaConst_builtinChildCount(const Expr *call, BuiltinId id) {
   return call->u.call.argCount == n ? n : 0;
 }
 
-/// \param arg An argument of a call.
-/// \return \p arg without the promotion of a `float` to `double` that a variadic builtin's
-///   argument gets: the value as written, which the classifications look at.
-static const Expr *unpromoted(const Expr *arg) {
-  if (arg->kind == EXPR_IMPLICIT_CAST && arg->u.cast.castKind == CAST_FLOATING)
-    return arg->u.cast.operand;
-  return arg;
-}
-
 const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i) {
   Expr *const *args = call->u.call.args;
   switch (id) {
-  case BUILTIN_ISNAN:
-  case BUILTIN_ISINF:
-  case BUILTIN_ISFINITE:
-  case BUILTIN_ISNORMAL:
-  case BUILTIN_ISINF_SIGN:
-    return unpromoted(args[0]);
   case BUILTIN_FPCLASSIFY:
     // The value classified first, then the five results.
-    return i == 0 ? unpromoted(args[5]) : args[i - 1];
+    return i == 0 ? args[5] : args[i - 1];
   default:
     return args[i];
   }
@@ -303,6 +296,14 @@ static bool isKnownFloat(const NodeResult *r) {
   return r->hasValue && r->value.kind == CONST_VALUE_FLOAT && ConstValue_isKnown(&r->value);
 }
 
+bool SemaConst_haveValues(const NodeResult *done, unsigned count) {
+  for (unsigned i = 0; i < count; ++i) {
+    if (!done[i].hasValue)
+      return false;
+  }
+  return true;
+}
+
 bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done) {
   switch (id) {
   case BUILTIN_CONSTANT_P:
@@ -313,7 +314,8 @@ bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResul
       return true;
     return isKnownFloat(&done[0]) && fpclassifyIndex(ConstValue_float(&done[0].value)) == i - 1;
   default:
-    return true;
+    // Clang stops at the first argument without a value.
+    return SemaConst_haveValues(done, i);
   }
 }
 
@@ -359,8 +361,8 @@ static unsigned bitLength64(uint64_t v) {
   return n;
 }
 
-/// The bit operations and `__builtin_bswap*` of an integer, in the width of its parameter's
-/// type: Clang's values; a clz or ctz of 0 is not a constant.
+/// The bit operations, `__builtin_bswap*` and `__builtin_eh_return_data_regno` of an integer, in
+/// the width of its parameter's type: Clang's values; a clz or ctz of 0 is not a constant.
 ///
 /// \param ev The evaluation.
 /// \param e The call.
@@ -383,7 +385,7 @@ static void foldBits(
     return;
   }
   if (!ConstValue_isKnown(v)) {
-    unknownResult(ev, e, evaluated, v, r);
+    unknownResult(ev, e, evaluated, v->unknownCause, r);
     return;
   }
   QualType t = ConstValue_type(v);
@@ -415,6 +417,9 @@ static void foldBits(
     result = width - bitLength64(y) - 1;
     break;
   }
+  case BUILTIN_EH_RETURN_DATA_REGNO:
+    intResult(ev, e, Int128_fromS64(x <= 1 ? (int64_t)x : -1), r);
+    return;
   default:
     for (unsigned i = 0; i < width; i += 8)
       result |= ((x >> i) & 0xff) << (width - 8 - i);
@@ -446,7 +451,7 @@ static void foldFloat(
       return;
     }
     if (!ConstValue_isKnown(&kids[i].value)) {
-      unknownResult(ev, e, evaluated, &kids[i].value, r);
+      unknownResult(ev, e, evaluated, kids[i].value.unknownCause, r);
       return;
     }
   }
@@ -493,7 +498,7 @@ static void foldClass(
     return;
   }
   if (!ConstValue_isKnown(&arg->value)) {
-    unknownResult(ev, e, evaluated, &arg->value, r);
+    unknownResult(ev, e, evaluated, arg->value.unknownCause, r);
     return;
   }
   const ConstFloat *f = ConstValue_float(&arg->value);
@@ -541,7 +546,7 @@ static void foldFpclassify(
     return;
   }
   if (!ConstValue_isKnown(&kids[0].value)) {
-    unknownResult(ev, e, evaluated, &kids[0].value, r);
+    unknownResult(ev, e, evaluated, kids[0].value.unknownCause, r);
     return;
   }
   const NodeResult *chosen = &kids[1 + fpclassifyIndex(ConstValue_float(&kids[0].value))];
@@ -626,7 +631,7 @@ static void foldCompare(
       return;
     }
     if (!ConstValue_isKnown(n)) {
-      unknownResult(ev, e, evaluated, n, r);
+      unknownResult(ev, e, evaluated, n->unknownCause, r);
       return;
     }
     max = ConstValue_int(n).lo;
@@ -768,6 +773,7 @@ bool SemaConst_foldBuiltin(
   case BUILTIN_PARITY:
   case BUILTIN_FFS:
   case BUILTIN_CLRSB:
+  case BUILTIN_EH_RETURN_DATA_REGNO:
   case BUILTIN_BSWAP:
   case BUILTIN_FABS:
   case BUILTIN_COPYSIGN:

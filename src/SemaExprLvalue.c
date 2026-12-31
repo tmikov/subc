@@ -346,10 +346,12 @@ static bool hasConstFields(QualType t) {
 }
 
 /// \param e An expression.
-/// \return whether Clang classifies it as an lvalue: an lvalue, or a subscript (of a pointer to
-///   `void`, whose value Clang's tree makes a prvalue, but its classification an lvalue).
+/// \return whether Clang classifies it as an lvalue: an lvalue, or a subscript or a `*` of a
+///   pointer to `void`, which Clang's tree makes a prvalue.
 static bool classifiedLvalue(const Expr *e) {
-  return e->category == VALUE_LVALUE || Expr_ignoreParens(e)->kind == EXPR_SUBSCRIPT;
+  const Expr *inner = Expr_ignoreParensAndSelections(e);
+  return e->category == VALUE_LVALUE || inner->kind == EXPR_SUBSCRIPT ||
+      (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF);
 }
 
 bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
@@ -361,7 +363,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     // A cast of an lvalue, `(int)i = 1`, at the cast; but `void` has no lvalue it could have been.
     const Expr *inner = Expr_ignoreParens(e);
     if (inner->kind == EXPR_CAST && QualType_kind(inner->type) != TY_VOID &&
-        classifiedLvalue(ignoreParenImpCasts(inner->u.cast.operand))) {
+        ignoreParenImpCasts(inner->u.cast.operand)->category == VALUE_LVALUE) {
       SourceMgr_reportError(
           s->sm, inner->loc, "assignment to cast is illegal, lvalue casts are not supported");
       return false;
