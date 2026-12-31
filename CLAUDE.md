@@ -8,7 +8,7 @@ definitions, arrays of variable length), statements and the whole expression gra
 (Clang's builtins, constant expressions, static initializers), with Clang's diagnostics and what it
 leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
 of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
-`not supported yet` (an error); of Clang's warnings that are on by default, those about comparisons,
+`not supported yet` (an error); of Clang's warnings that are on by default, those about
 modifications that are not sequenced, uses of deprecated declarations and `nonnull` are missing. No
 code is generated.
 
@@ -327,6 +327,8 @@ cmake --build cmake-build-debug --target gen-templates
   assignment conversion of `=`, initializers and arguments, `SemaExprLvalue.c` modifiable lvalues,
   `SemaConvert.c` casts and the conversions of operands, `SemaExprConv.c` Clang's warnings about
   converted values and array bounds, `SemaExprWarn.c` Clang's warnings about operators,
+  `SemaCompareWarn.c` those about comparisons that are always true or false, and whether two operands
+  are the same,
   `SemaUnused.c` Clang's warnings about a value that nothing uses, of a statement or of the left
   operand of a comma (whether an expression is worth one is a flag of its node,
   `EXPR_FLAG_UNUSED_QUIET`: a new kind of expression needs its place there),
@@ -353,7 +355,8 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaConstObjectSize.c` `__builtin_object_size` (Clang's tryEvaluateBuiltinObjectSize()), and the
   table of the functions that Clang folds and subc does not, with the arguments it folds each with:
   one that is folded from now on is to leave it,
-  `SemaConstMemo.c` what the evaluations for warnings remember of the nodes, until the arena of
+  `SemaConstMemo.c` what the evaluations for warnings, and Sema_isIntegerConstantExpr(), remember of
+  the nodes, each apart, until the arena of
   expressions is reset, `SemaConstCheck.c` each declaration context, the values warnings go by
   (Sema_foldForWarning(), Sema_evaluateForWarning(): a new warning about a value asks these, not
   Sema_foldConstant(), which is for where a constant is required; one about what is no constant
