@@ -1,11 +1,10 @@
 # What utils/compare-trees.py compares at least of subc's own sources, src/*.c without the
 # templates, on the headers of a machine; written with --own src --write-expected.
-x86_64-linux-gnu clang-18 files=151 functions=19255 nodes=1525382
+x86_64-linux-gnu clang-18 files=151 functions=19354 nodes=1532885
 x86_64-linux-gnu clang-18 rule atomic-call
 x86_64-linux-gnu clang-18 rule builtin-declaration
 x86_64-linux-gnu clang-18 rule builtin-fn-type
 x86_64-linux-gnu clang-18 rule constant-expr
-x86_64-linux-gnu clang-18 rule noreturn-type
 x86_64-linux-gnu clang-18 rule pointer-bracket
 x86_64-linux-gnu clang-18 rule string-initializer
 x86_64-linux-gnu clang-18 rule unnamed-tag
@@ -25,12 +24,11 @@ x86_64-linux-gnu clang-18 not-in-subc the expression of an enumerator
 x86_64-linux-gnu clang-18 not-in-subc the expression of the width of a bit-field
 x86_64-linux-gnu clang-18 not-in-subc the floating-point pragmas of a block
 x86_64-linux-gnu clang-18 not-in-subc the message of a _Static_assert
-x86_64-linux-gnu clang-23 files=151 functions=19255 nodes=1525382
+x86_64-linux-gnu clang-23 files=151 functions=19354 nodes=1532885
 x86_64-linux-gnu clang-23 rule atomic-call
 x86_64-linux-gnu clang-23 rule builtin-declaration
 x86_64-linux-gnu clang-23 rule builtin-fn-type
 x86_64-linux-gnu clang-23 rule constant-expr
-x86_64-linux-gnu clang-23 rule noreturn-type
 x86_64-linux-gnu clang-23 rule pointer-bracket
 x86_64-linux-gnu clang-23 rule size-names
 x86_64-linux-gnu clang-23 rule string-initializer
@@ -53,12 +51,11 @@ x86_64-linux-gnu clang-23 not-in-subc the expression of an enumerator
 x86_64-linux-gnu clang-23 not-in-subc the expression of the width of a bit-field
 x86_64-linux-gnu clang-23 not-in-subc the floating-point pragmas of a block
 x86_64-linux-gnu clang-23 not-in-subc the message of a _Static_assert
-aarch64-linux-gnu clang-18 files=151 functions=19255 nodes=1525334
+aarch64-linux-gnu clang-18 files=151 functions=19354 nodes=1532837
 aarch64-linux-gnu clang-18 rule atomic-call
 aarch64-linux-gnu clang-18 rule builtin-declaration
 aarch64-linux-gnu clang-18 rule builtin-fn-type
 aarch64-linux-gnu clang-18 rule constant-expr
-aarch64-linux-gnu clang-18 rule noreturn-type
 aarch64-linux-gnu clang-18 rule pointer-bracket
 aarch64-linux-gnu clang-18 rule string-initializer
 aarch64-linux-gnu clang-18 rule unnamed-tag
@@ -79,12 +76,11 @@ aarch64-linux-gnu clang-18 not-in-subc the expression of an enumerator
 aarch64-linux-gnu clang-18 not-in-subc the expression of the width of a bit-field
 aarch64-linux-gnu clang-18 not-in-subc the floating-point pragmas of a block
 aarch64-linux-gnu clang-18 not-in-subc the message of a _Static_assert
-aarch64-linux-gnu clang-23 files=151 functions=19255 nodes=1525334
+aarch64-linux-gnu clang-23 files=151 functions=19354 nodes=1532837
 aarch64-linux-gnu clang-23 rule atomic-call
 aarch64-linux-gnu clang-23 rule builtin-declaration
 aarch64-linux-gnu clang-23 rule builtin-fn-type
 aarch64-linux-gnu clang-23 rule constant-expr
-aarch64-linux-gnu clang-23 rule noreturn-type
 aarch64-linux-gnu clang-23 rule pointer-bracket
 aarch64-linux-gnu clang-23 rule size-names
 aarch64-linux-gnu clang-23 rule string-initializer

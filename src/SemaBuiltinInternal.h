@@ -147,9 +147,9 @@ int Sema_findBuiltin(const char *name);
 const char *Sema_builtinRequiredHeader(const char *name);
 
 /// Give a function the marks that Clang gives the builtin it is (its AddKnownFunctionAttributes()):
-/// Decl::noreturn, Decl::isPure and Decl::isConst, by the letters of its entry, the target and the
-/// default floating-point environment, in which nothing traps (`sqrt` sets `errno` on Linux, not on
-/// macOS) (SemaBuiltinTable.c).
+/// Decl::isPure and Decl::isConst, by the letters of its entry, the target and the default
+/// floating-point environment, in which nothing traps (`sqrt` sets `errno` on Linux, not on macOS)
+/// (SemaBuiltinTable.c).
 ///
 /// \param s The state.
 /// \param d A function, declared by the program or by sema; it may be no builtin.

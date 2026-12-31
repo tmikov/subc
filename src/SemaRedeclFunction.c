@@ -73,7 +73,10 @@ bool Sema_mergeListedParams(
   }
   QualType ret = TypeTable_composite(
       s->types, FunctionType_returnAsWritten(d->type), FunctionType_returnAsWritten(oldType));
-  *type = TypeTable_function(s->types, ret, params, count, FunctionType_isVariadic(oldType), true);
+  QualType merged =
+      TypeTable_function(s->types, ret, params, count, FunctionType_isVariadic(oldType), true);
+  *type = TypeTable_withNoReturn(
+      s->types, merged, Type_isNoReturn(d->type.type) || Type_isNoReturn(oldType.type));
   free(params);
   return true;
 }
@@ -160,11 +163,20 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
     Sema_keepConflicting(s, d);
     return;
   }
+  // The new declaration has the attribute if the earlier one has it, whatever their types, as in
+  // Clang.
+  if (Type_isNoReturn(old->type.type))
+    d->type = TypeTable_withNoReturn(s->types, d->type, true);
   bool compatible = QualType_compatible(old->type, d->type);
   // The earlier declaration's type is preferred.
   QualType type = d->type;
-  if (compatible && merge)
-    type = TypeTable_composite(s->types, d->type, old->type);
+  if (compatible && merge) {
+    // As in Clang, one without a prototype takes the whole type of an earlier one that has it: its
+    // own `noreturn` is lost.
+    if (FunctionType_isPrototyped(old->type) && !FunctionType_isPrototyped(d->type))
+      type = TypeTable_withNoReturn(s->types, type, Type_isNoReturn(old->type.type));
+    type = TypeTable_composite(s->types, type, old->type);
+  }
   // A library function declared with another type replaces the builtin, with Clang's warning.
   if (Sema_isLibraryBuiltin(old) && !compatible &&
       !(compatible = Sema_mergeListedParams(s, d, NULL, old->type, &type))) {

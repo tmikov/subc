@@ -326,20 +326,49 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
-bool Sema_foldsToFalse(Sema *s, const Expr *e) {
+/// Evaluate \p e as Clang's EvaluateAsRValue() does with side effects ignored (see
+/// Evaluation::ignoreSideEffects), without a diagnostic.
+///
+/// \param s The state.
+/// \param e An expression of a type that has a value.
+/// \param r Receives its result.
+static void evaluateIgnoringEffects(Sema *s, const Expr *e, NodeResult *r) {
+  // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
+  Evaluation ev;
+  SemaConst_start(&ev, s);
+  ev.ignoreSideEffects = true;
+  SemaConst_evaluate(&ev, e, r);
+  s->evalOverflows_.used = 0;
+}
+
+bool Sema_foldTruth(Sema *s, const Expr *e, bool *truth) {
   QualType t = QualType_valueType(e->type);
   if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) ||
       (!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER))
     return false;
-  // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
-  Evaluation ev;
   NodeResult r;
-  SemaConst_start(&ev, s);
-  ev.ignoreSideEffects = true;
-  SemaConst_evaluate(&ev, e, &r);
-  s->evalOverflows_.used = 0;
+  evaluateIgnoringEffects(s, e, &r);
+  // An address must be a constant, as in Clang: that of an automatic object is not.
+  if (r.hasValue && r.value.kind == CONST_VALUE_ADDRESS && !ConstAddress_isGlobal(&r.value.u.a))
+    return false;
+  return SemaConst_truth(&r, truth);
+}
+
+bool Sema_foldsToFalse(Sema *s, const Expr *e) {
   bool truth;
-  return SemaConst_truth(&r, &truth) && !truth;
+  return Sema_foldTruth(s, e, &truth) && !truth;
+}
+
+bool Sema_foldIgnoringEffects(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) ||
+      !QualType_isIntegerType(QualType_valueType(e->type)))
+    return false;
+  NodeResult r;
+  evaluateIgnoringEffects(s, e, &r);
+  if (!r.hasValue || !ConstValue_isKnown(&r.value) || r.value.kind != CONST_VALUE_INT)
+    return false;
+  *out = r.value;
+  return true;
 }
 
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {

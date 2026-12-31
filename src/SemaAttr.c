@@ -249,27 +249,6 @@ static void checkFunctionTypeAttr(Sema *s, const Attr *a, QualType type) {
       type);
 }
 
-/// \param type A type.
-/// \return whether it is a function type under pointers, block pointers and arrays (Clang gives
-///   an attribute of function types to the innermost one).
-static bool hasFunctionType(QualType type) {
-  for (;;) {
-    switch (QualType_kind(type)) {
-    case TY_POINTER:
-      type = PointerType_pointee(type);
-      continue;
-    case TY_BLOCK_POINTER:
-      type = BlockPointerType_pointee(type);
-      continue;
-    case TY_ARRAY:
-      type = ArrayType_element(type);
-      continue;
-    default:
-      return QualType_kind(type) == TY_FUNCTION;
-    }
-  }
-}
-
 /// \param a An attribute.
 /// \return whether Clang takes it with the type of a declarator, before the others.
 static bool isFunctionTypeAttr(const Attr *a) {
@@ -288,7 +267,7 @@ static bool isTakenFromList(const Declarator *d, QualType type, const Attr *a) {
     if (d->chunks[i].kind == CHUNK_FUNCTION)
       return true;
   }
-  return a->kind != ATTR_NOCF_CHECK && !hasFunctionType(type);
+  return a->kind != ATTR_NOCF_CHECK && !QualType_hasFunctionUnder(type);
 }
 
 /// \param d A declarator.
@@ -327,16 +306,14 @@ static void warnNocfCheck(Sema *s, const Attr *a) {
       "'nocf_check' attribute ignored; use -fcf-protection to enable the attribute");
 }
 
-/// Act on an attribute of function types, which is not kept on the declaration (see
-/// Sema_processDeclAttrs()).
+/// Check an attribute of function types, which is not kept on the declaration (see
+/// Sema_processDeclAttrs()): `noreturn` is in its type already (see Sema_typeForDeclarator()).
 ///
 /// \param s The state.
 /// \param kind The kind of the declaration.
 /// \param a The attribute.
 /// \param type The type of the declaration.
-/// \param out What the attributes give.
-static void
-actOnFunctionTypeAttr(Sema *s, DeclKind kind, const Attr *a, QualType type, DeclAttrs *out) {
+static void checkDeclFunctionTypeAttr(Sema *s, DeclKind kind, const Attr *a, QualType type) {
   if (kind == DECL_TAG || kind == DECL_LABEL || kind == DECL_ENUM_CONST) {
     if (a->kind == ATTR_NOCF_CHECK)
       Sema_checkAttr(s, a, Sema_attrOn(kind, type));
@@ -345,14 +322,10 @@ actOnFunctionTypeAttr(Sema *s, DeclKind kind, const Attr *a, QualType type, Decl
   } else if (a->kind == ATTR_NOCF_CHECK) {
     if (!a->isReported)
       warnNocfCheck(s, a);
-  } else if (!hasFunctionType(type)) {
+  } else if (!QualType_hasFunctionUnder(type)) {
     if (a->kind != ATTR_NORETURN || Sema_checkAttrArgCount(s, a))
       checkFunctionTypeAttr(s, a, type);
-  } else if (!Sema_checkAttrArgCount(s, a)) {
-    return;
-  } else if (a->kind == ATTR_NORETURN) {
-    out->noreturn = kind == DECL_FUNCTION || out->noreturn;
-  } else {
+  } else if (Sema_checkAttrArgCount(s, a) && a->kind != ATTR_NORETURN) {
     checkCallingConvention(s, a);
   }
 }
@@ -436,7 +409,7 @@ bool Sema_actOnAttr(
     return false;
   }
   if (isFunctionTypeAttr(a)) {
-    actOnFunctionTypeAttr(s, kind, a, *type, out);
+    checkDeclFunctionTypeAttr(s, kind, a, *type);
     return false;
   }
   if (!Sema_checkAttr(s, a, owner->on))
@@ -629,7 +602,6 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   decl->alignedAttr = a->alignedAttr;
   decl->alignHasError = a->alignHasError;
   decl->alignUnknown = a->alignUnknown;
-  decl->noreturn = decl->noreturn || a->noreturn;
   decl->deprecated = a->deprecated;
   decl->unused = a->unused;
   decl->mayAlias = a->mayAlias;
@@ -713,7 +685,7 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
         warnNocfCheck(s, a);
         continue;
       }
-      bool isOnFunction = hasFunctionType(type);
+      bool isOnFunction = QualType_hasFunctionUnder(type);
       if ((isOnFunction || a->kind == ATTR_NORETURN) && !Sema_checkAttrArgCount(s, a))
         continue;
       if (!isOnFunction)

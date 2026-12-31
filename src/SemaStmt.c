@@ -74,6 +74,14 @@ Stmt *Sema_actOnReturn(Sema *s, SMRange range, UndeclaredMark open, Expr *value)
   QualType result = f->resultType;
   bool known = result.type && !Sema_typeHasError(result);
   bool returnsVoid = known && QualType_kind(result) == TY_VOID;
+  if (Decl_isNoReturn(f->fn)) {
+    SourceMgr_reportWarning(
+        s->sm,
+        range.start,
+        WARN_INVALID_NORETURN,
+        "function '%s' declared 'noreturn' should not return",
+        Decl_name(f->fn));
+  }
   if (!value) {
     // An invalid function may return anything.
     if (known && !returnsVoid && !f->fn->invalid) {

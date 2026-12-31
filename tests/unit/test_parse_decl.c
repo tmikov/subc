@@ -829,7 +829,8 @@ static void testIdentifierLists(void) {
        "int (long, int, double, short *)",
        false,
        "warning 1:5 a function definition without a prototype is deprecated in all "
-       "versions of C and is not supported in C23"},
+       "versions of C and is not supported in C23 / "
+       "warning 1:56 non-void function does not return a value"},
       // The composite type with an earlier prototype has the parameters' own types.
       {"int x(char, ...); int x(a) char a; { }",
        "x",
@@ -839,7 +840,8 @@ static void testIdentifierLists(void) {
        "versions of C and is not supported in C23 / "
        "warning 1:33 promoted type 'int' of K&R function parameter is not compatible with the "
        "parameter type 'char' declared in a previous prototype / "
-       "note 1:11 previous declaration is here"},
+       "note 1:11 previous declaration is here / "
+       "warning 1:38 non-void function does not return a value"},
       // The names of the list are its own, and an error in it is not one of the function.
       {"int x(y) int z; { } int y;",
        "y",

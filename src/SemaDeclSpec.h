@@ -380,6 +380,10 @@ typedef struct DeclChunk {
       bool atomic;
       /// Whether it is `^`, a block pointer.
       bool block;
+      /// Whether an attribute `noreturn` is for the function derivation written closer to the name:
+      /// one written after it, or before it (see Declarator::noReturn), that does not go through
+      /// it, as it is atomic.
+      bool noReturn;
     } pointer;
     /// CHUNK_ARRAY.
     struct {
@@ -413,6 +417,9 @@ typedef struct DeclChunk {
       bool prototyped;
       /// Whether there is an identifier list (`f(a, b)`, a K&R declarator).
       bool identList;
+      /// Whether an attribute `noreturn` written among the derivations is for the function type it
+      /// makes: after the `*` of a pointer to it, or around it.
+      bool noReturn;
       /// The names of an identifier list, each once, in the arena of expressions; NULL without one.
       const IdentListName *names;
       /// The number of \c names.
@@ -502,6 +509,11 @@ typedef struct Declarator {
   /// The GNU attributes written among the derivations: after a `*`, after the `(` of a
   /// declarator in parentheses. Clang applies them to the declaration, as those of \c attrs.
   AttrList chunkAttrs;
+  /// Whether \c chunkAttrs has a `noreturn` for the type that the specifiers name: no function
+  /// derivation is between them. Clang gives each one to the function type under the pointers and
+  /// arrays where it is written; if there is none, to the nearest function derivation closer to the
+  /// name. Set by the parser.
+  bool noReturn;
   /// The asm label (`__asm__("name")`), in the compilation's arena; {NULL, 0} for none.
   StringRef asmLabel;
   /// The string literal of \c asmLabel.
@@ -569,10 +581,18 @@ size_t DeclChunk_paramCount(const DeclChunk *c);
 /// if a block pointer derivation is written between it and the function derivation before it
 /// (or the name).
 ///
+/// An attribute `noreturn` is part of the function type it is for: one among the derivations as
+/// Declarator::noReturn says; one among the specifiers or after the declarator is for the function
+/// derivation closest to the name (`void (*f(void))(void) __attribute__((noreturn));` is a function
+/// that does not return, not one that returns a pointer to such a function), or without one for the
+/// function type under the pointers and arrays of \p base. One for no function type, or with
+/// arguments, is reported with the attributes of the declaration (see Sema_processDeclAttrs()).
+///
 /// \param s The state (must not be NULL).
+/// \param ds The specifiers, whose attributes count (must not be NULL).
 /// \param base The type of the specifiers (see Sema_declSpecToType()).
 /// \param d The declarator (must not be NULL); made invalid by an error.
 /// \return the type.
-QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d);
+QualType Sema_typeForDeclarator(Sema *s, const DeclSpec *ds, QualType base, Declarator *d);
 
 #endif // SEMADECLSPEC_H

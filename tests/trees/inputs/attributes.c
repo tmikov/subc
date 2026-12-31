@@ -182,3 +182,47 @@ void annotated(int p __attribute__((annotate("text")))) {
 int twice(void) __attribute__((cold));
 int twice(void) __attribute__((unused));
 int twice(void);
+
+// `noreturn` in the types: where it is written, and what is made of two types.
+typedef void Plain(void);
+typedef void (*Returns)(void);
+typedef void (*Never)(void) __attribute__((noreturn));
+void ordinary(void);
+void takes(Never f, Returns g, void (*h)(int) __attribute__((noreturn)));
+void (*result(int))(void) __attribute__((noreturn));
+void (*__attribute__((noreturn)) of_result(int))(void);
+__attribute__((noreturn)) Returns specifiers_first, *second;
+Plain by_name __attribute__((noreturn));
+struct Handlers {
+  void (*stop)(int) __attribute__((noreturn));
+  Never stops[2];
+} handlers = {0, {die, 0}};
+void exit(int);
+void merged(void) __attribute__((noreturn));
+void merged(void);
+void merged_later(void);
+void merged_later(void) __attribute__((noreturn));
+__attribute__((overloadable, noreturn)) void never_set(int);
+__attribute__((overloadable)) void never_set(char *);
+void noreturn_types(Never f, Returns g, int c) {
+  g = die;
+  g = f;
+  f = &die;
+  takes(f, f, handlers.stop);
+  (Returns) die;
+  (Never) g;
+  (void (*__attribute__((noreturn)))(int))(&die);
+  c ? die : ordinary;
+  c ? f : g;
+  c ? f : die;
+  c ? die2 : die;
+  c ? &f : &g;
+  f == g;
+  _Generic(f, Returns: 1, default: 2);
+  exit(1);
+  result(1);
+  of_result(1);
+  merged(), merged_later();
+  __typeof__(die2) *not_in_type = die2;
+  void (*from_set)(int) = never_set;
+}

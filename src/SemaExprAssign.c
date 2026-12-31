@@ -71,6 +71,28 @@ static QualType unsignedForSign(Sema *s, QualType t) {
   return t;
 }
 
+/// Clang's IsFunctionConversion(), for C: whether a pointer to a function that may return is
+/// assigned to one to a function that does not.
+///
+/// \param s The state.
+/// \param to The type pointed to by the pointer assigned to, canonical and unqualified.
+/// \param from That of the value, likewise, compatible with it.
+/// \return whether the two are the same but for the attribute `noreturn`, which \p to has and
+///   \p from has not; function types, or pointers to them.
+static bool addsNoReturn(Sema *s, QualType to, QualType from) {
+  if (QualType_kind(to) != QualType_kind(from))
+    return false;
+  if (QualType_kind(to) == TY_POINTER) {
+    to = PointerType_pointee(to);
+    from = PointerType_pointee(from);
+  } else if (QualType_kind(to) == TY_BLOCK_POINTER) {
+    to = BlockPointerType_pointee(to);
+    from = BlockPointerType_pointee(from);
+  }
+  return Type_isNoReturn(to.type) && !Type_isNoReturn(from.type) &&
+      QualType_isSame(TypeTable_withNoReturn(s->types, to, false), from);
+}
+
 /// Clang's checkPointerTypesForAssignment(): a pointer assigned to a pointer of another type.
 ///
 /// \param s The state.
@@ -91,7 +113,7 @@ static AssignResult pointerAssignment(Sema *s, QualType lhs, QualType rhs) {
     return lk == TY_FUNCTION ? ASSIGN_FUNCTION_VOID_POINTER : result;
   QualType lt = QualType_unqualified(lp), rt = QualType_unqualified(rp);
   if (QualType_compatibleUnqualified(lp, rp))
-    return result;
+    return addsNoReturn(s, lt, rt) ? ASSIGN_INCOMPATIBLE_FUNCTION_POINTER : result;
   // Pointers to integer types that differ only in their sign.
   if (QualType_isSame(unsignedForSign(s, lt), unsignedForSign(s, rt)))
     return result != ASSIGN_COMPATIBLE ? result : ASSIGN_INCOMPATIBLE_POINTER_SIGN;
@@ -533,8 +555,9 @@ static void candidateMismatch(StringBuffer *out, QualType target, QualType fn) {
 
 /// Convert a reference to an overload set (under parentheses, or the operand of `&`) to \p to,
 /// as Clang's ResolveAddressOfOverloadedFunction() selects the member: the one whose function
-/// type is the type \p to points to. Without one, Clang's error, `initializing 'T' with an
-/// expression of incompatible type '<overloaded function type>'`, with a note at each candidate.
+/// type is the type \p to points to, or that type with the attribute `noreturn`. Without one,
+/// Clang's error, `initializing 'T' with an expression of incompatible type '<overloaded function
+/// type>'`, with a note at each candidate.
 ///
 /// \param s The state.
 /// \param to The target type.
@@ -550,8 +573,11 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
   Decl **cands;
   size_t n = Sema_overloadCandidates(ovl->u.declRef.decl, &cands);
   Decl *d = NULL;
-  for (size_t i = 0; i < n && !d; ++i) {
-    if (target.type && QualType_isSame(cands[i]->type, target))
+  for (size_t i = 0; target.type && i < n && !d; ++i) {
+    QualType fn = cands[i]->type;
+    if (!Type_isNoReturn(target.type))
+      fn = TypeTable_withNoReturn(s->types, fn, false);
+    if (QualType_isSame(fn, target))
       d = cands[i];
   }
   if (d) {

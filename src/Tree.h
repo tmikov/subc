@@ -20,8 +20,11 @@
 ///
 /// A walk may leave some of the children out, or need another order than that of the source:
 /// Clang's warnings and its evaluator do. It then keeps to itself which, and says so (SemaConst.c,
-/// SemaExprConv.c). A kind of node added to one of the enumerations must be added here, or the
-/// compiler warns.
+/// SemaExprConv.c). SemaFlow.c has a list of its own too: it takes them in the order in which they
+/// are executed, that of Clang's graph of a function (the right operand of `=` first), without what
+/// that graph does not contain, and with the bounds of arrays of variable length, which belong to
+/// the type. A kind of node added to one of the enumerations must be added here, or the compiler
+/// warns.
 
 #include "GrowableBuffer.h"
 #include "Type.h"

@@ -1,11 +1,11 @@
 trees
-0	FunctionDecl	name=stop	file=types.c	type=void (void)	storage=extern	noreturn=1	decl=1
+0	FunctionDecl	name=stop	file=types.c	type=void (void) __attribute__((noreturn))	storage=extern	decl=1
 1	null
 0	FunctionDecl	name=noreturn_type	file=types.c	type=void (void)	decl=11
 1	CompoundStmt
 2	CallExpr	type=void	category=prvalue
-3	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
-4	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+3	ImplicitCastExpr	type=void (*)(void) __attribute__((noreturn))	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=void (void) __attribute__((noreturn))	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void) __attribute__((noreturn))
 0	RecordDecl	file=types.c	type=struct (unnamed struct at types.c:3:1)	decl=12	tag=struct	complete=1
 1	RecordDecl	type=struct (unnamed struct at types.c:3:10)	decl=13	tag=struct	complete=1
 2	FieldDecl	name=a	type=int	decl=14
@@ -48,21 +48,23 @@ trees
 0	FunctionDecl	name=go_on	file=types.c	type=void (void)	storage=extern	decl=26
 1	null
 0	VarDecl	name=noreturn_conversion	file=types.c	type=void (*)(void)	decl=27
-1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
-2	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=BitCast
+2	ImplicitCastExpr	type=void (*)(void) __attribute__((noreturn))	category=prvalue	cast=FunctionToPointerDecay
+3	DeclRefExpr	type=void (void) __attribute__((noreturn))	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void) __attribute__((noreturn))
 0	VarDecl	name=noreturn_address	file=types.c	type=void (*)(void)	decl=28
-1	UnaryOperator	type=void (*)(void)	category=prvalue	op=&
-2	ParenExpr	type=void (void)	category=prvalue
-3	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=BitCast
+2	UnaryOperator	type=void (*)(void) __attribute__((noreturn))	category=prvalue	op=&
+3	ParenExpr	type=void (void) __attribute__((noreturn))	category=prvalue
+4	DeclRefExpr	type=void (void) __attribute__((noreturn))	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void) __attribute__((noreturn))
 0	VarDecl	name=no_conversion	file=types.c	type=void (*)(void)	decl=29
 1	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
 2	DeclRefExpr	type=void (void)	category=prvalue	decl=26	declkind=FunctionDecl	name=go_on	decltype=void (void)
 0	FunctionDecl	name=noreturn_cast	file=types.c	type=void (void)	decl=30
 1	CompoundStmt
-2	CStyleCastExpr	type=void (*)(void)	category=prvalue	cast=NoOp
-3	ImplicitCastExpr	type=void (*)(void)	category=prvalue	cast=FunctionToPointerDecay
-4	ParenExpr	type=void (void)	category=prvalue
-5	DeclRefExpr	type=void (void)	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void)
+2	CStyleCastExpr	type=void (*)(void)	category=prvalue	cast=BitCast
+3	ImplicitCastExpr	type=void (*)(void) __attribute__((noreturn))	category=prvalue	cast=FunctionToPointerDecay
+4	ParenExpr	type=void (void) __attribute__((noreturn))	category=prvalue
+5	DeclRefExpr	type=void (void) __attribute__((noreturn))	category=prvalue	decl=1	declkind=FunctionDecl	name=stop	decltype=void (void) __attribute__((noreturn))
 0	TypedefDecl	name=Function	file=types.c	type=int (int, char *, ...)	decl=31
 0	FunctionDecl	name=implicit_parameter	file=types.c	type=Function	desugared=int (int, char *, ...)	decl=32
 1	null
@@ -122,4 +124,4 @@ trees
 2	CompoundAssignOperator	type=int *	category=prvalue	op=+=	compute=int *
 3	DeclRefExpr	type=Qualified	desugared=int *volatile	category=lvalue	decl=10	declkind=ParmVarDecl	name=r	decltype=Qualified
 3	IntegerLiteral	type=int	category=prvalue	value=1
-end	functions=10	declarations=34	nodes=123
+end	functions=10	declarations=34	nodes=125

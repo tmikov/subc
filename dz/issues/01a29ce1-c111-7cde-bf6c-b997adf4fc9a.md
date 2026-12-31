@@ -15,3 +15,5 @@ Found in part 7 (the translation unit), 2026-12-22. subc ignores `#pragma GCC sy
 ## Log
 
 - 2026-12-22T08:32:50.449Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-31T00:45:56.537Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    Measured 2026-12-31 against Clang 18.1.3, x86-64 Linux: it is not only about `-pedantic`. The warnings about the flow of a function, on by default, are given in such a header too. `sh/h.h` = `#pragma GCC system_header` / `int f(int a) { }`, main file `#include "sh/h.h"` / `int y;`, `-fsyntax-only`. Clang: silent. subc: `sh/h.h:2:16: warning: non-void function does not return a value`. Flag 3 of a line marker is ignored in the same way: 01a2c965-1c9e.

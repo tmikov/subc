@@ -47,6 +47,7 @@ extern int test_token_stream_main(void);
 extern int test_token_stream_api_main(void);
 extern int test_type_main(void);
 extern int test_type_compat_main(void);
+extern int test_type_noreturn_main(void);
 extern int test_type_atomic_main(void);
 extern int test_type_atomic_layout_main(void);
 extern int test_decl_main(void);
@@ -81,6 +82,10 @@ extern int test_sema_arena_main(void);
 extern int test_sema_atomic_main(void);
 extern int test_sema_block_decl_main(void);
 extern int test_sema_switch_main(void);
+extern int test_sema_fallthrough_main(void);
+extern int test_sema_flow_main(void);
+extern int test_sema_flow_cond_main(void);
+extern int test_sema_jump_main(void);
 extern int test_sema_init_main(void);
 extern int test_sema_recovery_main(void);
 extern int test_decl_dump_main(void);
@@ -155,6 +160,7 @@ static Test tests[] = {
     {"token_stream_api", test_token_stream_api_main},
     {"type_table", test_type_main},
     {"type_compat", test_type_compat_main},
+    {"type_noreturn", test_type_noreturn_main},
     {"type_atomic", test_type_atomic_main},
     {"type_atomic_layout", test_type_atomic_layout_main},
     {"decl", test_decl_main},
@@ -189,6 +195,10 @@ static Test tests[] = {
     {"sema_atomic", test_sema_atomic_main},
     {"sema_block_decl", test_sema_block_decl_main},
     {"sema_switch", test_sema_switch_main},
+    {"sema_fallthrough", test_sema_fallthrough_main},
+    {"sema_flow", test_sema_flow_main},
+    {"sema_flow_cond", test_sema_flow_cond_main},
+    {"sema_jump", test_sema_jump_main},
     {"sema_init", test_sema_init_main},
     {"sema_recovery", test_sema_recovery_main},
     {"decl_dump", test_decl_dump_main},

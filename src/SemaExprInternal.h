@@ -383,13 +383,35 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
 /// \param format The format, as for Sema_error().
 void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...);
 
-/// Report what waits, in the order it arose. Called at the closing brace of the function, after
-/// every other diagnostic of its body.
-/// What SourceMgr makes of each warning (`-w`, the error limit) is decided now, by the place it
-/// has.
+/// What happens to the warnings that wait, at the closing brace of a function.
+typedef enum WaitingVerdict {
+  /// Each is given.
+  WAITING_GIVE,
+  /// None is.
+  WAITING_DROP,
+  /// Those are given whose expression control comes to.
+  WAITING_BY_MARKS,
+} WaitingVerdict;
+
+/// Enter each expression that a waiting warning keeps into \p marks, those of the items of a record
+/// each by itself, as FLOW_NOT_MET (see SemaFlow.h).
 ///
 /// \param s The state.
-void Sema_flushWaiting(Sema *s);
+/// \param marks The table.
+/// \return whether there is any.
+bool Sema_collectWaiting(Sema *s, UintptrVoidTable *marks);
+
+/// Report the warnings that wait, in the order they arose, or drop them; WAITING_BY_MARKS drops
+/// those of which an expression is FLOW_DEAD. Nothing waits after it. Called at the closing brace
+/// of the function, after every other diagnostic of its body. What SourceMgr makes of each warning
+/// (the error limit) is decided now, by the place it has.
+///
+/// \param s The state.
+/// \param verdict What happens to them.
+/// \param marks For WAITING_BY_MARKS, the table of Sema_collectWaiting() after
+///   Sema_analyzeFlow(), else NULL. It is only read (UintptrVoidTable_find() has no form for a
+///   constant table).
+void Sema_flushWaiting(Sema *s, WaitingVerdict verdict, UintptrVoidTable *marks);
 
 /// Report what a record holds again (see DiagRecorder_replay()); what waits in it waits again, as
 /// many times.
@@ -1108,8 +1130,23 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
 ///
 /// \param s The state.
 /// \param e An expression.
-/// \return whether it folds to 0 or to a null pointer; false if it has no value then, or is not
-///   of scalar type.
+/// \param truth Receives whether it is true.
+/// \return whether it folds; false if it has no value then, is the address of an automatic object
+///   or is not of scalar type.
+bool Sema_foldTruth(Sema *s, const Expr *e, bool *truth);
+
+/// \param s The state.
+/// \param e An expression.
+/// \return whether it folds to 0 or to a null pointer, as Sema_foldTruth() folds it.
 bool Sema_foldsToFalse(Sema *s, const Expr *e);
+
+/// Evaluate \p e as Sema_foldTruth() does, for its value (Clang's EvaluateAsRValue(), for what a
+/// `switch` selects by).
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param out Receives the value, an integer.
+/// \return whether it has one; not an address converted to an integer.
+bool Sema_foldIgnoringEffects(Sema *s, const Expr *e, ConstValue *out);
 
 #endif // SEMAEXPRINTERNAL_H

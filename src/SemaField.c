@@ -218,7 +218,7 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   DeclSpec ds = *spec;
   SMLoc loc = d->ident ? d->nameRange.start : ds.range.start;
   QualType base = Sema_declSpecToType(s, &ds, loc, &d->invalid);
-  QualType type = Sema_typeForDeclarator(s, base, d);
+  QualType type = Sema_typeForDeclarator(s, &ds, base, d);
   bool valid = !d->invalid && !ds.invalid;
   // As in Clang, a type with an error in it makes the member an invalid `int`.
   if (Sema_writtenTypeHasError(type)) {

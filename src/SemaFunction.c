@@ -1,13 +1,15 @@
 /// \file SemaFunction.c
 /// The checks of the declarations of functions that sema makes in SemaDecl.c: Clang 18's of `main`
 /// (its CheckMain()) and of the parameters of a function definition (CheckParmsForFunctionDef());
-/// and the start and the end of a function's body, with the check of a `naked` one.
+/// and the start and the end of a function's body, with the check of a `naked` one and whether
+/// control comes to its end.
 
 #include "SemaFunction.h"
 
 #include "SemaAttr.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
+#include "SemaFlow.h"
 #include "SemaStmt.h"
 #include "SemaTag.h"
 
@@ -30,6 +32,10 @@ static bool isMainArrayType(QualType t) {
   if (!innerQuals)
     return true;
   return ((innerQuals | QualType_quals(outer)) & ~(unsigned)QUAL_CONST) == 0;
+}
+
+bool Sema_isMain(const Ident *id) {
+  return StringRef_equals(id->name->str, StringRef_fromCString("main"));
 }
 
 bool Sema_checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType type) {
@@ -237,7 +243,10 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
       .isExternalInline = Decl_defs(fn)->anyInline && fn->linkage == LINKAGE_EXTERNAL,
       .hasStorageClass = false,
       .number = ++s->bodyCount_,
-      .callCount = 0};
+      .callCount = 0,
+      .hasJumpScope = false,
+      .hasJump = false,
+      .hasFallthrough = false};
   if (QualType_kind(fn->type) == TY_FUNCTION)
     f->resultType = FunctionType_returnAsWritten(fn->type);
   for (const Decl *d = fn; f->isExternalInline && d && !f->hasStorageClass; d = d->prev)
@@ -335,6 +344,72 @@ static void checkNakedBody(Sema *s, Decl *fn, const Stmt *body) {
   fn->invalid = true;
 }
 
+/// Decide what happens to the warnings that wait at the end of a body, as Clang's
+/// AnalysisBasedWarnings::IssueWarnings() does. After an error that keeps the program from being
+/// compiled no function is analysed: each is given.
+///
+/// \param s The state.
+/// \param fn The function.
+/// \param body Its body, or NULL.
+/// \return the verdict.
+static WaitingVerdict judgeWaiting(Sema *s, const Decl *fn, const Stmt *body) {
+  if (SourceMgr_dropsWarningsAt(s->sm, fn->nameRange.start))
+    return WAITING_DROP;
+  return !body || SourceMgr_hasUncompilableError(s->sm) ? WAITING_GIVE : WAITING_BY_MARKS;
+}
+
+/// \param body The body of a function, without an error in it.
+/// \return false if its last statement is a `return`, so that nothing comes to its end.
+static bool mayReachEnd(const Stmt *body) {
+  const Stmt *st = body;
+  while (st) {
+    if (st->kind == STMT_COMPOUND)
+      st = st->u.compound.count ? st->u.compound.items[st->u.compound.count - 1] : NULL;
+    else if (st->kind == STMT_LABEL)
+      st = st->u.label.body;
+    else
+      return st->kind != STMT_RETURN;
+  }
+  return true;
+}
+
+/// \param f The function, without an error in it.
+/// \param body Its body.
+/// \return whether something is to be said if control comes to the end of the body: not of a
+///   function that returns `void`, unless it is declared not to return, nor of `main`, which
+///   returns 0 there (C11 5.1.2.2.3). (Of a `naked` one checkNakedBody() has said an error.)
+static bool needsEndCheck(const FunctionState *f, const Stmt *body) {
+  if (QualType_kind(f->resultType) == TY_VOID && !Decl_isNoReturn(f->fn))
+    return false;
+  return !Sema_isMain(f->fn->ident) && mayReachEnd(body);
+}
+
+/// Report that control comes to the end of a function where it must not (C11 6.9.1p12, 6.7.4p8), as
+/// Clang's CheckFallThroughForBody(): at the `}` `function declared 'noreturn' should not return`;
+/// or `non-void function does not return a value`, with `in all control paths` after it if a
+/// `return` is reached, or a call that does not return.
+///
+/// \param s The state.
+/// \param fn The function, one of needsEndCheck().
+/// \param body Its body.
+/// \param flow What the walk over the body found.
+static void checkEnd(Sema *s, const Decl *fn, const Stmt *body, const FlowResult *flow) {
+  if (!flow->reachesEnd)
+    return;
+  SMLoc loc = body->u.compound.closeLoc;
+  if (Decl_isNoReturn(fn)) {
+    SourceMgr_reportWarning(
+        s->sm, loc, WARN_INVALID_NORETURN, "function declared 'noreturn' should not return");
+    return;
+  }
+  SourceMgr_reportWarning(
+      s->sm,
+      loc,
+      WARN_MISSING_RETURN,
+      "non-void function does not return a value%s",
+      flow->leavesElsewhere ? " in all control paths" : "");
+}
+
 void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   FunctionState *f = s->function;
   assert(f && "a body was started");
@@ -344,9 +419,30 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   f->fn->u.function.body = body;
   f->fn->u.function.bodyParsed = true;
   warnNoPrototype(s, f->fn);
+  // Also in a body with errors: what is left of it says where the jumps go.
+  if (body && f->hasJumpScope && f->hasJump)
+    Sema_checkJumps(s, body);
   if (body)
     checkNakedBody(s, f->fn, body);
+  // A label that is not there and a jump into a scope are errors of this function already.
+  WaitingVerdict verdict = judgeWaiting(s, f->fn, body);
+  UintptrVoidTable marks;
+  bool analyzed = verdict == WAITING_BY_MARKS;
+  bool endMatters = analyzed && needsEndCheck(f, body);
+  FlowResult flow = {false, false};
+  if (analyzed) {
+    UintptrVoidTable_initWithCapacity(&marks, 8);
+    // One walk for both.
+    if (Sema_collectWaiting(s, &marks) || endMatters)
+      Sema_analyzeFlow(s, body, false, &marks, &flow);
+  }
   Sema_leaveContext(s, f->around_);
   s->function = NULL;
-  Sema_flushWaiting(s);
+  Sema_flushWaiting(s, verdict, analyzed ? &marks : NULL);
+  if (analyzed)
+    UintptrVoidTable_done(&marks);
+  if (endMatters)
+    checkEnd(s, f->fn, body, &flow);
+  if (analyzed && f->hasFallthrough)
+    Sema_checkFallthrough(s, body);
 }
