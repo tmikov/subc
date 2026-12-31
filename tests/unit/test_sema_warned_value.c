@@ -2,7 +2,8 @@
 /// Unit tests of what a warning takes for the value of an expression (Sema_foldForWarning(),
 /// Sema_evaluateForWarning()), and of whether there may be one that is not known
 /// (Sema_hasUnknownValue()): apart from what the other evaluations make of it, whichever is asked
-/// first, and in linear time.
+/// first, and in linear time. Of Sema_isIntegerConstantExpr(), whose results are remembered beside
+/// them, the same.
 
 #include "BodyReader.h"
 #include "SemaExprInternal.h"
@@ -165,6 +166,8 @@ static const Pair kPairs[] = {
     // One that is not evaluated counts for nothing; what has no value may be there.
     {"(1 / 0)", "0 && ", "",
      ANSWERS(NONE, NONE, NONE, NONE, NONE), ANSWERS(0, 0, 0, 0, 0)},
+    {"(5" LONG ")", "0 && ", "",
+     ANSWERS(5, 5, 5, 5, 5), ANSWERS(0, 0, 0, 0, 0)},
     {"((g(), 3)" LONG ")", "1 ? 2 : ", "",
      ANSWERS(NONE, NONE, 3, NONE, 3), ANSWERS(2, 2, 2, 2, 2)},
     {"((g(), 3)" LONG ")", "__builtin_constant_p(", ")",
@@ -345,6 +348,82 @@ static void testQuestions(void) {
     StringBuffer_done(&src);
   }
   TEST_ASSERT(gRight, "each answer is the one it is alone");
+  TEST_PASS();
+}
+
+/// An expression that is an integer constant expression or not, and its value for a warning.
+typedef struct Required {
+  /// The expression, long enough for the table.
+  const char *text;
+  /// The value where a constant is required, or NONE.
+  int64_t constant;
+  /// The value for a warning, with FOLD_STRICT, or NONE.
+  int64_t strict;
+} Required;
+
+static const Required kRequired[] = {
+    {"5" LONG, 5, 5},
+    {"n" LONG, NONE, NONE},
+    {"__builtin_constant_p(n)" LONG, 0, NONE},
+    {DIFFERS LONG, 1, 0},
+    {"(" DIFFERS LONG ") + 1", 2, 1},
+    {"(int)strlen(\"ab\")" LONG, NONE, NONE},
+};
+
+/// The row being checked.
+static const Required *gRequired;
+/// Whether it is asked first whether it is a constant expression.
+static bool gConstantFirst;
+
+/// A BodyReader::read: ask for both values, twice.
+static void askRequired(BodyReader *r, Stmt *body) {
+  const Expr *e = body->u.compound.items[0]->u.expr.expr;
+  for (int i = 0; i < 4; ++i) {
+    bool constant = (i % 2 == 0) == gConstantFirst;
+    int64_t expected = constant ? gRequired->constant : gRequired->strict;
+    int64_t found;
+    if (constant) {
+      ConstValue v;
+      bool known = Sema_isIntegerConstantExpr(r->sema, e, &v);
+      found = known ? (int64_t)ConstValue_int(&v).lo : NONE;
+    } else {
+      found = ask(r->sema, e, ASK_STRICT);
+    }
+    if (found == expected)
+      continue;
+    printf(
+        "  %s, %s, question %d: %lld, expected %lld\n",
+        gRequired->text,
+        constant ? "constant expression" : "for a warning",
+        i + 1,
+        (long long)found,
+        (long long)expected);
+    gRight = false;
+  }
+}
+
+/// What is remembered of a constant expression is not its value for a warning, nor the other way
+/// round.
+static void testRequired(void) {
+  gRight = true;
+  for (size_t i = 0; i < sizeof(kRequired) / sizeof(kRequired[0]) * 2; ++i) {
+    gRequired = &kRequired[i / 2];
+    gConstantFirst = i % 2;
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(
+        &src,
+        "int arr[4];\nunsigned long strlen(const char *);\nvoid f(int n) { %s; }\n",
+        gRequired->text);
+    ParserFixture f;
+    BodyReader r;
+    BodyReader_parse(&f, src.data, &r, askRequired);
+    TEST_ASSERT(r.bodies == 1 && !SourceMgr_hasErrors(&f.pp.tsm.sm), "it was read");
+    StringBuffer_done(&r.text);
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+  TEST_ASSERT(gRight, "each value is the one it is alone");
   TEST_PASS();
 }
 
@@ -728,6 +807,7 @@ static void testDeep(void) {
 
 int test_sema_warned_value_main(void) {
   testQuestions();
+  testRequired();
   testOtherValues();
   testUnknown();
   testLongUnknown();

@@ -183,8 +183,9 @@ struct Sema {
   /// SavedEvaluation[]: what the evaluation was before each `__builtin_object_size` whose operand
   /// it is in, the innermost last (SemaConstObjectSize.c).
   GrowableBuffer evalSaved_;
-  /// What the evaluations for warnings keep of nodes, by node (KeptValue, in \c cur;
-  /// SemaConstMemo.c), until Sema_forgetWarnedValues().
+  /// What the evaluations for warnings, and those that ask for an integer constant expression, keep
+  /// of nodes, by node and kind of evaluation (KeptValue, in \c cur; SemaConstMemo.c), until
+  /// Sema_forgetWarnedValues().
   UintptrVoidTable warnedValues_;
   /// The number of nodes the evaluations of constant expressions have visited: their cost, which
   /// the tests check.

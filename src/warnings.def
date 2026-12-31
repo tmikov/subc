@@ -59,6 +59,7 @@ WARNING_KIND(WARN_INCLUDE_NEXT_OUTSIDE_HEADER, WARNING)
 WARNING_KIND(WARN_PRAGMA_ONCE_OUTSIDE_HEADER, WARNING)
 /// A floating constant too large for its type (its value is the infinity of the type), or
 /// rounded to zero.
+/// Also a value compared with one that its type cannot represent exactly (`f == 0.1`).
 WARNING_KIND(WARN_LITERAL_RANGE, WARNING)
 /// __VA_ARGS__ outside the replacement list of a variadic macro.
 WARNING_KIND(WARN_VA_ARGS_OUTSIDE_VARIADIC, EXTENSION)
@@ -127,7 +128,8 @@ WARNING_KIND(WARN_UNUSED_VOLATILE_LVALUE, WARNING)
 WARNING_KIND(WARN_UNUSED_COMPARISON, WARNING)
 /// `2 ^ N` or `10 ^ N`, which may have meant a power.
 WARNING_KIND(WARN_XOR_USED_AS_POW, WARNING)
-/// A condition of `?:` whose value as a boolean is known from integer constants.
+/// A condition of `?:` whose value as a boolean is known from integer constants; a truth value
+/// compared with a constant so that the result is always the same (`b > 1`).
 WARNING_KIND(WARN_TAUTOLOGICAL_CONSTANT_COMPARE, WARNING)
 /// A floating literal converted to a type that cannot represent its value.
 WARNING_KIND(WARN_LITERAL_CONVERSION, WARNING)
@@ -385,6 +387,15 @@ WARNING_KIND(WARN_ENUM_CONVERSION, WARNING)
 WARNING_KIND(WARN_SWITCH, WARNING)
 /// `comparison of different enumeration types in switch statement ('enum E' and 'enum F')`.
 WARNING_KIND(WARN_ENUM_COMPARE_SWITCH, WARNING)
+/// `comparison of different enumeration types ('enum E' and 'enum F')`.
+WARNING_KIND(WARN_ENUM_COMPARE, WARNING)
+/// `self-comparison always evaluates to true` and `array comparison always evaluates to false`.
+WARNING_KIND(WARN_TAUTOLOGICAL_COMPARE, WARNING)
+/// `result of comparison against a string literal is unspecified (use an explicit string comparison
+/// function instead)`.
+WARNING_KIND(WARN_STRING_COMPARE, WARNING)
+/// `result of comparison of constant 300 with expression of type 'unsigned char' is always false`.
+WARNING_KIND(WARN_TAUTOLOGICAL_CONSTANT_OUT_OF_RANGE_COMPARE, WARNING)
 /// `no case matching constant switch condition '3'`.
 WARNING_KIND(WARN_NO_MATCHING_CASE, WARNING)
 /// `enumeration value 'A' is out of range of flags in enumeration type 'E'`.

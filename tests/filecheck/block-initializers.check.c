@@ -115,26 +115,38 @@ void f530(void) { struct S t530 = t530; }
 void f531(void) { struct S t531 = { .a = t531.b }; }
 void f532(void) { int x532[2] = { x532[0] }; }
 void f533(void) { k = i == i; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: self-comparison always evaluates to true{{$}}
 void f534(void) { k = i != i; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: self-comparison always evaluates to false{{$}}
 void f535(void) { k = i < i; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: self-comparison always evaluates to false{{$}}
 void f536(void) { k = i - i; }
 void f537(void) { k = i & i; }
 void f538(void) { k = arr == arr; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: warning: self-comparison always evaluates to true{{$}}
 void f539(void) { k = arr[1] == arr[1]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: warning: self-comparison always evaluates to true{{$}}
 void f540(void) { k = p == p; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: self-comparison always evaluates to true{{$}}
 void f541(void) { k = d == d; }
 void f542(void) { k = ps->a == ps->a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: warning: self-comparison always evaluates to true{{$}}
 void f543(void) { k = vi == vi; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: warning: self-comparison always evaluates to true{{$}}
 void f544(void) { k = i && i; }
 void f545(void) { if (i == i) { } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: self-comparison always evaluates to true{{$}}
 void f546(void) { while (i == i) { } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: warning: self-comparison always evaluates to true{{$}}
 void f547(void) { s = s, i = j; }
 void f548(void) { ai = ai; }
 void f549(void) { (void)(i = i); }
 void f550(void) { i = i = 1; }
 void f551(void) { k = arr == p; }
 void f552(void) { int a[2], b5252[2]; k = a == b5252; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: warning: array comparison always evaluates to false{{$}}
 void f553(void) { k = f0 == f0; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: warning: self-comparison always evaluates to true{{$}}
 void f554(void) { k = &i == &i; }
 void f555(void) { k = &i == 0; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: comparison of address of 'i' equal to a null pointer is always false{{$}}

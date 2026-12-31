@@ -451,6 +451,9 @@ static void warnNullCharCompare(Sema *s, const Expr *e, const Expr *other) {
 /// pointer; block pointers in `==` and `!=`, `comparison of distinct block types ('T' and 'U')` for
 /// incompatible ones or another pointer than `void *`.
 ///
+/// Clang's warnings about comparisons that are always true or false are given here too, in its
+/// order (SemaCompareWarn.c); those about constants out of range come with the whole expression.
+///
 /// \param s The state.
 /// \param op The comparison.
 /// \param opLoc The operator.
@@ -466,14 +469,18 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
     warnNullCharCompare(s, rhs, lhs);
   }
   Sema_warnLogicalNot(s, op, lhs, rhs);
+  Sema_warnTautologicalCompare(s, op, opLoc, lhs, rhs);
   QualType lt = lhs->type, rt = rhs->type;
   if (QualType_isArithmeticType(lt) && QualType_isArithmeticType(rt)) {
+    Sema_warnEnumCompare(s, opLoc, lt, rt);
     *lhsp = Sema_usualUnaryConversion(s, lhs);
     *rhsp = Sema_usualUnaryConversion(s, rhs);
     QualType common = Sema_usualArithmetic(s, lhsp, rhsp);
     // Complex values have no order (C11 6.5.8p2).
     if (ordered && QualType_kind(common) == TY_COMPLEX)
       return (QualType){NULL, 0};
+    if (!ordered)
+      Sema_warnFloatCompare(s, op, opLoc, *lhsp, *rhsp);
     return intType;
   }
   NullPointerKind lk = Sema_nullPointerKind(s, lhs), rk = Sema_nullPointerKind(s, rhs);

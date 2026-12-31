@@ -494,6 +494,7 @@ bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
+  ev.keeps = true;
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
   if (r.ice != ICE_YES || !r.hasValue || !QualType_isIntegerType(e->type))

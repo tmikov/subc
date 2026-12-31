@@ -318,8 +318,8 @@ enum {
   /// passed over before it, whatever the warning allows. A memo of those evaluations, as
   /// EXPR_FLAG_FOLD_FAILED is of the others (SemaConst_keep()).
   EXPR_FLAG_NO_WARNED_VALUE = 256,
-  /// The evaluations for warnings have kept a value of it (see Sema::warnedValues_); the table is
-  /// asked for no other node.
+  /// An evaluation has kept a result of it (see Sema::warnedValues_); the table is asked for no
+  /// other node.
   EXPR_FLAG_HAS_KEPT_VALUE = 512,
   /// With EXPR_FLAG_NO_WARNED_VALUE: it has none only because subc does not compute what Clang does
   /// (see NodeResult::notComputed).

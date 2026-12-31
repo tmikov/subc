@@ -5,10 +5,11 @@
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
 /// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
 /// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
-/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaSideEffects.c, SemaRecovery.c, SemaConst.c): the
-/// conversions of operands, the assignment conversion, the warnings about operators, called as the
-/// nodes are made, typo correction, and the folding they need; the builtin functions are in
-/// SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaCompareWarn.c, SemaSideEffects.c, SemaRecovery.c,
+/// SemaConst.c): the conversions of operands, the assignment conversion, the warnings about
+/// operators, called as the nodes are made, typo correction, and the folding they need; the builtin
+/// functions are in SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is
+/// (see Sema.h).
 
 #include "SemaExpr.h"
 #include "Tree.h"
@@ -438,6 +439,13 @@ const Expr *Sema_selectedExpr(const Expr *e);
 /// \return \p e with its parentheses, `__extension__`, selections (see Sema_selectedExpr()) and
 ///   implicit conversions looked through (SemaExprConv.c).
 const Expr *Sema_ignoreParenImpCasts(const Expr *e);
+
+/// Clang's IgnoreParenCasts().
+///
+/// \param e An expression.
+/// \return \p e with what Sema_ignoreParenImpCasts() looks through and its written casts looked
+///   through (SemaExprConv.c).
+const Expr *Sema_ignoreParenCasts(const Expr *e);
 
 /// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
 /// subscript reached through member accesses, `&` and `*` (and both operands of a conditional)
@@ -978,6 +986,84 @@ void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const
 /// \param lhs The left operand.
 /// \param rhs The right operand.
 void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs);
+
+/// The range of the values of an integer type or of a constant, as Clang's IntRange measures it.
+typedef struct IntRange {
+  /// The number of bits, with that of the sign if there is one.
+  unsigned width;
+  /// Whether no value is negative.
+  bool nonNegative;
+} IntRange;
+
+/// \param s The state.
+/// \param t An integer type, canonical (an enumeration's integer type is taken).
+/// \return its range (SemaExprConv.c).
+IntRange Sema_typeRange(Sema *s, QualType t);
+
+/// \param v A value.
+/// \param isSigned Whether it is signed.
+/// \return its range (Clang's GetValueRange(); SemaExprConv.c).
+IntRange Sema_valueRange(Int128 v, bool isSigned);
+
+/// Clang's Expr::isSameComparisonOperand(): whether two operands read one object. They are a name,
+/// members of one or elements, under the same implicit conversions, or an enumeration constant.
+/// Without recursion; the walk is over both in step, ends with the smaller one, and does not look
+/// into an operator, so not into another comparison (SemaCompareWarn.c).
+///
+/// \param a An expression.
+/// \param b Another one.
+/// \return whether they are the same.
+bool Sema_isSameOperand(const Expr *a, const Expr *b);
+
+/// Clang's diagnoseTautologicalComparison(): an operand compared with itself (`self-comparison
+/// always evaluates to true`), two arrays (`array comparison always evaluates to false`), neither
+/// if an operand starts in a macro expansion, and a string literal compared with anything but a
+/// null pointer constant (`result of comparison against a string literal is unspecified`). Not for
+/// floating operands, nor where nothing is evaluated (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param op The comparison.
+/// \param opLoc Where it is.
+/// \param lhs The left operand, converted by Sema_defaultConversion() alone.
+/// \param rhs The right operand, likewise.
+void Sema_warnTautologicalCompare(
+    Sema *s,
+    ExprOp op,
+    SMLoc opLoc,
+    const Expr *lhs,
+    const Expr *rhs);
+
+/// Clang's `comparison of different enumeration types ('enum E' and 'enum F')`: at once, also in an
+/// operand that is not evaluated. Not if one of them has no name (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param opLoc The comparison.
+/// \param lt The type of the left operand, before the usual arithmetic conversions.
+/// \param rt That of the right one.
+void Sema_warnEnumCompare(Sema *s, SMLoc opLoc, QualType lt, QualType rt);
+
+/// Clang's CheckFloatComparison(): a value converted from a floating type compared with a literal
+/// that this type cannot represent: `floating-point comparison is always false; constant cannot be
+/// represented exactly in type 'float'`. At once, also in an operand that is not evaluated
+/// (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param op EXPR_OP_EQ or EXPR_OP_NE.
+/// \param opLoc Where it is.
+/// \param lhs The left operand, converted by the usual arithmetic conversions.
+/// \param rhs The right operand, likewise.
+void Sema_warnFloatCompare(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+
+/// Clang's CheckTautologicalComparison() for its warnings on by default: an integer compared with a
+/// constant that its type does not have (`result of comparison of constant 300 with expression of
+/// type 'unsigned char' is always false`), and what is known to be 0 or 1 with one that decides the
+/// result (`b > 1`; for another type than `_Bool`, `... with boolean expression is always ...`).
+/// The latter not for an enumeration constant or one from a macro, unless that names a truth value.
+/// Nothing if the other side may be a constant that subc does not know (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param e A comparison.
+void Sema_checkConstantCompare(Sema *s, const Expr *e);
 
 /// Clang's warning for `&&` or `||` whose left operand is an integer (not `_Bool`) and whose
 /// right operand folds to a value other than 0 and 1: `use of logical '&&' with constant

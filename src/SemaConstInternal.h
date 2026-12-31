@@ -116,8 +116,9 @@ typedef struct Evaluation {
   /// effects (Clang's InConstantContext is false).
   bool forWarning;
   /// Whether the results of the nodes are kept for the evaluations after it that keep theirs, and
-  /// taken from them (SemaConstMemo.c): those for warnings do. The integer-constant-expression
-  /// status is then not computed.
+  /// taken from them (SemaConstMemo.c): those for warnings do, and those that only ask for an
+  /// integer constant expression. A result taken has all of its fields, but of a node without a
+  /// value for a warning, whose integer-constant-expression status is then not known.
   bool keeps;
   /// Whether side effects may have been skipped so far, as Clang's HasSideEffects: the evaluation
   /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
