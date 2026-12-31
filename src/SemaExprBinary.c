@@ -699,14 +699,16 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
 /// \param opLoc Where it is.
 /// \param lhs The left operand.
 /// \param rhs The right operand.
+/// \param isCorrected Sema_actOnBinary()'s.
 /// \return the node, or NULL after an error.
-static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+static Expr *
+convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   if (op == EXPR_OP_COMMA) {
     lhs = Sema_unusedValue(s, lhs);
     rhs = Sema_defaultConversion(s, rhs);
     if (!lhs || !rhs)
       return NULL;
-    Sema_warnUnusedLeft(s, lhs);
+    Sema_warnUnusedLeft(s, lhs, isCorrected);
     if (QualType_kind(rhs->type) != TY_VOID && !QualType_isComplete(rhs->type)) {
       Sema_errorIncomplete(
           s, opLoc, rhs->type, "incomplete type %T where a complete type is required", rhs->type);
@@ -743,12 +745,14 @@ static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *r
 /// \param opLoc Where it is.
 /// \param lhs The left operand.
 /// \param rhs The right operand.
+/// \param isCorrected Sema_actOnBinary()'s.
 /// \return the node, or NULL after an error.
-static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+static Expr *
+checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
   if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
-  Expr *e = convertedBinary(s, op, opLoc, lhs, rhs);
+  Expr *e = convertedBinary(s, op, opLoc, lhs, rhs, isCorrected);
   if (e) {
     Sema_checkArrayAccess(s, e->u.binary.lhs);
     Sema_checkArrayAccess(s, e->u.binary.rhs);
@@ -756,9 +760,9 @@ static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   return e;
 }
 
-Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   if (!lhs || !rhs)
     return NULL;
-  Expr *e = checkedBinary(s, op, opLoc, lhs, rhs);
+  Expr *e = checkedBinary(s, op, opLoc, lhs, rhs, isCorrected);
   return e ? e : Sema_recoveryOver(s, (Expr *[]){lhs, rhs}, 2);
 }

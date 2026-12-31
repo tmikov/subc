@@ -56,19 +56,6 @@ bool Sema_isInSystemMacro(Sema *s, SMLoc loc) {
 }
 
 /// \param e An expression.
-/// \return \p e with its parentheses and implicit conversions looked through.
-static const Expr *ignoreParenImpCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else
-      return e;
-  }
-}
-
-/// \param e An expression.
 /// \param op A binary operator.
 /// \return whether \p e, as written (no parentheses looked through), is the binary operator
 ///   \p op.
@@ -296,7 +283,7 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
 void Sema_warnCondition(Sema *s, const Expr *cond) {
   if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
     return;
-  const Expr *e = ignoreParenImpCasts(cond);
+  const Expr *e = Expr_ignoreParenImpCasts(cond);
   // A floating literal, or its negation, that is not 0 or 1 changes value as a boolean.
   const Expr *lit = e;
   bool negative = false;
@@ -335,8 +322,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
     return;
   }
   if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_SHL) {
-    const Expr *l = ignoreParenImpCasts(e->u.binary.lhs);
-    const Expr *r = ignoreParenImpCasts(e->u.binary.rhs);
+    const Expr *l = Expr_ignoreParenImpCasts(e->u.binary.lhs);
+    const Expr *r = Expr_ignoreParenImpCasts(e->u.binary.rhs);
     if (l->kind != EXPR_INT_LITERAL)
       return;
     if (Int128_isZero(l->u.intLiteral.value)) {
@@ -362,8 +349,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
   // The second operand of GNU `a ?: b` is no literal.
   if (e->kind != EXPR_CONDITIONAL)
     return;
-  const Expr *t = ignoreParenImpCasts(e->u.conditional.lhs);
-  const Expr *f = ignoreParenImpCasts(e->u.conditional.rhs);
+  const Expr *t = Expr_ignoreParenImpCasts(e->u.conditional.lhs);
+  const Expr *f = Expr_ignoreParenImpCasts(e->u.conditional.rhs);
   if (t->kind != EXPR_INT_LITERAL || f->kind != EXPR_INT_LITERAL)
     return;
   Int128 tv = t->u.intLiteral.value, fv = f->u.intLiteral.value;

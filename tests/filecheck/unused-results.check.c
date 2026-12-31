@@ -289,6 +289,26 @@ void n07(void) { typedef int Late; Late late4(void); late4();
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
 
+// Of a typedef declared again, the attribute stays, and the greater alignment.
+typedef int AW; typedef int AW __attribute__((aligned(16))); typedef int AW WUR; AW aw(void);
+typedef int WA; typedef int WA WUR; typedef int WA __attribute__((aligned(16))); WA wa(void);
+typedef int A16W __attribute__((aligned(16))); typedef int A16W WUR; A16W a16w(void);
+typedef int WA16 WUR; typedef int WA16 __attribute__((aligned(16))); WA16 wa16(void);
+typedef int A8W4 __attribute__((aligned(8))); typedef int A8W4 WUR __attribute__((aligned(4)));
+typedef int A4W8 __attribute__((aligned(4))); typedef int A4W8 WUR __attribute__((aligned(8)));
+typedef int A16A8 __attribute__((aligned(16))); typedef int A16A8 __attribute__((aligned(8)));
+A8W4 a8w4(void); A4W8 a4w8(void); A16A8 a16a8(void);
+_Static_assert(_Alignof(AW) == 16 && _Alignof(WA) == 16 && _Alignof(A16W) == 16, "");
+_Static_assert(_Alignof(WA16) == 16 && _Alignof(A8W4) == 8 && _Alignof(A4W8) == 8, "");
+void n08(void) { aw(); wa(); a16w(); wa16(); a8w4(); a4w8(); a16a8(); (int)a16w(); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:30: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:38: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:46: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:54: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:71: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
+
 // Clauses of `for`; the condition is used.
 void q01(void) { for (i; i; i) { } for (i == 1; i == 1; i == 1) { } for (i, j; i, j; i, j) { } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:43: warning: equality comparison result unused{{$}}
@@ -399,7 +419,7 @@ void w01(void) { i << 40; i / 0; must() / 0; arr[5]; (char)300; 2147483647 + 1; 
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:41: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:51: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:46: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-392]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-412]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:54: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:76: warning: expression result unused{{$}}
 void w02(void) { arr[5], i = 1; i << 40, i = 1; i == 2147483647 + 1; !i == 1; p == 0 ? 1 : 2; }
@@ -412,7 +432,7 @@ void w02(void) { arr[5], i = 1; i << 40, i = 1; i == 2147483647 + 1; !i == 1; p 
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:73: warning: equality comparison result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:23: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:18: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-405]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-425]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:35: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:35: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-13]]:92: warning: expression result unused{{$}}
@@ -421,7 +441,7 @@ void w03(void) { arr[5]; i = 1.5; must(); i << 40; c01; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: warning: ignoring return value of function declared with 'warn_unused_result' attribute{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:23: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:18: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-414]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-434]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:45: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:45: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:52: warning: expression result unused{{$}}

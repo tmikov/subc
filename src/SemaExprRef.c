@@ -178,6 +178,12 @@ bool Sema_hasCorrected(const Sema *s, UndeclaredMark open) {
   return s->openCorrected_ > open.corrected;
 }
 
+void Sema_forgetCorrected(Sema *s, UndeclaredMark start, UndeclaredMark end) {
+  size_t count = end.corrected - start.corrected;
+  assert(end.corrected >= start.corrected && s->openCorrected_ >= count && "an operand");
+  s->openCorrected_ -= count;
+}
+
 Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e) {
   bool undeclared = Sema_hasUndeclared(s, open);
   s->openUndeclared_ = open.count;

@@ -623,10 +623,11 @@ Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
   return finish(e);
 }
 
-Expr *Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range) {
+Expr *
+Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range, size_t correctedAt) {
   Expr *e = items[0];
   for (size_t i = 1; i < count; ++i) {
-    e = Sema_actOnBinary(s, EXPR_OP_COMMA, range.start, e, items[i]);
+    e = Sema_actOnBinary(s, EXPR_OP_COMMA, range.start, e, items[i], i >= correctedAt);
     if (e->kind == EXPR_RECOVERY)
       return NULL;
   }

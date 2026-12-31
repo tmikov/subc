@@ -107,7 +107,7 @@ typedef struct PendingPrefix {
   QualType type;
   /// What the type name of PREFIX_CAST gave.
   TypeNameResult typeResult;
-  /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST.
+  /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST or PREFIX_TRAIT.
   UndeclaredMark open;
   /// The context around the operand of PREFIX_TRAIT.
   EvalContext around;
@@ -602,6 +602,7 @@ static bool parseTraitPrefix(Parser *p, Expr **e) {
   // The operand is not evaluated.
   PendingPrefix *pp = pushPrefix(p, PREFIX_TRAIT, range.start);
   pp->spelling = spelling;
+  pp->open = Sema_openUndeclared(p->sema_);
   pp->mark = Sema_markAgain(p->sema_);
   pp->around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
   return true;
@@ -647,6 +648,7 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
       break;
     case PREFIX_TRAIT:
       e = finishTraitExpr(p, pp->spelling, pp->loc, e, pp->around, pp->mark);
+      Sema_forgetCorrected(p->sema_, pp->open, Sema_openUndeclared(p->sema_));
       break;
     case PREFIX_EXTENSION:
       e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e, false);
@@ -812,7 +814,8 @@ static COMPILER_NEVER_INLINE void reduce(Parser *p) {
     break;
   default:
     assert(op->kind == PENDING_BINARY && "a binary operator");
-    left->expr = Sema_actOnBinary(p->sema_, op->op, op->loc, lhs, rhs);
+    left->expr = Sema_actOnBinary(
+        p->sema_, op->op, op->loc, lhs, rhs, Sema_hasCorrected(p->sema_, left->open));
     break;
   }
   p->operators_.used -= sizeof(PendingOp);

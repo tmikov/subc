@@ -503,6 +503,15 @@ bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open);
 ///   expression.
 bool Sema_hasCorrected(const Sema *s, UndeclaredMark open);
 
+/// Count the names corrected in an operand no longer (see Sema_hasCorrected()): that of `sizeof` or
+/// `_Alignof`, or that of `__builtin_choose_expr` that is not chosen. The type of the operator does
+/// not depend on it, and Clang does not wait for the correction to check what the operator is in.
+///
+/// \param s The state (must not be NULL).
+/// \param start What Sema_openUndeclared() gave before the operand.
+/// \param end What it gave after it.
+void Sema_forgetCorrected(Sema *s, UndeclaredMark start, UndeclaredMark end);
+
 /// The end of a place that keeps nothing of an expression with an undeclared identifier in it. The
 /// diagnostics that wait since its start (see Sema::deferTypos_), those of corrected identifiers
 /// too, are reported: not if nothing is left of the expression for another reason. What waited

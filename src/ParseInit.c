@@ -217,17 +217,18 @@ static bool parseItemParts(Parser *p, InitItem *item) {
 static COMPILER_NEVER_INLINE bool parseItem(Parser *p) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   InitItem item;
-  if (!parseItemParts(p, &item)) {
-    Sema_loseWaitingTypos(p->sema_, open);
-  } else {
+  bool ok = parseItemParts(p, &item);
+  if (ok) {
     Sema_reportWaitingTypos(p->sema_, open);
-    if (!Sema_hasUndeclared(p->sema_, open)) {
-      ParserStack_push(&p->initItems_, &item, sizeof(item));
-      return true;
-    }
+    ok = !Sema_hasUndeclared(p->sema_, open);
+  } else {
+    Sema_loseWaitingTypos(p->sema_, open);
   }
+  // The names corrected in it are taken too.
   Sema_closeUndeclared(p->sema_, open, NULL);
-  return false;
+  if (ok)
+    ParserStack_push(&p->initItems_, &item, sizeof(item));
+  return ok;
 }
 
 InitList *Parser_parseBraceInitializer(Parser *p) {

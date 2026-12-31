@@ -13,6 +13,7 @@
 
 #include "ParserInternal.h"
 
+#include <stdint.h>
 #include <string.h>
 
 /// Parse a type name (C11 6.7.7) and make its type, the parse kept off the machine stack: a
@@ -354,16 +355,23 @@ static COMPILER_NEVER_INLINE Expr *parseChooseExpr(Parser *p) {
   if (!openAfterKeyword(p, "__builtin_choose_expr", &br))
     return NULL;
   Expr *ops[3] = {NULL, NULL, NULL};
+  UndeclaredMark ends[3];
   for (unsigned i = 0; i < 3; ++i) {
     if (i && !expectComma(p))
       return skipToCloseParen(p);
     ops[i] = Parser_parseAssignmentExpression(p);
     if (!ops[i])
       return skipToCloseParen(p);
+    ends[i] = Sema_openUndeclared(p->sema_);
   }
   if (!expectCloseParen(p, &br))
     return NULL;
-  return Sema_actOnChooseExpr(p->sema_, kwLoc, ops[0], ops[1], ops[2], p->prevEnd_);
+  Expr *e = Sema_actOnChooseExpr(p->sema_, kwLoc, ops[0], ops[1], ops[2], p->prevEnd_);
+  if (e) {
+    unsigned other = e->u.choose.chooseLhs ? 2 : 1;
+    Sema_forgetCorrected(p->sema_, ends[other - 1], ends[other]);
+  }
+  return e;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,28 +408,33 @@ typedef struct ParenList {
   size_t count;
   /// The parentheses.
   SMRange range;
+  /// The number of expressions before the first one with a corrected name in it that no place in it
+  /// has taken (see Sema_hasCorrected()); \c count if there is none.
+  size_t correctedAt;
 } ParenList;
 
 /// \param p The parser.
 /// \param e The operand of a postfix operator, or NULL if nothing is left of it.
 /// \param list NULL, or the list that is the operand in its place.
+/// \param correctedAt Sema_actOnParenList()'s.
 /// \return the operand; that made of the list, NULL if none can be made.
-static Expr *takeOperand(Parser *p, Expr *e, const ParenList *list) {
+static Expr *takeOperand(Parser *p, Expr *e, const ParenList *list, size_t correctedAt) {
   if (LIKELY(!list))
     return e;
   Expr *const *items = (Expr *const *)p->callArgs_.data + list->base;
-  return Sema_actOnParenList(p->sema_, items, list->count, list->range);
+  return Sema_actOnParenList(p->sema_, items, list->count, list->range, correctedAt);
 }
 
 /// takeOperand() for the operators that leave a node after an error in their operand: so they do
-/// if no expression can be made of a list.
+/// if no expression can be made of a list. Clang makes the commas of a list before it corrects the
+/// names in it for these, and after that for the others, a subscript and the cast itself.
 ///
 /// \param p The parser.
 /// \param e The operand, or NULL if nothing is left of it.
 /// \param list NULL, or the list that is the operand in its place.
 /// \return the expression, or NULL if nothing is left of it.
 static Expr *takeOperandOrNode(Parser *p, Expr *e, const ParenList *list) {
-  e = takeOperand(p, e, list);
+  e = takeOperand(p, e, list, list ? list->correctedAt : 0);
   if (e || !list)
     return e;
   Expr *const *items = (Expr *const *)p->callArgs_.data + list->base;
@@ -498,7 +511,7 @@ parseSubscript(Parser *p, Expr *base, const ParenList *list, UndeclaredMark open
   SMRange rbracket = Parser_tok(p)->range;
   if (!Parser_closeBracket(p, &br) || !index)
     return NULL;
-  Expr *indexed = takeOperand(p, base, list);
+  Expr *indexed = takeOperand(p, base, list, SIZE_MAX);
   return indexed ? Sema_actOnSubscript(p->sema_, indexed, br.openLoc, index, rbracket) : NULL;
 }
 
@@ -549,7 +562,7 @@ static Expr *parsePostfixOperators(Parser *p, Expr *e, const ParenList *list, Un
       break;
     }
     default:
-      return takeOperand(p, e, list);
+      return takeOperand(p, e, list, SIZE_MAX);
     }
   }
 }
@@ -563,13 +576,17 @@ Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, UndeclaredMark open) {
 /// \param p The parser.
 /// \param base The index in Parser::callArgs_ of the first expression in them, which are the last
 ///   ones there.
+/// \param correctedAt ParenList::correctedAt.
 /// \param openLoc The `(`; the `)` was the last token.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the expression, or NULL if nothing is left of it.
 static COMPILER_NEVER_INLINE Expr *
-parseListOperators(Parser *p, size_t base, SMLoc openLoc, UndeclaredMark open) {
+parseListOperators(Parser *p, size_t base, size_t correctedAt, SMLoc openLoc, UndeclaredMark open) {
   ParenList list = {
-      base, ParserStack_count(&p->callArgs_, sizeof(Expr *)) - base, {openLoc, p->prevEnd_}};
+      base,
+      ParserStack_count(&p->callArgs_, sizeof(Expr *)) - base,
+      {openLoc, p->prevEnd_},
+      correctedAt};
   return parsePostfixOperators(p, NULL, &list, open);
 }
 
@@ -586,9 +603,11 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
   size_t base = ParserStack_count(stack, sizeof(Expr *));
   p->parenStart_ = Parser_tokLoc(p);
   bool colonTaken = Parser_setColonTaken(p, false);
+  size_t correctedAt = 0;
   Expr *item;
   do {
     item = Parser_parseAssignmentExpression(p);
+    correctedAt += !Sema_hasCorrected(p->sema_, open);
     if (item)
       ParserStack_push(stack, &item, sizeof(item));
   } while (item && Parser_tryConsume(p, TOK_COMMA));
@@ -601,7 +620,7 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
     // The cast makes nothing of a list with an undeclared identifier, or for a type that is
     // invalid, and says nothing of its commas.
     if (isPostfixOperator(Parser_kind(p)) || (typeOk && !Sema_hasUndeclared(p->sema_, open)))
-      e = parseListOperators(p, base, br.openLoc, open);
+      e = parseListOperators(p, base, correctedAt, br.openLoc, open);
   }
   ParserStack_truncate(stack, base, sizeof(Expr *));
   return e;

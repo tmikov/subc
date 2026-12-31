@@ -427,9 +427,11 @@ void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times);
 ///   (SemaExprConv.c).
 const Expr *Sema_selectedExpr(const Expr *e);
 
+/// Clang's IgnoreParenImpCasts(): it looks through more than Expr_ignoreParenImpCasts().
+///
 /// \param e An expression.
 /// \return \p e with its parentheses, `__extension__`, selections (see Sema_selectedExpr()) and
-///   implicit conversions looked through (Clang's IgnoreParenImpCasts(); SemaExprConv.c).
+///   implicit conversions looked through (SemaExprConv.c).
 const Expr *Sema_ignoreParenImpCasts(const Expr *e);
 
 /// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
@@ -1087,7 +1089,10 @@ bool Sema_isUnusedQuiet(const Expr *e);
 ///
 /// \param s The state.
 /// \param lhs The left operand, its value converted (see Sema_unusedValue()).
-void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
+/// \param isCorrected Whether a name in the operands of the comma was corrected (see
+///   Sema_hasCorrected()). Clang corrects it later and does not check the comma then: nothing is
+///   said, but where it builds the operand of a `sizeof` a second time (see SemaContext.h).
+void Sema_warnUnusedLeft(Sema *s, const Expr *lhs, bool isCorrected);
 
 /// The same for an expression that is a statement, or the first or third clause of a `for`. The
 /// last text is `expression result unused`.

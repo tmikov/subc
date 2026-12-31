@@ -274,11 +274,13 @@ static void warnUnused(Sema *s, const Expr *whole, const char *text) {
   Sema_warnWhenRun(s, whole, loc, WARN_UNUSED_VALUE, "%s", text);
 }
 
-void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
-  // Clang does not check a comma again once it has corrected a name in it.
-  if (s->openCorrected_)
-    return;
+void Sema_warnUnusedLeft(Sema *s, const Expr *lhs, bool isCorrected) {
+  EvalContext around = s->context;
+  // As if it were not evaluated: what is built again has the corrected name, and is warned of.
+  if (isCorrected)
+    s->context.kind = EVAL_UNEVALUATED;
   warnUnused(s, lhs, "left operand of comma operator has no effect");
+  s->context = around;
 }
 
 void Sema_warnUnusedStmt(Sema *s, const Expr *e) {

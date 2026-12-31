@@ -438,7 +438,7 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   // `warn_unused_result`.
   QualType type = d->type;
   unsigned align = old->alignedAttr > d->alignedAttr ? old->alignedAttr : d->alignedAttr;
-  if (old->warnUnusedResult)
+  if (old->warnUnusedResult || d->warnUnusedResult)
     type = TypeTable_warnedTypedef(s->types, d->ident->name, newType, align);
   else if (align != d->alignedAttr)
     type = TypeTable_typedef(s->types, d->ident->name, newType, align);

@@ -12,26 +12,6 @@
 
 #include <string.h>
 
-/// \param e An expression.
-/// \return \p e without the parentheses, implicit conversions, `__extension__` and the selections
-///   of `_Generic` and `__builtin_choose_expr` around it (Clang's IgnoreParenImpCasts()).
-static const Expr *ignoreParenImpCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
-      e = e->u.unary.operand;
-    else if (e->kind == EXPR_GENERIC)
-      e = e->u.generic.assocs[e->u.generic.selected].expr;
-    else if (e->kind == EXPR_CHOOSE)
-      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    else
-      return e;
-  }
-}
-
 /// \param c A byte.
 /// \return the escape sequence Clang prints for it in a character constant (its
 ///   escapeCStyle<Single>()), or NULL.
@@ -98,7 +78,7 @@ static const Expr *failedCondition(Sema *s, const Expr *cond) {
   while (stack.used && !failed) {
     stack.used -= sizeof(const Expr *);
     const Expr *term = *(const Expr *const *)(stack.data + stack.used);
-    const Expr *written = ignoreParenImpCasts(term);
+    const Expr *written = Sema_ignoreParenImpCasts(term);
     if (written->kind == EXPR_BINARY && written->u.binary.op == EXPR_OP_LAND) {
       GrowableBuffer_append(&stack, &written->u.binary.rhs, sizeof(const Expr *));
       GrowableBuffer_append(&stack, &written->u.binary.lhs, sizeof(const Expr *));
@@ -109,7 +89,7 @@ static const Expr *failedCondition(Sema *s, const Expr *cond) {
       failed = written;
   }
   GrowableBuffer_done(&stack);
-  return failed ? failed : ignoreParenImpCasts(cond);
+  return failed ? failed : Sema_ignoreParenImpCasts(cond);
 }
 
 /// \param e An operand of a comparison.
@@ -118,7 +98,7 @@ static const Expr *failedCondition(Sema *s, const Expr *cond) {
 ///   other than a shift, an additive, a multiplicative or a bitwise one.
 static bool usefulToPrint(const Expr *e) {
   for (;;) {
-    e = ignoreParenImpCasts(e);
+    e = Sema_ignoreParenImpCasts(e);
     if (isLiteral(e))
       return false;
     if (e->kind == EXPR_UNARY) {
@@ -194,8 +174,8 @@ static void formatSideValue(Sema *s, const Expr *side, const ConstValue *v, Stri
 static void noteDetails(Sema *s, const Expr *e) {
   if (e->kind != EXPR_BINARY || e->u.binary.op == EXPR_OP_LOR)
     return;
-  const Expr *lhs = ignoreParenImpCasts(e->u.binary.lhs);
-  const Expr *rhs = ignoreParenImpCasts(e->u.binary.rhs);
+  const Expr *lhs = Sema_ignoreParenImpCasts(e->u.binary.lhs);
+  const Expr *rhs = Sema_ignoreParenImpCasts(e->u.binary.rhs);
   if (!usefulToPrint(lhs) && !usefulToPrint(rhs))
     return;
   ConstValue lv, rv;

@@ -793,7 +793,9 @@ const Expr *Expr_ignoreParens(const Expr *e);
 ///   (Clang's IgnoreParens()).
 const Expr *Expr_ignoreParensAndSelections(const Expr *e);
 
-/// Look through the parentheses and the implicit conversions around \p e.
+/// Look through the parentheses and the implicit conversions around \p e, and through nothing else.
+/// Clang's IgnoreParenImpCasts() looks through `__extension__` and what `_Generic` and
+/// `__builtin_choose_expr` select too: that is Sema_ignoreParenImpCasts().
 ///
 /// \param e An expression (must not be NULL).
 /// \return the first node under \p e, \p e included, that is neither EXPR_PAREN nor

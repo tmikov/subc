@@ -381,8 +381,12 @@ Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range);
 /// \param items The expressions, none NULL.
 /// \param count Their number, not 0.
 /// \param range From the `(` to past the `)`.
+/// \param correctedAt The index of the first of them with a corrected name in it, from which on
+///   Sema_actOnBinary()'s \c isCorrected is true for each comma; \p count or more if there is none,
+///   or if Clang corrects the names in the list before it makes the commas.
 /// \return the node; NULL after an error in a comma operator.
-Expr *Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range);
+Expr *
+Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range, size_t correctedAt);
 
 /// A prefix operator: `+` and `-` take an arithmetic operand, `~` an integer (or complex) one,
 /// promoted (C11 6.5.3.3), and have its promoted type; `!` takes a scalar operand with its
@@ -426,8 +430,11 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
 /// \param opLoc The operator.
 /// \param lhs The left operand, or NULL.
 /// \param rhs The right operand, or NULL.
+/// \param isCorrected Whether a name in the operands was corrected that no place in them has taken
+///   (see Sema_hasCorrected()): Clang says nothing of the unused left operand of such a comma (see
+///   Sema_warnUnusedLeft()).
 /// \return the node, or NULL.
-Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
+Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected);
 
 /// The conditional operator (C11 6.5.15) on a scalar condition (promoted) and operands that
 /// take their default conversions (SemaExprCond.c): of arithmetic types the usual arithmetic
