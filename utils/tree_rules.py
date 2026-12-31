@@ -8,12 +8,13 @@ tree_clang.py.
 Not a program. It needs Python 3.8 or later.
 """
 
+import ast
 import os
 import re
 from collections import namedtuple
 from functools import lru_cache
 
-from tree_clang import Node, TreeError, Type
+from tree_clang import APPLE_21, NEW, Node, TreeError, Type
 from tree_subc import PLACE_KEYS
 
 
@@ -57,13 +58,15 @@ TEXT_CHANGES = {
 # The rules
 
 # A rule: its name in the report; why the two differ and what decides it; the versions of Clang it
-# is for, None for all; the kinds of Clang's node it applies to and of the node that one is in,
-# None for any; the key it is about, `node` for a node that only one side has.
+# is for, some of tree_clang.KNOWN_CLANGS, None for all; the kinds of Clang's node it applies to and
+# of the node that one is in, None for any; the key it is about, `node` for a node that only one
+# side has.
 Rule = namedtuple("Rule", "name reason versions kinds parents key")
 
 ALL = None
-NEW = (23,)
 OLD = (18,)
+LLVM_23 = (23,)  # Apple's 21 has nothing of these
+APPLE = (APPLE_21,)
 
 RULES = [
     # The text of a type
@@ -72,7 +75,19 @@ RULES = [
     Rule("pointer-bracket", "`*const[2]` of Clang is `*const [2]` in subc (src/TypePrint.c)", ALL,
          ALL, ALL, "type"),
     Rule("size-names", "Clang 23 names the types of `sizeof` and of the difference of pointers",
-         NEW, ALL, ALL, "type"),
+         LLVM_23, ALL, ALL, "type"),
+    Rule("folded-bound", "with `-std=gnu11` Apple's Clang takes a bound that has a constant value "
+         "and is no constant expression for that number: `int[3]` for the `int[k]` of a "
+         "`const int k = 3`; LLVM's and subc have an array of variable length. The number is "
+         "compared where subc's dump tells the value: the types of what is declared so and of what "
+         "is computed with it, the bounds that are nodes for an array of variable length, and the "
+         "conversion between two pointers to such arrays, which have one type in Clang", APPLE,
+         ("VarDecl", "ParmVarDecl", "FunctionDecl", "TypedefDecl", "DeclRefExpr",
+          "ImplicitCastExpr", "CStyleCastExpr", "ParenExpr", "UnaryOperator", "BinaryOperator",
+          "CompoundAssignOperator", "ConditionalOperator", "BinaryConditionalOperator",
+          "OpaqueValueExpr", "ArraySubscriptExpr", "UnaryExprOrTypeTraitExpr", "VAArgExpr",
+          "GenericSelectionExpr", "ChooseExpr", "CompoundLiteralExpr", "InitListExpr"), ALL,
+         "type, decltype, argtype, compute, cast, node"),
     # The type of some nodes
     Rule("string-initializer", "a string that initializes an array has the type of the array in "
          "Clang and is no lvalue; in subc those are the initializer's (key `init`)", ALL,
@@ -99,7 +114,7 @@ RULES = [
          "declaration in both, which is compared", ALL,
          ("DeclRefExpr", "ImplicitCastExpr", "ParenExpr"), ALL, "type"),
     Rule("typedef-tag", "`typedef struct {} R`: the type `R` without its sugar is `struct R` in "
-         "Clang 23, `R` in 18 and in subc", NEW, ALL, ALL, "type"),
+         "Clang 23, `R` in 18, in Apple's and in subc", LLVM_23, ALL, ALL, "type"),
     Rule("compute-qualifiers", "Clang does the `+=` and `-=` of a qualified pointer in the type of "
          "that object, qualifiers too; in subc in the type of its value", ALL,
          ("CompoundAssignOperator",), ALL, "compute"),
@@ -109,7 +124,8 @@ RULES = [
          ("DeclRefExpr", "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
          "type"),
     Rule("builtin-nonnull", "Clang 23 writes twice `_Nonnull` at a parameter of a library function "
-         "that its builtin says is never null", NEW, ("ParmVarDecl",), ("FunctionDecl",), "type"),
+         "that its builtin says is never null", LLVM_23, ("ParmVarDecl",), ("FunctionDecl",),
+         "type"),
     Rule("va-list-reference", "where `va_list` is no array, `__builtin_va_start`, `_copy` and "
          "`_end` take it by reference in Clang; in subc by value (issue 01a29be4-96e8): the types "
          "of the function, and the conversion that reads the argument", ALL,
@@ -139,8 +155,8 @@ RULES = [
     Rule("atomic-call", "an atomic builtin is an AtomicExpr in Clang, with its operands in an "
          "order of their own; in subc it is a call", ALL, ("AtomicExpr",), ALL, "node"),
     Rule("atomic-flag", "`__atomic_test_and_set` and `__atomic_clear` too are an AtomicExpr in "
-         "Clang 23, which converts their pointer to `char *`, not to `volatile void *`", NEW,
-         ("AtomicExpr",), ALL, "node"),
+         "Clang 23 and Apple's, which convert their pointer to `char *`, not to `volatile void *`",
+         NEW, ("AtomicExpr",), ALL, "node"),
     Rule("atomic-float-argument", "an `_Atomic float` passed to `...` is promoted to `double` in "
          "subc (C11 6.5.2.2p6), not in Clang", ALL, ("ImplicitCastExpr",), ("CallExpr",), "node"),
     Rule("elided-update", "a list without braces that starts over an initialized whole: Clang "
@@ -156,22 +172,22 @@ RULES = [
     Rule("enumerator-tag", "a tag declared in the value of an enumerator is in the enumeration in "
          "Clang; in subc it is a declaration after it, or in a body nowhere", ALL, ("EnumDecl",),
          ALL, "node"),
-    Rule("struct-value-member", "of the member of a structure that is a value, Clang 23 makes an "
-         "object with a lifetime, reads the member from it, or, for an array that nothing uses, "
-         "converts it to a pointer, and calls it an xvalue", NEW,
+    Rule("struct-value-member", "of the member of a structure that is a value, Clang 23 and "
+         "Apple's make an object with a lifetime, read the member from it, or, for an array that "
+         "nothing uses, convert it to a pointer, and call it an xvalue", NEW,
          ("ExprWithCleanups", "MaterializeTemporaryExpr", "ImplicitCastExpr", "MemberExpr",
           "ParenExpr", "UnaryOperator", "GenericSelectionExpr", "ChooseExpr"), ALL,
          "node, category"),
-    Rule("complex-operand", "Clang 23 leaves the real operand beside a complex one real", NEW, ALL,
-         ("BinaryOperator", "CompoundAssignOperator"), "node"),
-    Rule("type-trait-types", "Clang 23 has the types of a TypeTraitExpr as children", NEW,
-         ("TypeTraitExpr",), ALL, "node"),
-    Rule("classify-type", "Clang 23 converts the argument of `__builtin_classify_type`", NEW,
+    Rule("complex-operand", "Clang 23 and Apple's leave the real operand beside a complex one real",
+         NEW, ALL, ("BinaryOperator", "CompoundAssignOperator"), "node"),
+    Rule("type-trait-types", "Clang 23 and Apple's have the types of a TypeTraitExpr as children",
+         NEW, ("TypeTraitExpr",), ALL, "node"),
+    Rule("classify-type", "Clang 23 converts the argument of `__builtin_classify_type`", LLVM_23,
          ("ImplicitCastExpr",), ("CallExpr",), "node"),
 ]
 RULE_NAMED = {rule.name: rule for rule in RULES}
 
-# The operators whose real operand Clang 23 leaves as it is beside a complex one.
+# The operators whose real operand the versions of NEW leave as it is beside a complex one.
 COMPLEX_OPERATORS = ("+", "-", "*", "/", "==", "!=")
 COMPLEX_ASSIGNMENTS = ("+=", "-=", "*=", "/=")
 FLAG_BUILTINS = ("__atomic_test_and_set", "__atomic_clear")
@@ -191,6 +207,72 @@ TYPE_SOURCES = {"ParenExpr": (0,), "ImplicitCastExpr": (0,), "UnaryOperator": (0
                 "CallExpr": (0,), "ConditionalOperator": (1, 2),
                 "BinaryConditionalOperator": (0, 1, 2), "BinaryOperator": (0, 1),
                 "CompoundAssignOperator": (1,)}
+
+
+# ---------------------------------------------------------------------------------------------
+# The bounds that Apple's Clang folds
+
+# The nodes that have the bounds of an array of variable length as children, and the key that has
+# the type.
+BOUND_HOLDERS = {"TypedefDecl": "type", "UnaryExprOrTypeTraitExpr": "argtype"}
+# The value of an object that is not constant: no number is it, nor what is computed with it.
+NOT_CONSTANT = float("nan")
+INT_MAX = (1 << 31) - 1
+
+
+def folded_bounds(x, y):
+    """[(a bound as subc has it, the number that Clang has there, whether it is not in the list of
+    parameters of a function)] for the bounds in which the text x of a type of Clang's differs from
+    subc's, y, none if the two are the same; None if they differ in anything else."""
+    pattern, bounds, end = "", [], 0
+    for m in BOUND_RE.finditer(y):
+        bounds.append((m.group(0)[1:-1], not in_parameters(y[:m.start()])))
+        pattern += rf"{re.escape(y[end:m.start()])}\[(?:(\d+)|{re.escape(bounds[-1][0])})\]"
+        end = m.end()
+    m = re.fullmatch(pattern + re.escape(y[end:]), x)
+    return m and [(bound, int(n), is_outside) for (bound, is_outside), n in zip(bounds, m.groups())
+                  if n is not None]
+
+
+def in_parameters(before):
+    """Whether what follows the start of the text of a type is in a list of parameters, by the
+    parentheses that are open: only that of a declarator is before a `*`."""
+    before, count = BOUND_RE.sub("", before), 1
+    while count:
+        before, count = re.subn(r"\([^()]*\)", "", before)
+    return re.search(r"\((?![*^])", before) is not None
+
+
+def value_of_bound(text, value_of_name):
+    """The value of a bound, by its text in a type and what value_of_name(name) says of the objects
+    and enumerators in it, maybe NOT_CONSTANT, or None if these do not tell it.
+
+    It is computed by Python, so only what is the same in C is read: integers without a suffix,
+    names, `+`, `-`, `*` and `,`, which Python writes as C does, with each operand and each result
+    from 0 to INT_MAX, the values that every type of C from `int` on has, so that no promotion or
+    conversion changes one and nothing wraps around. A cast is not read, though `(T)-1` is one that
+    Python takes for a subtraction: value_of_name() knows no value of a type `T`."""
+    def value(node):
+        res = None
+        if isinstance(node, ast.Constant) and type(node.value) is int:  # pylint: disable=C0123
+            res = node.value
+        elif isinstance(node, ast.Name):
+            res = value_of_name(node.id)
+        elif isinstance(node, ast.Tuple) and node.elts:
+            res = value(node.elts[-1])
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+            x, y = value(node.left), value(node.right)
+            if x is not None and y is not None:
+                res = x + y if isinstance(node.op, ast.Add) else \
+                    x - y if isinstance(node.op, ast.Sub) else x * y
+        return None if res is not None and (res < 0 or res > INT_MAX) else res
+
+    if not text.isascii():
+        return None  # Python takes some letters for others in a name
+    try:
+        return value(ast.parse(text, mode="eval").body)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -433,7 +515,7 @@ class NodeRules:
         for rule in (self.enumeration_cast, self.struct_member_read, self.classified_argument,
                      self.atomic_float, self.complex_operand, self.atomic_builtin,
                      self.elided_update, self.union_update, self.string_braces, self.loop_hint,
-                     self.va_list_read):
+                     self.va_list_read, self.folded_conversion, self.folded_nodes):
             rule(frame)
 
     def enumeration_cast(self, frame):
@@ -596,3 +678,37 @@ class NodeRules:
                 callee_of(parent.a) in VA_BUILTINS and 0 < frame.index <= \
                 parent.a.kids[0].keys["type"].text.count(VA_REFERENCE):
             self.strip(frame, 1, "va-list-reference")
+
+    def folded_conversion(self, frame):
+        """folded-bound: the conversion between two pointers to arrays of variable length, whose
+        types are one in Clang: an implicit one is not there, that of a cast is none."""
+        a, b = frame.a, frame.b
+        if "folded-bound" not in self.active or b.keys.get("cast") != "BitCast" or \
+                len(b.kids) != 1 or "type" not in a.keys or "type" not in b.kids[0].keys:
+            return
+        ways = [self.folded(a.keys["type"], t) for t in (b.keys["type"], b.kids[0].keys["type"])]
+        if None in ways or not any(ways):
+            return
+        if is_cast(b, "BitCast") and not is_cast(a, "BitCast"):
+            self.strip(frame, 1, "folded-bound")
+        elif a.kind == b.kind == "CStyleCastExpr" and a.keys["cast"] == "NoOp" and \
+                a.kids[0].keys.get("type") == a.keys["type"]:
+            b.keys["cast"] = "NoOp"
+            self.rule("folded-bound", frame)
+
+    def folded_nodes(self, frame):
+        """folded-bound: the bounds that are nodes, of a type in which Clang has nothing but
+        numbers."""
+        a, b = frame.a, frame.b
+        key = BOUND_HOLDERS.get(a.kind)
+        if "folded-bound" not in self.active or a.kind != b.kind or a.kids or not b.kids or \
+                key not in a.keys or key not in b.keys:
+            return
+        x, y = (Type(t, t, None) if isinstance(t, str) else t for t in (a.keys[key], b.keys[key]))
+        if BOUND_RE.search(x.text) is None and len(b.kids) <= x.text.count("[") and \
+                self.folded(x, y):
+            for bound in b.kids:
+                self.leave_out(frame, 1, bound, "the expression of a bound that is a "
+                               "number in Clang's")
+            b.kids = []
+            self.rule("folded-bound", frame)

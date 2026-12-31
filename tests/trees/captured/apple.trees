@@ -1,0 +1,156 @@
+trees
+0	RecordDecl	name=S	file=apple.c	decl=28	tag=struct	complete=1
+1	FieldDecl	name=a	type=int	decl=6
+1	FieldDecl	name=arr	type=int[2]	decl=4
+0	FunctionDecl	name=sret	file=apple.c	type=struct S (void)	decl=5
+1	null
+0	FunctionDecl	name=ip	file=apple.c	type=int *(void)	decl=3
+1	null
+0	VarDecl	name=fl	file=apple.c	type=float	decl=2
+1	null
+0	VarDecl	name=c	file=apple.c	type=char	decl=11
+1	null
+0	VarDecl	name=st	file=apple.c	type=struct S	decl=8
+1	null
+0	VarDecl	name=n_ary	file=apple.c	type=int	decl=7
+1	null
+0	FunctionDecl	name=printf	file=apple.c	type=int (const char *, ...)	decl=12
+1	ParmVarDecl	type=const char *	decl=29
+1	null
+0	FunctionDecl	name=classes	file=apple.c	type=void (void)	decl=30
+1	CompoundStmt
+2	CallExpr	type=int	category=prvalue
+3	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=int ()	category=prvalue	decl=1	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+3	DeclRefExpr	type=float	category=lvalue	decl=2	declkind=VarDecl	name=fl	decltype=float
+2	CallExpr	type=int	category=prvalue
+3	ImplicitCastExpr	type=int (*)()	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=int ()	category=prvalue	decl=1	declkind=FunctionDecl	name=__builtin_classify_type	decltype=int ()
+3	DeclRefExpr	type=int *(void)	category=prvalue	decl=3	declkind=FunctionDecl	name=ip	decltype=int *(void)
+2	BinaryOperator	type=int	category=prvalue	op=+
+3	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+4	ArraySubscriptExpr	type=int	category=lvalue
+5	ImplicitCastExpr	type=int *	category=prvalue	cast=ArrayToPointerDecay
+6	MemberExpr	type=int[2]	category=prvalue	name=arr	index=1	decl=4
+7	CallExpr	type=struct S	category=prvalue
+8	ImplicitCastExpr	type=struct S (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+9	DeclRefExpr	type=struct S (void)	category=prvalue	decl=5	declkind=FunctionDecl	name=sret	decltype=struct S (void)
+5	IntegerLiteral	type=int	category=prvalue	value=1
+3	MemberExpr	type=int	category=prvalue	name=a	index=0	decl=6
+4	CallExpr	type=struct S	category=prvalue
+5	ImplicitCastExpr	type=struct S (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+6	DeclRefExpr	type=struct S (void)	category=prvalue	decl=5	declkind=FunctionDecl	name=sret	decltype=struct S (void)
+2	MemberExpr	type=int	category=prvalue	name=a	index=0	decl=6
+3	ParenExpr	type=struct S	category=prvalue
+4	ConditionalOperator	type=struct S	category=prvalue
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=7	declkind=VarDecl	name=n_ary	decltype=int
+5	CallExpr	type=struct S	category=prvalue
+6	ImplicitCastExpr	type=struct S (*)(void)	category=prvalue	cast=FunctionToPointerDecay
+7	DeclRefExpr	type=struct S (void)	category=prvalue	decl=5	declkind=FunctionDecl	name=sret	decltype=struct S (void)
+5	ImplicitCastExpr	type=struct S	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=struct S	category=lvalue	decl=8	declkind=VarDecl	name=st	decltype=struct S
+2	CallExpr	type=unsigned long	category=prvalue
+3	ImplicitCastExpr	type=unsigned long (*)(const char *)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=unsigned long (const char *)	category=prvalue	decl=9	declkind=FunctionDecl	name=__builtin_strlen	decltype=unsigned long (const char *)
+3	ImplicitCastExpr	type=const char *	category=prvalue	cast=NoOp
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+5	StringLiteral	type=char[4]	category=lvalue	units=61 62 63
+2	CallExpr	type=int	category=prvalue
+3	ImplicitCastExpr	type=int (*)(const char *restrict, ...)	category=prvalue	cast=BuiltinFnToFnPtr
+4	DeclRefExpr	type=int (const char *restrict, ...)	category=prvalue	decl=10	declkind=FunctionDecl	name=__builtin_printf	decltype=int (const char *restrict, ...)
+3	ImplicitCastExpr	type=const char *	category=prvalue	cast=NoOp
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+5	StringLiteral	type=char[3]	category=lvalue	units=25 64
+3	ImplicitCastExpr	type=int	category=prvalue	cast=IntegralCast
+4	ImplicitCastExpr	type=char	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=char	category=lvalue	decl=11	declkind=VarDecl	name=c	decltype=char
+2	CallExpr	type=int	category=prvalue
+3	ImplicitCastExpr	type=int (*)(const char *, ...)	category=prvalue	cast=FunctionToPointerDecay
+4	DeclRefExpr	type=int (const char *, ...)	category=prvalue	decl=12	declkind=FunctionDecl	name=printf	decltype=int (const char *, ...)
+3	ImplicitCastExpr	type=const char *	category=prvalue	cast=NoOp
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+5	StringLiteral	type=char[3]	category=lvalue	units=25 73
+3	ImplicitCastExpr	type=char *	category=prvalue	cast=ArrayToPointerDecay
+4	StringLiteral	type=char[2]	category=lvalue	units=61
+0	VarDecl	name=cd	file=apple.c	type=_Complex double	decl=13
+1	null
+0	VarDecl	name=i	file=apple.c	type=int	decl=14
+1	null
+0	FunctionDecl	name=operators	file=apple.c	type=void (void)	decl=31
+1	CompoundStmt
+2	BinaryOperator	type=_Complex double	category=prvalue	op=*
+3	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=LValueToRValue
+4	DeclRefExpr	type=_Complex double	category=lvalue	decl=13	declkind=VarDecl	name=cd	decltype=_Complex double
+3	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=FloatingRealToComplex
+4	ImplicitCastExpr	type=double	category=prvalue	cast=IntegralToFloating
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=14	declkind=VarDecl	name=i	decltype=int
+2	CompoundAssignOperator	type=_Complex double	category=prvalue	op=-=	compute=_Complex double
+3	DeclRefExpr	type=_Complex double	category=lvalue	decl=13	declkind=VarDecl	name=cd	decltype=_Complex double
+3	ImplicitCastExpr	type=_Complex double	category=prvalue	cast=FloatingRealToComplex
+4	ImplicitCastExpr	type=double	category=prvalue	cast=IntegralToFloating
+5	ImplicitCastExpr	type=int	category=prvalue	cast=LValueToRValue
+6	DeclRefExpr	type=int	category=lvalue	decl=14	declkind=VarDecl	name=i	decltype=int
+0	TypedefDecl	name=T	file=apple.c	type=int	decl=32
+0	FunctionDecl	name=gnu_types	file=apple.c	type=void (void)	decl=33
+1	CompoundStmt
+2	TypeTraitExpr	type=int	category=prvalue	types=int, T
+0	FunctionDecl	name=selected_builtins	file=apple.c	type=void (char *)	decl=34
+1	ParmVarDecl	name=flag	type=char *	decl=16
+1	CompoundStmt
+2	CallExpr	type=_Bool	category=prvalue
+3	ImplicitCastExpr	type=_Bool (*)(volatile void *, int)	category=prvalue	cast=BuiltinFnToFnPtr
+4	ParenExpr	type=_Bool (volatile void *, int)	category=prvalue
+5	UnaryOperator	type=_Bool (volatile void *, int)	category=prvalue	op=__extension__
+6	DeclRefExpr	type=_Bool (volatile void *, int)	category=prvalue	decl=15	declkind=FunctionDecl	name=__atomic_test_and_set	decltype=_Bool (volatile void *, int)
+3	ImplicitCastExpr	type=volatile void *	category=prvalue	cast=BitCast
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=char *	category=lvalue	decl=16	declkind=ParmVarDecl	name=flag	decltype=char *
+3	IntegerLiteral	type=int	category=prvalue	value=5
+2	CallExpr	type=void	category=prvalue
+3	ImplicitCastExpr	type=void (*)(volatile void *, int)	category=prvalue	cast=BuiltinFnToFnPtr
+4	ParenExpr	type=void (volatile void *, int)	category=prvalue
+5	GenericSelectionExpr	type=void (volatile void *, int)	category=prvalue
+6	IntegerLiteral	type=int	category=prvalue	value=0
+6	Association	type=int	selected=1
+7	DeclRefExpr	type=void (volatile void *, int)	category=prvalue	decl=17	declkind=FunctionDecl	name=__atomic_clear	decltype=void (volatile void *, int)
+3	ImplicitCastExpr	type=volatile void *	category=prvalue	cast=BitCast
+4	ImplicitCastExpr	type=char *	category=prvalue	cast=LValueToRValue
+5	DeclRefExpr	type=char *	category=lvalue	decl=16	declkind=ParmVarDecl	name=flag	decltype=char *
+3	IntegerLiteral	type=int	category=prvalue	value=5
+0	RecordDecl	file=apple.c	type=struct TD	decl=35	tag=struct	complete=1
+1	FieldDecl	name=t	type=int	decl=36
+0	TypedefDecl	name=TD	file=apple.c	type=struct TD	desugared=TD	decl=37
+0	VarDecl	name=td	file=apple.c	type=TD	decl=38
+1	null
+0	FunctionDecl	name=statics	file=apple.c	type=void (void)	decl=39
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=18
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	EnumDecl	type=enum (unnamed enum at apple.c:49:3)	decl=19	complete=1
+4	EnumConstantDecl	name=E	type=int	decl=20	value=4
+2	DeclStmt
+3	VarDecl	name=a	type=int[k]	decl=21
+4	null
+2	DeclStmt
+3	VarDecl	name=b	type=int[4]	decl=22
+4	null
+2	DeclStmt
+3	VarDecl	name=c	type=int[5]	storage=static	decl=23
+4	null
+2	DeclStmt
+3	VarDecl	name=d	type=int[k]	decl=24
+4	null
+2	DeclStmt
+3	VarDecl	name=e	type=int[3]	decl=25
+4	null
+2	DeclStmt
+3	VarDecl	name=f	type=int[8]	decl=26
+4	null
+2	DeclStmt
+3	VarDecl	name=h	type=int[(1 , 2)]	decl=27
+4	null
+end	functions=5	declarations=19	nodes=154

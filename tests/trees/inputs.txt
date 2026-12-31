@@ -40,10 +40,10 @@ inputs/sections-and-aliases.c targets=x86_64-linux-gnu,aarch64-linux-gnu
 # Clang refuses objects of threads for the names of the macOS targets, which have no version.
 inputs/thread-local.c targets=x86_64-linux-gnu,aarch64-linux-gnu
 # Clang 23 ignores `const` and `pure` on what is no function, with a warning.
-inputs/pure-pointers.c clang=18
+inputs/pure-pointers.c clang=18,apple-21
 # In Clang 18 the constants that fit into `int` have that type, and so have the operators over them;
-# in Clang 23 and in subc all have the type of the enumeration.
-inputs/wide-enumerations.c clang=23
+# in Clang 23, in Apple's 21 and in subc all have the type of the enumeration.
+inputs/wide-enumerations.c clang=23,apple-21
 
 # These have forms of GNU C and of Clang's that subc does not support yet. When it does, a line of
 # one is to lose its `#`, with `targets=x86_64-linux-gnu` for gnu-asm.c and gnu-float128.c.

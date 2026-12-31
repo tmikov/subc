@@ -24,6 +24,13 @@ class TreeError(Exception):
     """Why an output cannot be read: it is malformed, it ends too early or a limit is reached."""
 
 
+# The versions of Clang whose differences from subc are measured: the major ones of LLVM's, and
+# Apple's, which counts its own. Apple's 21 is not LLVM's 21.
+APPLE_21 = "apple-21"
+KNOWN_CLANGS = (18, 23, APPLE_21)
+# Those that have what LLVM's got after 18.
+NEW = (23, APPLE_21)
+
 # A type as it is written, without its outermost sugar, and, of Clang's, the id of the typedef name
 # it is, or None.
 Type = namedtuple("Type", "text desugared alias")
@@ -584,13 +591,13 @@ def same_items(x, y):
 class Converter:
     """Makes the nodes of Clang's trees."""
 
-    def __init__(self, target, major, count_rule, count_hidden):
-        """target is one of reference_compilers.TARGETS, major the version of the rules.
+    def __init__(self, target, version, count_rule, count_hidden):
+        """target is one of reference_compilers.TARGETS, version one of KNOWN_CLANGS.
         count_rule(name) is told of each use of a rule of tree_compare.RULES that is about what is
         not made a node; count_hidden(text) of each thing left out that subc's dump does not
         have."""
         self.target = target
-        self.major = major
+        self.version = version
         self.count_rule = count_rule
         self.count_hidden = count_hidden
         self.made = 0  # the nodes made, with the attributes, of the declaration being converted
@@ -677,7 +684,7 @@ class Converter:
     def left_out(self, node, js):
         """Look at the nodes js, which are in node and are not made as they are not compared: what
         nobody knows in them is unknown in node."""
-        reader = Converter(self.target, self.major, lambda name: None, lambda text: None)
+        reader = Converter(self.target, self.version, lambda name: None, lambda text: None)
         todo = list(js)
         while todo:
             j = todo.pop()
@@ -725,8 +732,8 @@ class Converter:
         kind = j["kind"]
         inner = j.get("inner", [])
         known = set(FIELDS[kind]) | {"id", "kind", "inner", "at"}
-        if len(inner) != 1 or set(j) - known or \
-                kind != "ConstantExpr" and self.major < 23 or not self.is_around(j, inner[0]):
+        if len(inner) != 1 or set(j) - known or not self.is_around(j, inner[0]) or \
+                kind != "ConstantExpr" and self.version not in NEW:
             return {"kind": f"{kind} of an unknown form"}
         if kind == "ConstantExpr":
             self.count_rule("constant-expr")
@@ -956,7 +963,7 @@ class Converter:
 
     def TypeTraitExpr(self, node, j, inner):
         if inner:
-            if self.major < 23 or not all(map(is_type, inner)):
+            if self.version not in NEW or not all(map(is_type, inner)):
                 raise ValueError("children")
             self.count_rule("type-trait-types")
             self.left_out(node, inner)

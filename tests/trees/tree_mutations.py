@@ -7,8 +7,8 @@ tables here: those say what utils/compare-trees.py does not compare, and why.
 The changes are made from the captured text, not from the tables of the script: a field that a
 capture has and that the script does not compare fails here until it is in a table.
 
-Of the output of Clang 23 only what differs from that of Clang 18 is changed, and of subc's trees
-with it the declarations in which that is.
+Of the output of Clang 23, and of Apple's, only what differs from that of Clang 18 is changed, and
+of subc's trees with it the declarations in which that is.
 """
 
 import importlib.util
@@ -82,18 +82,19 @@ NOT_IN_CLANG = {
 }
 # The captures in which rules take nodes off the paths: a change is found anywhere in its file.
 RULED = ("types", "strings", "builtins", "atomics", "operands", "lists", "attributes", "va_list",
-         "tags")
+         "tags", "apple", "vla_folded")
 
 Survivor = namedtuple("Survivor", "what where")
 
 
 # What a capture has that a rule changes: (the versions of Clang, the side, the name of
 # the rule, patterns for the path with the declaration before it, and for the change).
+KNOWN = compare_trees.KNOWN_CLANGS
 SIZE = r"type\.desugaredQualType: unsigned long -> None"
 BY_RULE = [
     ((23,), "clang", "size-names: the text says what the desugared one does", r".*", SIZE),
-    ((23,), "clang", "typedef-tag: without it this is what Clang 18 has", r"typedef_tag: .*",
-     r"type\.desugaredQualType: struct Tagged -> None"),
+    ((23,), "clang", "typedef-tag: without it this is what Clang 18 has", r"(?:typedef_tag|td): .*",
+     r"type\.desugaredQualType: struct T(?:agged|D) -> None"),
     ((18,), "subc", "label-attribute: Clang 18 has none",
      r"label_attribute: .*/LabelStmt(?:/Attr)?",
      r"without (?:its Attr|name)|Attr twice|name: unused -> unusedX"),
@@ -112,16 +113,23 @@ BY_RULE = [
      r"implicit_parameter(_\w+)?: ParmVarDecl", r"id: .*|type\.desugaredQualType: .*"),
     ((18, 23), "clang", "implicit-parameter: a function with all or none of them is as well",
      r"implicit_parameter_(?:again|rows): FunctionDecl", r"without its ParmVarDecl"),
-    ((18, 23), "subc", "atomic-call, atomic-flag: Clang has the name of the function alone",
-     r"atomic_(?:call|flag|selected): .*CallExpr/ImplicitCastExpr(?:/DeclRefExpr)?",
+    (KNOWN, "subc", "atomic-call, atomic-flag: Clang has the name of the function alone",
+     r"(?:atomic_(?:call|flag|selected)|selected_builtins): "
+     r".*CallExpr/ImplicitCastExpr(?:/DeclRefExpr)?",
      r"(?:without )?(?:type|decltype|category|decl)\b.*"),
-    ((18, 23), "subc", "atomic-call: Clang does not have what selects the function",
-     r"atomic_selected: .*CallExpr/ImplicitCastExpr/ParenExpr(?:/.*)?", r"(?!a key).*"),
+    (KNOWN, "subc", "atomic-call, atomic-flag: Clang does not have what selects the function",
+     r"(?:atomic_selected|selected_builtins): .*CallExpr/ImplicitCastExpr/ParenExpr(?:/.*)?",
+     r"(?!a key).*"),
     ((18, 23), "subc", "elided-update: Clang does not have the whole",
      r"elided_update: .*/DesignatedInitUpdateExpr/ImplicitCastExpr(?:/DeclRefExpr)?",
      r"(?!a key).*"),
     ((18, 23), "clang", "union-update: subc's dump does not have the whole",
      r"union_update: .*/DesignatedInitUpdateExpr/ImplicitCastExpr(?:/.*)?", r"(?!a field).*"),
+    (("apple-21",), "subc", "folded-bound: Clang does not have the expression of the bound, which "
+     "is counted", r"folded_nodes: .*/(?:TypedefDecl|UnaryExprOrTypeTraitExpr)/ImplicitCastExpr"
+     r"(?:/DeclRefExpr)?", r"(?!a key|kind: ).*"),
+    (("apple-21",), "subc", "folded-bound: nor whether there is one",
+     r"folded_nodes: .*/(?:TypedefDecl|UnaryExprOrTypeTraitExpr)", r"without its .*"),
 ]
 
 
@@ -161,6 +169,12 @@ def title_of(node, kind=None):
     """What a report calls a declaration."""
     return node.get("name") or \
         f"unnamed {node.get('tagUsed', node.get('tag', kind or node['kind']))}"
+
+
+def versions_of(name):
+    """The versions of Clang of which there is an output for a capture."""
+    return [v for v in compare_trees.KNOWN_CLANGS
+            if os.path.exists(os.path.join(CAPTURED, f"{name}.clang-{v}.json"))]
 
 
 def read_captured(name, major):

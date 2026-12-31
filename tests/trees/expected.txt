@@ -65,6 +65,7 @@ x86_64-linux-gnu clang-18 not-in-subc 16 the list of another element of a GNU ra
 x86_64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
+x86_64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
 aarch64-linux-gnu clang-18 inputs=34 functions=229 declarations=797 nodes=15981
 aarch64-linux-gnu clang-18 rule array-literal 7
@@ -130,7 +131,7 @@ aarch64-linux-gnu clang-18 not-in-subc 16 the list of another element of a GNU r
 aarch64-linux-gnu clang-18 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-18 not-in-subc 17 the value of a ConstantExpr
-aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal, not computed on this host
+aarch64-linux-gnu clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
 arm64-apple-macos clang-18 inputs=32 functions=226 declarations=787 nodes=15916
 arm64-apple-macos clang-18 rule array-literal 7
@@ -260,6 +261,7 @@ x86_64-apple-macos clang-18 not-in-subc 16 the list of another element of a GNU 
 x86_64-apple-macos clang-18 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-18 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-18 not-in-subc 17 the value of a ConstantExpr
+x86_64-apple-macos clang-18 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-apple-macos clang-18 not-in-subc 3 whether the first two lists of a GNU range have the same items
 x86_64-linux-gnu clang-23 inputs=34 functions=229 declarations=795 nodes=15968
 x86_64-linux-gnu clang-23 rule array-literal 6
@@ -330,6 +332,7 @@ x86_64-linux-gnu clang-23 not-in-subc 16 the list of another element of a GNU ra
 x86_64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
+x86_64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
 aarch64-linux-gnu clang-23 inputs=34 functions=229 declarations=795 nodes=15947
 aarch64-linux-gnu clang-23 rule array-literal 6
@@ -401,7 +404,7 @@ aarch64-linux-gnu clang-23 not-in-subc 16 the list of another element of a GNU r
 aarch64-linux-gnu clang-23 not-in-subc 4 the message of a _Static_assert
 aarch64-linux-gnu clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 aarch64-linux-gnu clang-23 not-in-subc 22 the value of a ConstantExpr
-aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal, not computed on this host
+aarch64-linux-gnu clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 aarch64-linux-gnu clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
 arm64-apple-macos clang-23 inputs=32 functions=226 declarations=785 nodes=15882
 arm64-apple-macos clang-23 rule array-literal 6
@@ -543,4 +546,141 @@ x86_64-apple-macos clang-23 not-in-subc 16 the list of another element of a GNU 
 x86_64-apple-macos clang-23 not-in-subc 4 the message of a _Static_assert
 x86_64-apple-macos clang-23 not-in-subc 7 the operand of a `typeof` in a typedef
 x86_64-apple-macos clang-23 not-in-subc 22 the value of a ConstantExpr
+x86_64-apple-macos clang-23 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
 x86_64-apple-macos clang-23 not-in-subc 3 whether the first two lists of a GNU range have the same items
+arm64-apple-macos apple-clang-21 inputs=33 functions=227 declarations=791 nodes=15949
+arm64-apple-macos apple-clang-21 rule array-literal 7
+arm64-apple-macos apple-clang-21 rule atomic-call 36
+arm64-apple-macos apple-clang-21 rule atomic-cast 1
+arm64-apple-macos apple-clang-21 rule atomic-flag 4
+arm64-apple-macos apple-clang-21 rule atomic-float-argument 1
+arm64-apple-macos apple-clang-21 rule builtin-declaration 38
+arm64-apple-macos apple-clang-21 rule builtin-fn-type 117
+arm64-apple-macos apple-clang-21 rule complex-operand 5
+arm64-apple-macos apple-clang-21 rule compute-qualifiers 1
+arm64-apple-macos apple-clang-21 rule constant-expr 111
+arm64-apple-macos apple-clang-21 rule dropped-attribute 4
+arm64-apple-macos apple-clang-21 rule elided-update 2
+arm64-apple-macos apple-clang-21 rule empty-declaration 1
+arm64-apple-macos apple-clang-21 rule enumerator-tag 5
+arm64-apple-macos apple-clang-21 rule folded-bound 3
+arm64-apple-macos apple-clang-21 rule implicit-parameter 4
+arm64-apple-macos apple-clang-21 rule knr-prototype 7
+arm64-apple-macos apple-clang-21 rule knr-typedef 4
+arm64-apple-macos apple-clang-21 rule loop-hint 3
+arm64-apple-macos apple-clang-21 rule opaque-value 16
+arm64-apple-macos apple-clang-21 rule pointer-bracket 2
+arm64-apple-macos apple-clang-21 rule string-braces 4
+arm64-apple-macos apple-clang-21 rule string-initializer 51
+arm64-apple-macos apple-clang-21 rule struct-value-member 44
+arm64-apple-macos apple-clang-21 rule type-trait-types 5
+arm64-apple-macos apple-clang-21 rule unnamed-tag 70
+arm64-apple-macos apple-clang-21 rule va-list-reference 30
+arm64-apple-macos apple-clang-21 not-in-clang 54 a `typeof` in the text of a type
+arm64-apple-macos apple-clang-21 not-in-clang 47 a bound in the text of a type
+arm64-apple-macos apple-clang-21 not-in-clang 1 the argument of `_Alignas`
+arm64-apple-macos apple-clang-21 not-in-clang 1 the argument of `aligned`
+arm64-apple-macos apple-clang-21 not-in-clang 1 the argument of `annotate`
+arm64-apple-macos apple-clang-21 not-in-clang 2 the argument of `asm`
+arm64-apple-macos apple-clang-21 not-in-clang 3 the declaration of a member, compared by its name
+arm64-apple-macos apple-clang-21 not-in-clang 1 the declaration of an enumerator, compared by its name and type
+arm64-apple-macos apple-clang-21 not-in-clang 4 the desugared type of an association
+arm64-apple-macos apple-clang-21 not-in-clang 30 the element type of a string that initializes an array
+arm64-apple-macos apple-clang-21 not-in-clang 40 the function of an atomic builtin but for its name
+arm64-apple-macos apple-clang-21 not-in-clang 3 the index of a member whose declaration is not there
+arm64-apple-macos apple-clang-21 not-in-clang 7 the prefix of a character constant
+arm64-apple-macos apple-clang-21 not-in-clang 9 the type and the members of `offsetof`
+arm64-apple-macos apple-clang-21 not-in-clang 70 the type of a tag without a name
+arm64-apple-macos apple-clang-21 not-in-clang 5 the types of `__builtin_types_compatible_p`
+arm64-apple-macos apple-clang-21 not-in-clang 59 the value of a `case`
+arm64-apple-macos apple-clang-21 not-in-clang 2 the whole that a list without braces changes
+arm64-apple-macos apple-clang-21 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
+arm64-apple-macos apple-clang-21 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
+arm64-apple-macos apple-clang-21 not-in-subc 1 a tag declared in the value of an enumerator, in a body
+arm64-apple-macos apple-clang-21 not-in-subc 1 the argument of a `visibility`
+arm64-apple-macos apple-clang-21 not-in-subc 1 the bounds in the parameters of a function type in a typedef
+arm64-apple-macos apple-clang-21 not-in-subc 63 the declaration of a builtin function, compared by its name and type
+arm64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of an array that a string initializes
+arm64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of an enumeration
+arm64-apple-macos apple-clang-21 not-in-subc 135 the desugared type of the declaration of a DeclRefExpr
+arm64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
+arm64-apple-macos apple-clang-21 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
+arm64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
+arm64-apple-macos apple-clang-21 not-in-subc 36 the expression of an enumerator
+arm64-apple-macos apple-clang-21 not-in-subc 35 the expression of the width of a bit-field
+arm64-apple-macos apple-clang-21 not-in-subc 2 the expressions in a `loophint`
+arm64-apple-macos apple-clang-21 not-in-subc 5 the floating-point pragmas of a block
+arm64-apple-macos apple-clang-21 not-in-subc 1 the functions of an overloaded name of which none was chosen
+arm64-apple-macos apple-clang-21 not-in-subc 16 the list of another element of a GNU range
+arm64-apple-macos apple-clang-21 not-in-subc 4 the message of a _Static_assert
+arm64-apple-macos apple-clang-21 not-in-subc 7 the operand of a `typeof` in a typedef
+arm64-apple-macos apple-clang-21 not-in-subc 17 the value of a ConstantExpr
+arm64-apple-macos apple-clang-21 not-in-subc 3 whether the first two lists of a GNU range have the same items
+x86_64-apple-macos apple-clang-21 inputs=33 functions=227 declarations=791 nodes=15970
+x86_64-apple-macos apple-clang-21 rule array-literal 7
+x86_64-apple-macos apple-clang-21 rule atomic-call 36
+x86_64-apple-macos apple-clang-21 rule atomic-cast 1
+x86_64-apple-macos apple-clang-21 rule atomic-flag 4
+x86_64-apple-macos apple-clang-21 rule atomic-float-argument 1
+x86_64-apple-macos apple-clang-21 rule builtin-declaration 37
+x86_64-apple-macos apple-clang-21 rule builtin-fn-type 117
+x86_64-apple-macos apple-clang-21 rule complex-operand 5
+x86_64-apple-macos apple-clang-21 rule compute-qualifiers 1
+x86_64-apple-macos apple-clang-21 rule constant-expr 111
+x86_64-apple-macos apple-clang-21 rule dropped-attribute 4
+x86_64-apple-macos apple-clang-21 rule elided-update 2
+x86_64-apple-macos apple-clang-21 rule empty-declaration 1
+x86_64-apple-macos apple-clang-21 rule enumerator-tag 5
+x86_64-apple-macos apple-clang-21 rule folded-bound 3
+x86_64-apple-macos apple-clang-21 rule implicit-parameter 4
+x86_64-apple-macos apple-clang-21 rule knr-prototype 7
+x86_64-apple-macos apple-clang-21 rule knr-typedef 4
+x86_64-apple-macos apple-clang-21 rule loop-hint 3
+x86_64-apple-macos apple-clang-21 rule opaque-value 16
+x86_64-apple-macos apple-clang-21 rule pointer-bracket 2
+x86_64-apple-macos apple-clang-21 rule string-braces 4
+x86_64-apple-macos apple-clang-21 rule string-initializer 51
+x86_64-apple-macos apple-clang-21 rule struct-value-member 44
+x86_64-apple-macos apple-clang-21 rule type-trait-types 5
+x86_64-apple-macos apple-clang-21 rule unnamed-tag 70
+x86_64-apple-macos apple-clang-21 not-in-clang 54 a `typeof` in the text of a type
+x86_64-apple-macos apple-clang-21 not-in-clang 47 a bound in the text of a type
+x86_64-apple-macos apple-clang-21 not-in-clang 1 the argument of `_Alignas`
+x86_64-apple-macos apple-clang-21 not-in-clang 1 the argument of `aligned`
+x86_64-apple-macos apple-clang-21 not-in-clang 1 the argument of `annotate`
+x86_64-apple-macos apple-clang-21 not-in-clang 2 the argument of `asm`
+x86_64-apple-macos apple-clang-21 not-in-clang 3 the declaration of a member, compared by its name
+x86_64-apple-macos apple-clang-21 not-in-clang 1 the declaration of an enumerator, compared by its name and type
+x86_64-apple-macos apple-clang-21 not-in-clang 4 the desugared type of an association
+x86_64-apple-macos apple-clang-21 not-in-clang 30 the element type of a string that initializes an array
+x86_64-apple-macos apple-clang-21 not-in-clang 40 the function of an atomic builtin but for its name
+x86_64-apple-macos apple-clang-21 not-in-clang 3 the index of a member whose declaration is not there
+x86_64-apple-macos apple-clang-21 not-in-clang 7 the prefix of a character constant
+x86_64-apple-macos apple-clang-21 not-in-clang 9 the type and the members of `offsetof`
+x86_64-apple-macos apple-clang-21 not-in-clang 70 the type of a tag without a name
+x86_64-apple-macos apple-clang-21 not-in-clang 5 the types of `__builtin_types_compatible_p`
+x86_64-apple-macos apple-clang-21 not-in-clang 59 the value of a `case`
+x86_64-apple-macos apple-clang-21 not-in-clang 2 the whole that a list without braces changes
+x86_64-apple-macos apple-clang-21 not-in-clang 13 whether an alignment is `aligned` or `_Alignas`
+x86_64-apple-macos apple-clang-21 not-in-clang 21 which of several declarations with one name, or tags without one at one place, a type is written with
+x86_64-apple-macos apple-clang-21 not-in-subc 1 a tag declared in the value of an enumerator, in a body
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the argument of a `visibility`
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the bounds in the parameters of a function type in a typedef
+x86_64-apple-macos apple-clang-21 not-in-subc 63 the declaration of a builtin function, compared by its name and type
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of an array that a string initializes
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of an enumeration
+x86_64-apple-macos apple-clang-21 not-in-subc 132 the desugared type of the declaration of a DeclRefExpr
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of the operand of a CompoundAssignOperator
+x86_64-apple-macos apple-clang-21 not-in-subc 14 the desugared type of the operand of a UnaryExprOrTypeTraitExpr
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the desugared type of the operation of a CompoundAssignOperator
+x86_64-apple-macos apple-clang-21 not-in-subc 36 the expression of an enumerator
+x86_64-apple-macos apple-clang-21 not-in-subc 35 the expression of the width of a bit-field
+x86_64-apple-macos apple-clang-21 not-in-subc 2 the expressions in a `loophint`
+x86_64-apple-macos apple-clang-21 not-in-subc 5 the floating-point pragmas of a block
+x86_64-apple-macos apple-clang-21 not-in-subc 1 the functions of an overloaded name of which none was chosen
+x86_64-apple-macos apple-clang-21 not-in-subc 16 the list of another element of a GNU range
+x86_64-apple-macos apple-clang-21 not-in-subc 4 the message of a _Static_assert
+x86_64-apple-macos apple-clang-21 not-in-subc 7 the operand of a `typeof` in a typedef
+x86_64-apple-macos apple-clang-21 not-in-subc 17 the value of a ConstantExpr
+x86_64-apple-macos apple-clang-21 not-in-subc 12 the value of a floating literal in a format that not every host has, compared on one that has it
+x86_64-apple-macos apple-clang-21 not-in-subc 3 whether the first two lists of a GNU range have the same items

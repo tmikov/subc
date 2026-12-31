@@ -16,21 +16,22 @@ from collections import Counter, namedtuple
 
 from tree_clang import (ATTRIBUTE_ARGUMENTS, HOLES, TAG_PLACE_RE, TreeError, Type,
                         array_length)
-from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, PARAMETER_QUALIFIER_RE, QUALIFIER,
-                        RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES, TYPE_SOURCES, TYPEOF_RE,
-                        VA_BUILTINS, WORD_RE, NodeRules, by_value, count_nodes, drops_attribute,
-                        function_named, is_cast, is_decay, is_other_arm, is_selection,
-                        own_parameters, plain_unnamed, selected, unqualified_pointer,
-                        without_parens)
+from tree_rules import (BOUND_RE, BUILTIN_TYPE, INT_MAX, NAME_RE, NONNULL, NOT_CONSTANT,
+                        PARAMETER_QUALIFIER_RE, QUALIFIER, RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES,
+                        TYPE_SOURCES, TYPEOF_RE, VA_BUILTINS, WORD_RE, NodeRules, by_value,
+                        count_nodes, drops_attribute, folded_bounds, function_named, is_cast,
+                        is_decay, is_other_arm, is_selection, own_parameters, plain_unnamed,
+                        selected, unqualified_pointer, value_of_bound, without_parens)
 
 VA_LIST = "__builtin_va_list"
 # An array that a string can initialize.
 STRING_TYPE_RE = re.compile(r"[\w ]+\[\d+\]")
-INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
+INT_MIN = -INT_MAX - 1
 # The attributes whose argument Clang's output has, unless it is empty.
 SHOWN_ARGUMENTS = {kind[:-len("Attr")].lower() for kind in ATTRIBUTE_ARGUMENTS}
-# The hexadecimal digits of the encodings of `float` and `double`, which every host computes.
-HOST_FORMATS = (8, 16)
+# The hexadecimal digits of the encodings of `_Float16`, `float` and `double`, which every host
+# computes.
+HOST_FORMATS = (4, 8, 16)
 
 # {(kind, key): what Clang's dump does not show}: keys that only subc's has.
 NOT_IN_CLANG = {
@@ -91,15 +92,15 @@ class Result:
 class Comparison(NodeRules):
     """Compares the declarations of a file."""
 
-    def __init__(self, major, judged, verbose=False, others=None):
-        """major is the version whose rules are used; judged, a Result, gets what is found, but for
-        that in declarations which are not judged, which others gets; with verbose every difference
-        of a declaration."""
+    def __init__(self, version, judged, verbose=False, others=None):
+        """version is the one of KNOWN_CLANGS whose rules are used; judged, a Result, gets what is
+        found, but for that in declarations which are not judged, which others gets; with verbose
+        every difference of a declaration."""
         self.judged = judged
         self.others = others
         self.result = judged  # that of the declaration being compared
         self.verbose = verbose
-        self.active = {r.name for r in RULES if r.versions is None or major in r.versions}
+        self.active = {r.name for r in RULES if r.versions is None or version in r.versions}
         self.text_rules = [(n, c) for n, c in TEXT_CHANGES.items() if n in self.active]
         # Declarations: Clang's ids lead to the first one of the entity, and that to subc's number.
         self.roots = {}
@@ -121,6 +122,11 @@ class Comparison(NodeRules):
         # {subc's number of a constant of an enumeration not of `int`: (its value, the type of those
         # outside of `int`)}.
         self.wide = {}
+        # {name: the value of the object or the enumerator with it, NOT_CONSTANT, or None if it is
+        # not known or there is another declaration with that name}: those of the file scope, and
+        # those in the function being compared.
+        self.file_values, self.values = {}, {}
+        self.in_function = False
         self.typedefs = {}  # {name: the text of the type, without typedef names}
         self.meanings = {}  # {name: those of all its declarations}
         self.named_tags = set()  # the names of the typedefs that give an unnamed tag its name
@@ -217,6 +223,7 @@ class Comparison(NodeRules):
         self.walked = [0, 0]
         self.labels, self.labels_declared = {}, set()
         self.label_names, self.gotos = {}, []
+        self.values, self.in_function = {}, a.kind == "FunctionDecl"
         self.walk(Frame(a, b, None, 0))
         for label in self.labels:
             if label not in self.labels_declared:
@@ -389,6 +396,10 @@ class Comparison(NodeRules):
                 pass  # after the function, with that of the label
             elif x != y:
                 self.compare_others(frame, key, x, y)
+        if kind == "FloatingLiteral" and len(left.get("bits") or "") not in (0, *HOST_FORMATS):
+            # Counted if it is compared too: the numbers of a run are those of every host.
+            self.result.not_in_subc["the value of a floating literal in a format that not every "
+                                    "host has, compared on one that has it"] += 1
         if kind == "MemberExpr" and "index" not in right:
             self.report(frame, "index", self.members.get(left["decl"], (None,))[0], None)
 
@@ -398,8 +409,7 @@ class Comparison(NodeRules):
         if x is None and (kind, key) in NOT_IN_CLANG:
             self.result.not_in_clang[NOT_IN_CLANG[kind, key]] += 1
         elif key == "bits" and y == "unknown" and x is not None and len(x) not in HOST_FORMATS:
-            self.result.not_in_subc["the value of a floating literal, not computed on this "
-                                    "host"] += 1
+            pass  # counted by compare_keys(), as one that this host computes
         else:
             self.report(frame, key, x, y)
 
@@ -508,6 +518,8 @@ class Comparison(NodeRules):
             if holds and name in self.active:
                 self.rule(name, frame)
                 return
+        if self.is_folded(frame, x, y):
+            return
         if kind in RULE_NAMED["builtin-declaration"].kinds and \
                 self.canonical(x.text) == self.canonical(y.text) and \
                 self.canonical(x.desugared) == self.canonical(y.desugared) and \
@@ -550,6 +562,8 @@ class Comparison(NodeRules):
         if self.same(x, y):
             return
         a = frame.a
+        if self.is_folded(frame, x, y):
+            return
         if key == "decltype" and self.is_va_builtin(a, x, y):
             self.rule("va-list-reference", frame)
         elif key == "decltype" and self.is_wide(a, frame.b, x, y):
@@ -563,6 +577,64 @@ class Comparison(NodeRules):
             frame.suspects.append((key, x.text, y.text, frame))
         else:
             self.report(frame, key, x.text, y.text)
+
+    def folded(self, x, y):
+        """Of Clang's Type x and subc's, y, that are the same but for bounds which x has as numbers:
+        [whether subc's dump tells the value of each such bound]; it is empty if there is none. None
+        if the two differ in anything else, or if a number is another one than the value. In a list
+        of parameters a name may be that of one, which no text of a type has."""
+        pairs = {}
+        for left, right in zip(x[:2], y[:2]):
+            bounds = folded_bounds(self.changed(left), plain_unnamed(right))
+            if bounds is None:
+                return None
+            for bound, number, is_outside in bounds:
+                if pairs.setdefault((bound, is_outside), number) != number and is_outside:
+                    return None
+        values = [(value_of_bound(b, self.known_value) if is_outside else None, n)
+                  for (b, is_outside), n in pairs.items()]
+        return None if any(v not in (None, n) for v, n in values) else \
+            [v is not None for v, _ in values]
+
+    def is_folded(self, frame, x, y):
+        """Whether two Types at a frame differ as `folded-bound` allows, which is counted, and so is
+        each number that nothing in subc's dump confirms."""
+        known = self.folded(x, y) if "folded-bound" in self.active and \
+            frame.a.kind in RULE_NAMED["folded-bound"].kinds else None
+        if not known:
+            return False
+        self.rule("folded-bound", frame)
+        self.count(self.result.not_in_subc, "the value of a bound that is a number in Clang's",
+                   known.count(False))
+        return True
+
+    def known_value(self, name):
+        """The value of the object or the enumerator with that name, maybe NOT_CONSTANT, or None if
+        it is not known, or if it is not clear which declaration of the name it is."""
+        values = [v[name] for v in (self.file_values, self.values) if name in v]
+        return values[0] if len(values) == 1 else None
+
+    def declare_value(self, frame):
+        """Remember the value that subc's node of a declaration gives to its name: that of an
+        enumerator, or of an object whose type is that of its initializer, an integer, but for the
+        `const`, so that no conversion changes it; an object of an arithmetic type that is not
+        `const` has none. A typedef name has no value, but may hide an object. An enumerator that is
+        declared in an expression, which subc's dump does not have, is not seen."""
+        b = frame.b
+        name, value = b.keys.get("name"), None
+        if b.kind == "EnumConstantDecl":
+            value = b.keys.get("value")
+        elif b.kind in ("VarDecl", "ParmVarDecl"):
+            text = b.keys["type"].desugared
+            if re.fullmatch(r"(?!const )[\w ]+", text):
+                value = NOT_CONSTANT
+            elif b.kids and b.kids[0].kind == "IntegerLiteral" and \
+                    text == f"const {b.kids[0].keys['type'].desugared}":
+                value = b.kids[0].keys.get("value")
+        elif b.kind not in ("FunctionDecl", "TypedefDecl"):
+            return
+        values = self.values if self.in_function and frame.parent else self.file_values
+        values[name] = None if name in values else value
 
     def canonical(self, text):
         """The text of a type without typedef names and without the qualifiers of parameters: that
@@ -743,6 +815,7 @@ class Comparison(NodeRules):
             else:
                 self.report(frame, "the types of implicit parameters", implicit,
                             b.keys["type"].text)
+        self.declare_value(frame)
         called = name
         if is_tag and not name:
             spelled = b.keys.pop("type", None)

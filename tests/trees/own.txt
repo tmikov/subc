@@ -104,3 +104,26 @@ aarch64-linux-gnu clang-23 not-in-subc the expression of an enumerator
 aarch64-linux-gnu clang-23 not-in-subc the expression of the width of a bit-field
 aarch64-linux-gnu clang-23 not-in-subc the floating-point pragmas of a block
 aarch64-linux-gnu clang-23 not-in-subc the message of a _Static_assert
+arm64-apple-macos apple-clang-21 files=156 functions=20075 nodes=1662735
+arm64-apple-macos apple-clang-21 rule builtin-declaration
+arm64-apple-macos apple-clang-21 rule builtin-fn-type
+arm64-apple-macos apple-clang-21 rule constant-expr
+arm64-apple-macos apple-clang-21 rule pointer-bracket
+arm64-apple-macos apple-clang-21 rule string-initializer
+arm64-apple-macos apple-clang-21 rule struct-value-member
+arm64-apple-macos apple-clang-21 rule unnamed-tag
+arm64-apple-macos apple-clang-21 rule va-list-reference
+arm64-apple-macos apple-clang-21 not-in-clang the argument of `_Alignas`
+arm64-apple-macos apple-clang-21 not-in-clang the element type of a string that initializes an array
+arm64-apple-macos apple-clang-21 not-in-clang the type and the members of `offsetof`
+arm64-apple-macos apple-clang-21 not-in-clang the type of a tag without a name
+arm64-apple-macos apple-clang-21 not-in-clang the value of a `case`
+arm64-apple-macos apple-clang-21 not-in-clang whether an alignment is `aligned` or `_Alignas`
+arm64-apple-macos apple-clang-21 not-in-subc the declaration of a builtin function, compared by its name and type
+arm64-apple-macos apple-clang-21 not-in-subc the desugared type of the declaration of a DeclRefExpr
+arm64-apple-macos apple-clang-21 not-in-subc the desugared type of the operand of a CompoundAssignOperator
+arm64-apple-macos apple-clang-21 not-in-subc the desugared type of the operand of a UnaryExprOrTypeTraitExpr
+arm64-apple-macos apple-clang-21 not-in-subc the desugared type of the operation of a CompoundAssignOperator
+arm64-apple-macos apple-clang-21 not-in-subc the expression of an enumerator
+arm64-apple-macos apple-clang-21 not-in-subc the expression of the width of a bit-field
+arm64-apple-macos apple-clang-21 not-in-subc the message of a _Static_assert
