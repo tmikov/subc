@@ -66,7 +66,8 @@ static void testTargets(void) {
 static void testUnknown(void) {
   for (unsigned i = 0; i < TARGET_COUNT; ++i) {
     // Whether the host does not have the values of `long double`.
-    bool isUnknown = i == AARCH64_LINUX && !ConstFloat_canFold(TARGET_FLOAT_IEEE_QUAD);
+    const Target *target = Target_find(StringRef_fromCString(kTargets[i]));
+    bool isUnknown = !ConstFloat_canFold(target->longDoubleFormat);
     check(kTargets[i], "void f(void) { (void)((unsigned char)1.5L == 300); }", "");
     // Clang gives this one everywhere: 0.1L is not in `float`.
     check(
