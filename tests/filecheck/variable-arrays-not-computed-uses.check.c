@@ -125,4 +125,53 @@ int o10(int n) { return sizeof(int[n][strlen("abc") + E1]); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:30: note: 'E1' has been explicitly marked deprecated here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: warning: 'E1' is deprecated{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:30: note: 'E1' has been explicitly marked deprecated here{{$}}
+
+// An object is at no null pointer and at no number, whatever its size.
+int n01(void) { char b[LEN]; if (b == 0) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: comparison of array 'b' equal to a null pointer is always false{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:52: warning: non-void function does not return a value{{$}}
+int n02(void) { char b[LEN]; if (b != 0) return 1; else gi = 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: comparison of array 'b' not equal to a null pointer is always true{{$}}
+int n03(void) { char b[LEN]; if (b != 0) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: comparison of array 'b' not equal to a null pointer is always true{{$}}
+int n04(void) { char b[LEN]; if (&b == 0) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: warning: comparison of address of 'b' equal to a null pointer is always false{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:53: warning: non-void function does not return a value{{$}}
+int n05(void) { char b[LEN]; if (&b != 0) return 1; else gi = 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: warning: comparison of address of 'b' not equal to a null pointer is always true{{$}}
+int n06(void) { char b[LEN]; if (&b[0] == 0) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:56: warning: non-void function does not return a value{{$}}
+int n07(void) { char b[LEN]; if (&b[0] != 0) return 1; }
+int n08(void) { char b[LEN]; if (b == (char *)0) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: warning: non-void function does not return a value{{$}}
+int n09(void) { char b[LEN]; if ((void *)0 == b) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: warning: comparison of array 'b' equal to a null pointer is always false{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:60: warning: non-void function does not return a value{{$}}
+int n10(void) { char b[LEN]; if (b == (char *)8) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: warning: non-void function does not return a value in all control paths{{$}}
+int n11(void) { char b[LEN]; if (!b) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: warning: address of array 'b' will always evaluate to 'true'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: warning: non-void function does not return a value{{$}}
+int n12(void) { char b[LEN]; if (b && 1) return 1; else gi = 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: address of array 'b' will always evaluate to 'true'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:65: warning: non-void function does not return a value in all control paths{{$}}
+// Which of the two comes first is not known.
+int n13(void) { char b[LEN]; if (b < (char *)0) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:59: warning: non-void function does not return a value in all control paths{{$}}
+int n14(void) { char b[LEN]; if ((char *)0 < b) return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:59: warning: non-void function does not return a value in all control paths{{$}}
+void n15(void) { char b[LEN]; if (b == 0) ; else gi << 40; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: warning: comparison of array 'b' equal to a null pointer is always false{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:53: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:53: warning: expression result unused{{$}}
+// Clang has `non-void function does not return a value` for n16 to n19 too, and `array index 9 is
+// past the end of the array` for n17: whether there is such an element is not known.
+int n16(void) { char b[LEN]; if (&b[1] == 0) return 1; }
+int n17(void) { char b[LEN]; if (&b[9] == 0) return 1; }
+int n18(void) { char b[LEN]; if (b + 4 == 0) return 1; }
+int n19(void) { char b[2][LEN]; if (b[0] == 0) return 1; }
+// Of two such objects, only what does not go by their sizes is said: Clang has the warning of n16 for
+// n20 too.
+int n20(void) { char b[LEN], c[LEN]; if ((void *)b == c) return 1; }
+int n21(void) { char b[LEN], c[LEN]; if ((void *)&b != &c) return 1; }
 // CHECK-NEXT: END

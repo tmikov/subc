@@ -131,6 +131,12 @@ static bool isInUnsizedObject(const NodeResult *r) {
 }
 
 /// \param r The result of an operand.
+/// \return whether it is an address in an object or a function, and not a null pointer or a number.
+static bool isInObject(const NodeResult *r) {
+  return r->value.kind == CONST_VALUE_ADDRESS && r->value.u.a.baseKind != CONST_BASE_NONE;
+}
+
+/// \param r The result of an operand.
 /// \return whether it is the number 0.
 static bool isZero(const NodeResult *r) {
   return r->hasValue && r->value.kind == CONST_VALUE_INT && ConstValue_isKnown(&r->value) &&
@@ -170,8 +176,10 @@ bool SemaConst_goesByUnknownSize(const Expr *e, const NodeResult *kids, unsigned
     return pointsToUnsized(e->u.binary.lhs) || pointsToUnsized(e->u.binary.rhs) ||
         (inUnsized && !hasZero);
   // The end of one object may be where another one starts, and one without a size anywhere. Which
-  // of two objects is first in memory is not known with a size either.
-  return inUnsized && (op == EXPR_OP_EQ || op == EXPR_OP_NE) &&
-      !(kids[0].value.kind == CONST_VALUE_ADDRESS && kids[1].value.kind == CONST_VALUE_ADDRESS &&
-        ConstAddress_sameBase(&kids[0].value.u.a, &kids[1].value.u.a));
+  // of two objects is first in memory is not known with a size either, and no object is at a null
+  // pointer or a number, whatever its size.
+  if (!inUnsized || (op != EXPR_OP_EQ && op != EXPR_OP_NE))
+    return false;
+  return isInObject(&kids[0]) && isInObject(&kids[1]) &&
+      !ConstAddress_sameBase(&kids[0].value.u.a, &kids[1].value.u.a);
 }
