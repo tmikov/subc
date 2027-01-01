@@ -550,27 +550,6 @@ bool Sema_mayBeIntegerConstantExpr(Sema *s, const Expr *e) {
        Sema_hasUnknownValue(s, e, FOLD_STRICT));
 }
 
-/// \param e An expression.
-/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
-///   nor a cast or an implicit conversion, `__extension__`, or a `_Generic` or
-///   `__builtin_choose_expr`, which are what they select (Clang's IgnoreParenCasts()).
-static const Expr *ignoreParenCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
-      e = e->u.unary.operand;
-    else if (e->kind == EXPR_GENERIC)
-      e = e->u.generic.assocs[e->u.generic.selected].expr;
-    else if (e->kind == EXPR_CHOOSE)
-      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    else
-      return e;
-  }
-}
-
 /// Find the children of an expression that Clang's CheckForIntOverflow() looks into: the arguments
 /// of a call, but not those of an AtomicExpr, the index of a subscript and the initializer of a
 /// compound literal.
@@ -608,7 +587,7 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
     work.used -= sizeof(const Expr *);
     const Expr *cur;
     memcpy(&cur, work.data + work.used, sizeof(cur));
-    cur = ignoreParenCasts(cur);
+    cur = Sema_ignoreParenCasts(cur);
     // An assignment is a binary operator for Clang.
     if (cur->kind == EXPR_BINARY || cur->kind == EXPR_UNARY || cur->kind == EXPR_ASSIGN) {
       Evaluation ev;

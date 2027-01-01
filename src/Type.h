@@ -1025,6 +1025,11 @@ void QualType_setBoundsChecked(QualType t);
 bool QualType_boundsChecked(QualType t);
 
 /// \param t A type.
+/// \return whether it is a structure or a union; an atomic one is not (ask for its
+///   QualType_valueType()).
+bool QualType_isRecord(QualType t);
+
+/// \param t A type.
 /// \return whether it is an array of variable length, or an array of constant length of such arrays
 ///   (C11 6.7.6.2p4); not one whose bound is unknown (`int[][n]`) or has an error. Known when the
 ///   type is made, as QualType_isVariablyModified() is.

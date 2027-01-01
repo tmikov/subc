@@ -30,8 +30,7 @@ static QualType heldRecord(QualType t) {
 /// \param t A type.
 /// \return whether it is a structure or union, atomic or not.
 static bool holdsRecord(QualType t) {
-  TypeKind k = QualType_kind(QualType_valueType(t));
-  return k == TY_STRUCT || k == TY_UNION;
+  return QualType_isRecord(QualType_valueType(t));
 }
 
 /// \param t A type.

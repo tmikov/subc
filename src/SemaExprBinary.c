@@ -184,14 +184,6 @@ static bool checkPointerDifference(Sema *s, SMLoc loc, QualType lhs, QualType rh
   return true;
 }
 
-/// \param e An expression.
-/// \return \p e with its implicit conversions looked through.
-static const Expr *ignoreImpCasts(const Expr *e) {
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = e->u.cast.operand;
-  return e;
-}
-
 /// Report a note at \p loc after a warning, both dropped together.
 ///
 /// \param s The state.
@@ -214,9 +206,9 @@ static void warnWithNote(Sema *s, WarningID id, SMLoc loc, const char *msg, cons
 /// \param lhs The left operand, converted.
 /// \param rhs The right operand, converted.
 static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
-  const Expr *str = ignoreImpCasts(lhs), *index = rhs;
+  const Expr *str = Expr_ignoreImpCasts(lhs), *index = rhs;
   if (str->kind != EXPR_STRING_LITERAL) {
-    str = ignoreImpCasts(rhs);
+    str = Expr_ignoreImpCasts(rhs);
     index = lhs;
   }
   StringBuffer msg;
@@ -224,15 +216,15 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   if (str->kind == EXPR_STRING_LITERAL && QualType_isIntegerType(index->type) &&
       !Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN)) {
     StringBuffer_append(&msg, "adding ");
-    QualType_printQuoted(ignoreImpCasts(index)->type, &msg);
+    QualType_printQuoted(Expr_ignoreImpCasts(index)->type, &msg);
     StringBuffer_append(&msg, " to a string does not append to the string");
     warnWithNote(
         s, WARN_STRING_PLUS_INT, opLoc, msg.data, "use array indexing to silence this warning");
     StringBuffer_clear(&msg);
   }
-  const Expr *chr = ignoreImpCasts(rhs), *ref = lhs;
+  const Expr *chr = Expr_ignoreImpCasts(rhs), *ref = lhs;
   if (chr->kind != EXPR_CHAR_LITERAL) {
-    chr = ignoreImpCasts(lhs);
+    chr = Expr_ignoreImpCasts(lhs);
     ref = rhs;
   }
   if (chr->kind == EXPR_CHAR_LITERAL && isPointer(ref->type)) {
@@ -374,7 +366,7 @@ warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, boo
   unsigned width = TypeTable_intWidth(s->types, QualType_kind(lhs->type));
   // Clang takes the width of the object that a compound assignment changes.
   if (compound)
-    width = (unsigned)QualType_sizeOf(ignoreImpCasts(lhs)->type) * 8;
+    width = (unsigned)QualType_sizeOf(Expr_ignoreImpCasts(lhs)->type) * 8;
   if (Int128_ucmp(c, Int128_fromU64(width)) >= 0) {
     if (evaluated)
       Sema_warnWhenRun(s, rhs, opLoc, WARN_SHIFT_COUNT_OVERFLOW, "shift count >= width of type");
@@ -421,7 +413,7 @@ static void warnNullCharCompare(Sema *s, const Expr *e, const Expr *other) {
     return;
   if (isPointer(e->type) || Sema_nullPointerKind(s, e) != NULL_POINTER_ZERO_EXPRESSION)
     return;
-  e = ignoreImpCasts(e);
+  e = Expr_ignoreImpCasts(e);
   bool nullChar = false;
   if (e->kind == EXPR_CHAR_LITERAL)
     nullChar = Int128_isZero(e->u.intLiteral.value);

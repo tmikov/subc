@@ -253,14 +253,6 @@ static bool convertsImplicitly(Sema *s, QualType from, QualType to) {
 }
 
 /// \param e An expression.
-/// \return \p e with its implicit conversions looked through (not its parentheses).
-static const Expr *ignoreImpCasts(const Expr *e) {
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = e->u.cast.operand;
-  return e;
-}
-
-/// \param e An expression.
 /// \param op A unary operator.
 /// \return whether \p e is \p op.
 static bool isUnary(const Expr *e, ExprOp op) {
@@ -278,7 +270,7 @@ static bool isUnary(const Expr *e, ExprOp op) {
 /// \return the suggestion.
 static ConversionFix
 fixConversion(Sema *s, const Expr *full, QualType fromType, QualType toType, bool loose) {
-  const Expr *e = ignoreImpCasts(full);
+  const Expr *e = Expr_ignoreImpCasts(full);
   QualType from = QualType_canonical(fromType), to = QualType_canonical(toType);
   if (QualType_kind(from) == TY_POINTER &&
       (loose ? convertsImplicitly(s, QualType_unqualified(PointerType_pointee(from)), to)

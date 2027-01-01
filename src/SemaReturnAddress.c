@@ -317,13 +317,6 @@ static void endShared(Search *w, const Task *t) {
     pushFound(w, a);
 }
 
-/// \param t A type.
-/// \return whether it is a structure or a union.
-static bool isRecord(QualType t) {
-  TypeKind k = QualType_kind(t);
-  return k == TY_STRUCT || k == TY_UNION;
-}
-
 /// Search an initializer: an expression, each element of an array, and what is in the braces around
 /// the value of a scalar. Clang does not look into a structure or a union.
 ///
@@ -335,7 +328,7 @@ static void searchInit(Search *w, const Task *t) {
   const Init *init = Init_diagNode(t->init);
   if (init->kind == INIT_EXPR)
     pushTask(w, (Task){.kind = TASK_VALUE, .expr = init->u.expr});
-  else if (init->kind == INIT_LIST && !isRecord(init->type))
+  else if (init->kind == INIT_LIST && !QualType_isRecord(init->type))
     pushTask(w, (Task){.kind = TASK_ENTRIES, .init = init});
 }
 

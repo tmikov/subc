@@ -294,6 +294,12 @@ const Expr *Expr_ignoreParens(const Expr *e) {
   return e;
 }
 
+const Expr *Expr_ignoreImpCasts(const Expr *e) {
+  while (e->kind == EXPR_IMPLICIT_CAST)
+    e = e->u.cast.operand;
+  return e;
+}
+
 const Expr *Expr_ignoreParenImpCasts(const Expr *e) {
   for (;;) {
     if (e->kind == EXPR_PAREN)

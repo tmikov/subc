@@ -859,6 +859,11 @@ bool QualType_boundsChecked(QualType t) {
   return QualType_canonBase(t)->boundsChecked;
 }
 
+bool QualType_isRecord(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return k == TY_STRUCT || k == TY_UNION;
+}
+
 bool QualType_isVariableArray(QualType t) {
   return QualType_canonBase(t)->variableArray;
 }

@@ -5,11 +5,13 @@
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
 /// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
 /// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
-/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaCompareWarn.c, SemaSideEffects.c, SemaRecovery.c,
-/// SemaConst.c): the conversions of operands, the assignment conversion, the warnings about
-/// operators, called as the nodes are made, typo correction, and the folding they need; the builtin
-/// functions are in SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is
-/// (see Sema.h).
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaCompareWarn.c, SemaCallWarn.c, SemaSequence.c,
+/// SemaReturnAddress.c, SemaUnused.c, SemaUse.c, SemaWaiting.c, SemaSideEffects.c, SemaRecovery.c,
+/// SemaConstCheck.c, SemaConstStatic.c, SemaConstObjectSize.c): the conversions of operands, the
+/// assignment conversion, the uses of what is declared, the warnings about operators, calls,
+/// returned addresses and values that nothing uses, given as the nodes are made or kept until the
+/// body ends, typo correction, and the folding they need; the builtin functions are in
+/// SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
 #include "Tree.h"
@@ -325,8 +327,7 @@ void Sema_reportWithNotes(
 
 /// \param s The state.
 /// \return whether the warnings about what operators do when they run are asked for where the
-/// parser
-///   is: it is evaluated there, or may be when it is built again (see SemaContext.h).
+///   parser is: what it parses is evaluated, or may be when it is built again (see SemaContext.h).
 ///   Sema_warnWhenRun() alone may give them.
 bool Sema_mayRun(const Sema *s);
 
@@ -1079,7 +1080,7 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e);
 void Sema_reportUnresolvedOverload(Sema *s, const Expr *e, SMLoc loc);
 
 /// Evaluate \p e quietly as an integer constant expression (Clang's isIntegerConstantExpr()),
-/// as Sema_checkConstant() would, without a diagnostic (SemaConst.c).
+/// as Sema_checkConstant() would, without a diagnostic (SemaConstCheck.c).
 ///
 /// \param s The state.
 /// \param e An expression of integer type.

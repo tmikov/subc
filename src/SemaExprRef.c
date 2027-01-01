@@ -623,16 +623,9 @@ static bool isUnknownBase(const Expr *base, bool arrow) {
 }
 
 /// \param t A type.
-/// \return whether it is a structure or union type.
-static bool isRecord(QualType t) {
-  TypeKind k = QualType_kind(t);
-  return k == TY_STRUCT || k == TY_UNION;
-}
-
-/// \param t A type.
 /// \return whether it is a pointer to a structure or union.
 static bool isPointerToRecord(QualType t) {
-  return QualType_kind(t) == TY_POINTER && isRecord(PointerType_pointee(t));
+  return QualType_kind(t) == TY_POINTER && QualType_isRecord(PointerType_pointee(t));
 }
 
 /// The function that is the operand of a member access was meant to be called, as Clang takes it
@@ -659,7 +652,7 @@ static Expr *callMemberBase(Sema *s, Expr *base, bool arrow) {
   if (!FunctionType_isPrototyped(fn) ? !isName : FunctionType_isVariadic(fn))
     return NULL;
   QualType result = FunctionType_return(fn);
-  if (arrow ? !isPointerToRecord(result) : !isRecord(result))
+  if (arrow ? !isPointerToRecord(result) : !QualType_isRecord(result))
     return NULL;
   SourceMgr_reportError(
       s->sm,
@@ -690,7 +683,7 @@ findMemberBase(Sema *s, Expr **base, bool *arrow, SMLoc opLoc, SMLoc nameLoc, Qu
     if (!*base || (!*arrow && !Sema_checkUnevaluatedOperand(s, *base)))
       return false;
     QualType t = (*base)->type;
-    if (*arrow && isRecord(t)) {
+    if (*arrow && QualType_isRecord(t)) {
       Sema_error(
           s, opLoc, "member reference type %T is not a pointer; did you mean to use '.'?", t);
       *arrow = false;
@@ -708,7 +701,7 @@ findMemberBase(Sema *s, Expr **base, bool *arrow, SMLoc opLoc, SMLoc nameLoc, Qu
           Sema_implicitCast(s, *base, *arrow ? Sema_pointerTo(s, t) : t, CAST_ATOMIC_TO_NON_ATOMIC);
       (*base)->category = category;
     }
-    if (isRecord(t)) {
+    if (QualType_isRecord(t)) {
       *record = t;
       return true;
     }
