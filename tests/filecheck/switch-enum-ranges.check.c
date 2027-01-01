@@ -1,4 +1,4 @@
-// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only %s 2>&1; } | grep -E '^[^ ]+: (error|warning|note): ' | sed '$a END' | %filecheck %s
+// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
 
 // A range of `case`, which is not supported yet, may be the `case` of any constant: nothing is said
 // of what a `switch` with one leaves out or cannot have.
