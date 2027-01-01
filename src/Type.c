@@ -184,7 +184,7 @@ static bool hasAlignToLeaveOut(QualType elem) {
 /// \param elem The element type.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array.
-/// \param sizeExpr The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, or
+/// \param sizeExpr The size expression of an array whose bound has one (ArrayBound_hasOrigin()), or
 ///   of an ARRAY_BOUND_CONSTANT one of arrays of variable length (of others it is left out).
 /// \param boundOrigin For an array with a size expression: NULL to make a new one, or the one this
 ///   is a form of, to find or make that form.
@@ -214,10 +214,13 @@ static const Type *makeArray(
   probe.u.array.boundOrigin = own ? boundOrigin : NULL;
   probe.u.array.elemAlignLeftOut = elemAlignLeftOut;
   // `[*]` stands for a bound that is not constant (C11 6.7.6.2p4).
-  bool variable = bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR;
-  probe.variablyModified = variable || QualType_isVariablyModified(elem);
-  probe.variableArray =
-      variable || (bound == ARRAY_BOUND_CONSTANT && QualType_isVariableArray(elem));
+  bool surely = bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR;
+  bool variable = surely || bound == ARRAY_BOUND_NOT_COMPUTED;
+  const Type *under = QualType_canonBase(elem);
+  probe.variablyModified = variable || under->variablyModified;
+  probe.variableArray = variable || (bound == ARRAY_BOUND_CONSTANT && under->variableArray);
+  probe.surelyModified = surely || under->surelyModified;
+  probe.surelyVariable = surely || (probe.variableArray && under->surelyVariable);
   probe.error = worseError(bound == ARRAY_BOUND_ERROR ? TYPE_ERROR_WRITTEN : TYPE_ERROR_NONE, elem);
 
   if (own && !boundOrigin) {
@@ -226,6 +229,8 @@ static const Type *makeArray(
     Type *t = newType(tt, TY_ARRAY);
     t->variablyModified = probe.variablyModified;
     t->variableArray = probe.variableArray;
+    t->surelyModified = probe.surelyModified;
+    t->surelyVariable = probe.surelyVariable;
     t->error = probe.error;
     t->u.array = probe.u.array;
     t->u.array.boundOrigin = t;
@@ -385,6 +390,7 @@ static QualType makePointer(TypeTable *tt, TypeKind kind, QualType pointee) {
   probe.size = tt->target_->pointerSize;
   probe.align = tt->target_->pointerSize;
   probe.variablyModified = QualType_isVariablyModified(pointee);
+  probe.surelyModified = QualType_canonBase(pointee)->surelyModified;
   probe.error = pointee.type->error;
   probe.u.pointer.pointee = pointee;
   uintptr_t key = TypeTable_derivedKey(tt, kind, pointee);
@@ -484,6 +490,7 @@ static const Type *makeFunction(
   probe.u.function.prototyped = prototyped;
   probe.u.function.noReturn = noReturn;
   probe.variablyModified = QualType_isVariablyModified(ret);
+  probe.surelyModified = QualType_canonBase(ret)->surelyModified;
   probe.error = ret.type->error;
   // As in Clang, a function type without a prototype is known whatever it returns.
   if (!prototyped && probe.error > TYPE_ERROR_CONTAINED)
@@ -854,6 +861,16 @@ bool QualType_boundsChecked(QualType t) {
 
 bool QualType_isVariableArray(QualType t) {
   return QualType_canonBase(t)->variableArray;
+}
+
+bool QualType_isSizeNotComputed(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  return c->variableArray && !c->surelyVariable;
+}
+
+bool QualType_areBoundsNotComputed(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  return c->variablyModified && !c->surelyModified;
 }
 
 bool QualType_hasError(QualType t) {

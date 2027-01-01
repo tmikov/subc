@@ -133,7 +133,7 @@ static bool isZero(Sema *s, const Expr *e) {
 /// \return whether it may be a constant whose value is not known, and that be 0.
 static bool mayBeUnknownZero(Sema *s, const Expr *e) {
   return QualType_isIntegerType(QualType_valueType(e->type)) &&
-      Sema_hasUnknownValue(s, e, FOLD_SIDE_EFFECTS);
+      (Sema_hasUnknownValue(s, e, FOLD_SIDE_EFFECTS) || Sema_hasUnknownValue(s, e, FOLD_STRICT));
 }
 
 /// A comparison of something with a constant, the constant on the right.

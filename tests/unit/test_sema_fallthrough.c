@@ -82,6 +82,10 @@ static const AnnotationRow kRows[] = {
     {"{ switch (x) { case 0: @ struct T { int a; } v; case 1: ; } }", "E"},
     {"{ switch (x) { case 0: @ { typedef int T[x]; } case 1: ; } }", "E"},
     {"{ switch (x) { case 0: @ { typedef int T, (*U)[x]; } case 1: ; } }", "E"},
+    // A bound that is a constant for Clang and not computed: the name runs nothing.
+    {"{ switch (x) { case 0: @ { typedef int T[__builtin_bitreverse8(1)]; } case 1: ; } }", "."},
+    {"{ switch (x) { case 0: @ { typedef int T[x][__builtin_bitreverse8(1)]; } case 1: ; } }", "E"},
+    {"{ switch (x) { case 0: @ { int y[__builtin_bitreverse8(1)]; } case 1: ; } }", "E"},
     // Another annotation.
     {"{ switch (x) { case 0: @ @ case 1: ; } }", "E."},
     {"{ switch (x) { case 0: @ @ @ x++; case 1: ; } }", "EEE"},

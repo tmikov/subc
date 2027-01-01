@@ -535,7 +535,9 @@ static Expr *finishTraitExpr(
     EvalContext around,
     size_t mark) {
   Sema_leaveContext(p->sema_, around);
-  bool runs = spelling == KW_sizeof && operand && QualType_isVariableArray(operand->type);
+  // Nothing is given of one that may have a constant size for Clang.
+  bool runs = spelling == KW_sizeof && operand && QualType_isVariableArray(operand->type) &&
+      !QualType_isSizeNotComputed(operand->type);
   Expr *e = Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
   return e;
@@ -567,7 +569,8 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   Expr *e = NULL;
   if (result == TYPE_NAME_VALID && !p->cutOff_)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
-  bool runs = e && spelling == KW_sizeof && QualType_isVariablyModified(type);
+  bool runs = e && spelling == KW_sizeof && QualType_isVariablyModified(type) &&
+      !QualType_areBoundsNotComputed(type);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_AROUND);
   if (p->cutOff_)
     return NULL;

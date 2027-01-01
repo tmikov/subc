@@ -25,6 +25,9 @@ typedef enum IceKind {
   /// `MIN / -1` and `MIN % -1`, a comma; also an operator with such an operand, where which one is
   /// evaluated depends on a value this host cannot compute.
   ICE_IF_UNEVALUATED,
+  /// Perhaps one for Clang, in either way, or not one: it has a part that is one if it has a value,
+  /// which subc does not compute (NodeResult::notComputed). Nowhere is it taken for one.
+  ICE_NOT_COMPUTED,
   /// Not one.
   ICE_NO,
 } IceKind;
@@ -46,8 +49,9 @@ typedef struct NodeResult {
   /// ConstValue::unknownCause); otherwise its type is NULL. `__builtin_constant_p` depends on it.
   QualType undecidedCause;
   /// Without a value: whether that is only because subc does not compute what Clang does (a builtin
-  /// function that it does not fold, a value this host has no format for). What Clang makes of an
-  /// expression without a value must not be made of this one (`__builtin_object_size`).
+  /// function that it does not fold, a value this host has no format for, the size of an array with
+  /// such a bound). What Clang makes of an expression without a value must not be made of this one
+  /// (`__builtin_object_size`).
   bool notComputed;
 } NodeResult;
 
@@ -281,6 +285,15 @@ QualType SemaConst_undecidedCause(const Expr *e, const NodeResult *kids, unsigne
 /// \return whether it has none only because of a child that has none, or an unknown one, for that
 ///   reason (NodeResult::notComputed; SemaConstUnknown.c).
 bool SemaConst_isNotComputed(const Expr *e, const NodeResult *kids, unsigned count);
+
+/// \param e A node.
+/// \param kids The results of its children, as for SemaConst_undecidedCause().
+/// \param count Their number.
+/// \return whether its value, or whether it has one, depends on the size of a type that subc does
+///   not know (see QualType_isSizeNotComputed()), its children having values: a `sizeof`, a step
+///   over elements of that type, or what moves, compares or measures an address in an object of it
+///   (SemaConstUnknown.c).
+bool SemaConst_goesByUnknownSize(const Expr *e, const NodeResult *kids, unsigned count);
 
 /// What an evaluated node does on its way down, before its children (SemaConstAddress.c): a
 /// conversion between a pointer and an integer records Clang's note before it evaluates its

@@ -149,28 +149,19 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
     return true;
   }
   // GCC's pointer/integer mismatch, softened.
-  if (lk == TY_POINTER && QualType_isIntegerType(rt)) {
-    Sema_warning(
-        s,
-        questionLoc,
-        WARN_CONDITIONAL_TYPE_MISMATCH,
-        "pointer/integer type mismatch in conditional expression (%T and %T)",
-        lt,
-        rt);
-    *type = lt;
-    *rhs = Sema_implicitCast(s, *rhs, lt, CAST_INTEGRAL_TO_POINTER);
-    return true;
-  }
-  if (rk == TY_POINTER && QualType_isIntegerType(lt)) {
-    Sema_warning(
-        s,
-        questionLoc,
-        WARN_CONDITIONAL_TYPE_MISMATCH,
-        "pointer/integer type mismatch in conditional expression (%T and %T)",
-        lt,
-        rt);
-    *type = rt;
-    *lhs = Sema_implicitCast(s, *lhs, rt, CAST_INTEGRAL_TO_POINTER);
+  bool rightIsInteger = lk == TY_POINTER && QualType_isIntegerType(rt);
+  if (rightIsInteger || (rk == TY_POINTER && QualType_isIntegerType(lt))) {
+    Expr **integer = rightIsInteger ? rhs : lhs;
+    if (!Sema_mayBeNullPointerConstant(s, *integer))
+      Sema_warning(
+          s,
+          questionLoc,
+          WARN_CONDITIONAL_TYPE_MISMATCH,
+          "pointer/integer type mismatch in conditional expression (%T and %T)",
+          lt,
+          rt);
+    *type = rightIsInteger ? lt : rt;
+    *integer = Sema_implicitCast(s, *integer, *type, CAST_INTEGRAL_TO_POINTER);
     return true;
   }
   Sema_error(s, questionLoc, "incompatible operand types (%T and %T)", lt, rt);

@@ -266,6 +266,9 @@ void Sema_warnSizeofDivision(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *
   QualType divisor = rhs->u.trait.isType ? rhs->u.trait.argType : rhs->u.trait.argExpr->type;
   if (Sema_typeHasError(lhs->u.trait.argExpr->type) || Sema_typeHasError(divisor))
     return;
+  // Nor of a size that Clang may know and subc does not.
+  if (QualType_isSizeNotComputed(left) || QualType_isSizeNotComputed(right))
+    return;
   TypeKind kind = QualType_kind(left);
   DiagnosticInfo notes[2] = {{.kind = DIAG_KIND_NOTE}, {.kind = DIAG_KIND_NOTE}};
   WarningID id;

@@ -78,11 +78,14 @@ static bool isAnnotation(const Stmt *st) {
 
 /// \param st A declaration in a block.
 /// \return whether something of it is there when the program runs, as Clang's graph has it: an
-///   object, with an initializer or not, or a typedef name whose type has bounds to evaluate.
+///   object, with an initializer or not, or a typedef name whose type has bounds to evaluate (not
+///   one whose bounds may be constants that subc does not compute).
 static bool declaresAtRunTime(const Stmt *st) {
   for (size_t i = 0; i < st->u.decl.count; ++i) {
     const Decl *d = st->u.decl.decls[i];
-    if (d->kind == DECL_VAR || (d->kind == DECL_TYPEDEF && QualType_isVariablyModified(d->type)))
+    if (d->kind == DECL_VAR ||
+        (d->kind == DECL_TYPEDEF && QualType_isVariablyModified(d->type) &&
+         !QualType_areBoundsNotComputed(d->type)))
       return true;
   }
   return false;

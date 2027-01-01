@@ -584,8 +584,9 @@ static void conditionalNode(
   bool truth = false;
   // Clang's CheckICE(): the operands not evaluated count, but an operand that is one only where
   // it is not evaluated depends on the condition.
-  if (c->ice == ICE_NO || t->ice == ICE_NO || f->ice == ICE_NO)
-    r->ice = ICE_NO;
+  IceKind most = worst(c->ice, worst(t->ice, f->ice));
+  if (most >= ICE_NOT_COMPUTED)
+    r->ice = most;
   else if (c->ice == ICE_IF_UNEVALUATED)
     r->ice = ICE_IF_UNEVALUATED;
   else if (t->ice == ICE_YES && f->ice == ICE_YES)
@@ -1063,6 +1064,15 @@ static void constantPChoice(Evaluation *ev, const EvalFrame *f, NodeResult *r) {
   }
 }
 
+/// \param e A node of an integer type.
+/// \return whether it is an integer constant expression for Clang if its evaluator has a value of
+///   it: a call (of no builtin function it has none), `__builtin_offsetof`, a `sizeof` and a choice
+///   by `__builtin_constant_p`.
+static bool isIceByValue(const Expr *e) {
+  return e->kind == EXPR_CALL || e->kind == EXPR_OFFSETOF || e->kind == EXPR_SIZEOF ||
+      (e->kind == EXPR_CONDITIONAL && Sema_isConstantPChoice(e));
+}
+
 /// Start the frame of a node: what is recorded from here on is the node's.
 ///
 /// \param ev The evaluation.
@@ -1182,6 +1192,15 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
         undecided = SemaConst_undecidedCause(f->e, kids, shared ? 1 : count);
       if (!r.hasValue && !r.notComputed && (shared || count))
         r.notComputed = SemaConst_isNotComputed(f->e, kids, shared ? 1 : count);
+      // Where a constant is required, a value that does not go by the size is one.
+      if ((ev->forWarning || !r.hasValue) && SemaConst_goesByUnknownSize(f->e, kids, count)) {
+        SemaConst_noValue(&r);
+        r.notComputed = true;
+        ev->state.failed = ev->state.failed || (ev->forWarning && f->evaluated);
+      }
+      if (!r.hasValue && r.notComputed && r.ice == ICE_NO && QualType_isIntegerType(f->e->type) &&
+          isIceByValue(f->e))
+        r.ice = ICE_NOT_COMPUTED;
       // Clang's CheckEvalInICE(), which stops at undefined behaviour, unlike the evaluation of the
       // whole expression.
       if ((f->e->kind == EXPR_CALL || f->e->kind == EXPR_OFFSETOF) && ev->state.undefined)

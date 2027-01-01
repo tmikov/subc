@@ -508,8 +508,8 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
     if (QualType_compatibleUnqualified(lp, rp)) {
       // Compatible.
     } else if (!ordered && (QualType_kind(lp) == TY_VOID || QualType_kind(rp) == TY_VOID)) {
-      if ((QualType_kind(lp) == TY_FUNCTION || QualType_kind(rp) == TY_FUNCTION) && !lnull &&
-          !rnull) {
+      if ((QualType_kind(lp) == TY_FUNCTION || QualType_kind(rp) == TY_FUNCTION) &&
+          !Sema_mayBeNullPointerConstant(s, lhs) && !Sema_mayBeNullPointerConstant(s, rhs)) {
         Sema_warning(
             s,
             opLoc,
@@ -573,7 +573,7 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
             lt,
             rt);
       }
-    } else {
+    } else if (!Sema_mayBeNullPointerConstant(s, lint ? lhs : rhs)) {
       Sema_warning(
           s,
           opLoc,

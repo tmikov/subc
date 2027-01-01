@@ -132,7 +132,7 @@ void Sema_checkSentinel(
     return;
   if (QualType_kind(e->type) == TY_POINTER) {
     const Expr *value = Sema_ignoreParenCasts(e);
-    if (Sema_isNullPointerConstant(s, value) || Sema_hasUnknownValue(s, value, FOLD_STRICT))
+    if (Sema_mayBeNullPointerConstant(s, value))
       return;
   }
   SMLoc after = SourceMgr_getLocAfterToken(s->sm, e->range.end);

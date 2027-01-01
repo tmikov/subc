@@ -356,42 +356,51 @@ CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
   return CAST_NOOP;
 }
 
-NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
-  // As Clang's isNullPointerConstant(): parentheses, implicit conversions, the selected operand of
-  // `_Generic` and `__builtin_choose_expr`, a cast of an integer to an unqualified `void *`, and
-  // the source of the second operand of GNU `a ?: b` are looked through.
+/// \param e An expression.
+/// \return what Clang's isNullPointerConstant() looks at: parentheses, implicit conversions, the
+///   selected operand of `_Generic` and `__builtin_choose_expr`, a cast of an integer to an
+///   unqualified `void *`, and the source of the second operand of GNU `a ?: b` are looked through.
+static const Expr *nullPointerOperand(const Expr *e) {
   for (;;) {
-    if (e->kind == EXPR_PAREN) {
+    if (e->kind == EXPR_PAREN)
       e = e->u.paren.sub;
-    } else if (e->kind == EXPR_IMPLICIT_CAST) {
+    else if (e->kind == EXPR_IMPLICIT_CAST)
       e = e->u.cast.operand;
-    } else if (e->kind == EXPR_OPAQUE_VALUE) {
+    else if (e->kind == EXPR_OPAQUE_VALUE)
       e = e->u.opaque.source;
-    } else if (e->kind == EXPR_GENERIC) {
+    else if (e->kind == EXPR_GENERIC)
       e = e->u.generic.assocs[e->u.generic.selected].expr;
-    } else if (e->kind == EXPR_CHOOSE) {
+    else if (e->kind == EXPR_CHOOSE)
       e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    } else if (
+    else if (
         e->kind == EXPR_CAST && QualType_kind(e->type) == TY_POINTER &&
         QualType_kind(PointerType_pointee(e->type)) == TY_VOID &&
         QualType_quals(PointerType_pointee(e->type)) == 0 &&
-        QualType_isIntegerType(e->u.cast.operand->type)) {
+        QualType_isIntegerType(e->u.cast.operand->type))
       e = e->u.cast.operand;
-    } else {
-      break;
-    }
+    else
+      return e;
   }
-  if (!QualType_isIntegerType(e->type))
-    return NULL_POINTER_NONE;
+}
+
+NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
+  e = nullPointerOperand(e);
   ConstValue v;
-  if (!Sema_isIntegerConstantExpr(s, e, &v) || !ConstValue_isKnown(&v) ||
-      !Int128_isZero(ConstValue_int(&v)))
+  if (!QualType_isIntegerType(e->type) || !Sema_isIntegerConstantExpr(s, e, &v) ||
+      !ConstValue_isKnown(&v) || !Int128_isZero(ConstValue_int(&v)))
     return NULL_POINTER_NONE;
   return e->kind == EXPR_INT_LITERAL ? NULL_POINTER_ZERO_LITERAL : NULL_POINTER_ZERO_EXPRESSION;
 }
 
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e) {
   return Sema_nullPointerKind(s, e) != NULL_POINTER_NONE;
+}
+
+bool Sema_mayBeNullPointerConstant(Sema *s, const Expr *e) {
+  e = nullPointerOperand(e);
+  ConstValue v;
+  return QualType_isIntegerType(e->type) && Sema_mayBeIntegerConstantExpr(s, e) &&
+      (!Sema_foldForWarning(s, e, FOLD_STRICT, &v) || Int128_isZero(ConstValue_int(&v)));
 }
 
 // ---------------------------------------------------------------------------------------------

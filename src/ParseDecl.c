@@ -217,7 +217,7 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
 /// \return the type; a NULL type after an error.
 static QualType finishTypeofExpr(Parser *p, Expr *e, SMLoc lparenLoc, size_t mark) {
   QualType t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
-  bool runs = t.type && QualType_isVariablyModified(t);
+  bool runs = t.type && QualType_isVariablyModified(t) && !QualType_areBoundsNotComputed(t);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
   return t;
 }

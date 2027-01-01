@@ -1,7 +1,7 @@
 /// \file SemaConstUnknown.c
 /// Whether a node has a value at all, where a value this host cannot compute decides it (see
-/// NodeResult::undecidedCause and SemaConst.c), and whether one has none only for such a reason
-/// (NodeResult::notComputed).
+/// NodeResult::undecidedCause and SemaConst.c), and whether one has none only for such a reason, or
+/// as it goes by the size of an array whose bound is not computed (NodeResult::notComputed).
 
 #include "SemaConstInternal.h"
 
@@ -121,4 +121,57 @@ bool SemaConst_isNotComputed(const Expr *e, const NodeResult *kids, unsigned cou
     any = any || isOperandNotComputed(&kids[i]);
   }
   return any;
+}
+
+/// \param r The result of an operand.
+/// \return whether it is an address in an object of a type whose size subc does not know.
+static bool isInUnsizedObject(const NodeResult *r) {
+  return r->hasValue && r->value.kind == CONST_VALUE_ADDRESS && r->value.u.a.baseType.type &&
+      QualType_isSizeNotComputed(r->value.u.a.baseType);
+}
+
+/// \param r The result of an operand.
+/// \return whether it is the number 0.
+static bool isZero(const NodeResult *r) {
+  return r->hasValue && r->value.kind == CONST_VALUE_INT && ConstValue_isKnown(&r->value) &&
+      Int128_isZero(ConstValue_int(&r->value));
+}
+
+/// \param e An operand.
+/// \return whether it is a pointer to a type whose size subc does not know.
+static bool pointsToUnsized(const Expr *e) {
+  return QualType_kind(e->type) == TY_POINTER &&
+      QualType_isSizeNotComputed(PointerType_pointee(e->type));
+}
+
+bool SemaConst_goesByUnknownSize(const Expr *e, const NodeResult *kids, unsigned count) {
+  if (e->kind == EXPR_SIZEOF)
+    return QualType_isSizeNotComputed(e->u.trait.argType);
+  if (e->kind != EXPR_BINARY && e->kind != EXPR_SUBSCRIPT && e->kind != EXPR_CALL)
+    return false;
+  bool inUnsized = false, hasZero = false;
+  for (unsigned i = 0; i < count; ++i) {
+    if (!kids[i].hasValue)
+      return false;
+    inUnsized = inUnsized || isInUnsizedObject(&kids[i]);
+    hasZero = hasZero || isZero(&kids[i]);
+  }
+  // Whether the place reached is in the object.
+  if (e->kind == EXPR_SUBSCRIPT)
+    return QualType_isSizeNotComputed(e->type) || (inUnsized && !hasZero);
+  if (e->kind == EXPR_CALL) {
+    // The number of bytes left in it, and its alignment, which is that of a large array or not.
+    BuiltinId id = inUnsized ? SemaConst_calledBuiltin(e) : BUILTIN_NONE;
+    return id == BUILTIN_OBJECT_SIZE || id == BUILTIN_ALIGN_UP || id == BUILTIN_ALIGN_DOWN ||
+        id == BUILTIN_IS_ALIGNED;
+  }
+  ExprOp op = e->u.binary.op;
+  if (op == EXPR_OP_ADD || op == EXPR_OP_SUB)
+    return pointsToUnsized(e->u.binary.lhs) || pointsToUnsized(e->u.binary.rhs) ||
+        (inUnsized && !hasZero);
+  // The end of one object may be where another one starts, and one without a size anywhere. Which
+  // of two objects is first in memory is not known with a size either.
+  return inUnsized && (op == EXPR_OP_EQ || op == EXPR_OP_NE) &&
+      !(kids[0].value.kind == CONST_VALUE_ADDRESS && kids[1].value.kind == CONST_VALUE_ADDRESS &&
+        ConstAddress_sameBase(&kids[0].value.u.a, &kids[1].value.u.a));
 }

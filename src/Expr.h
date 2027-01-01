@@ -290,8 +290,8 @@ enum {
   /// part of another type than an integer type (a floating literal cast directly
   /// to an integer type aside), a reference to an object, `&`, `*`, a subscript, a member
   /// access, a conversion other than between integers, or a call to a function that is not a
-  /// builtin. It may still fold (GNU folding); the evaluation of an integer constant expression
-  /// need not walk it.
+  /// builtin, but for one that Clang computes and subc does not. It may still fold (GNU folding);
+  /// the evaluation of an integer constant expression need not walk it.
   EXPR_FLAG_NOT_ICE = 8,
   /// A quiet evaluation of it as a whole where a constant is required (Sema_foldConstant(),
   /// Sema_evaluateConstant()) failed: it has no value as a constant, which the quiet evaluations

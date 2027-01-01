@@ -514,20 +514,40 @@ bool Sema_hasUnknownValue(Sema *s, const Expr *e, FoldAllow allow) {
   return warnedValue(s, e, allow, &v) == WARNED_UNKNOWN;
 }
 
-bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
-  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT) || Expr_hasFlag(e, EXPR_FLAG_NOT_ICE))
+/// Evaluate an expression as an integer constant expression, without a diagnostic, and keep what is
+/// found.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param r Receives its result; not written if a flag of \p e says that it is none.
+/// \return whether it is one, or may be.
+static bool evaluateIce(Sema *s, const Expr *e, NodeResult *r) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_NOT_ICE) ||
+      !QualType_isIntegerType(e->type))
     return false;
   Evaluation ev;
-  NodeResult r;
   SemaConst_start(&ev, s);
   ev.keeps = true;
-  SemaConst_evaluate(&ev, e, &r);
+  SemaConst_evaluate(&ev, e, r);
   s->evalOverflows_.used = 0;
-  if (r.ice != ICE_YES || !r.hasValue || !QualType_isIntegerType(e->type))
+  return r->ice == ICE_YES || r->ice == ICE_NOT_COMPUTED;
+}
+
+bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
+  NodeResult r;
+  if (!evaluateIce(s, e, &r) || r.ice != ICE_YES || !r.hasValue)
     return false;
   if (out)
     *out = r.value;
   return true;
+}
+
+bool Sema_mayBeIntegerConstantExpr(Sema *s, const Expr *e) {
+  NodeResult r;
+  // One that goes by a `__builtin_constant_p` which may be 1 is not known there.
+  return evaluateIce(s, e, &r) ||
+      (!Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_NOT_ICE) &&
+       Sema_hasUnknownValue(s, e, FOLD_STRICT));
 }
 
 /// \param e An expression.

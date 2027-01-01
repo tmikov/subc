@@ -21,6 +21,7 @@ QualType TypeTable_atomic(TypeTable *tt, QualType value) {
   memset(&probe, 0, sizeof(probe));
   probe.kind = TY_ATOMIC;
   probe.variablyModified = QualType_isVariablyModified(value);
+  probe.surelyModified = QualType_canonBase(value)->surelyModified;
   probe.error = value.type->error;
   probe.u.atomic.target = tt->target_;
   probe.u.atomic.value = value;

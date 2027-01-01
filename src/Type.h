@@ -145,6 +145,11 @@ typedef enum ArrayBound {
   ARRAY_BOUND_STAR,
   /// T[e], e not an integer constant expression: a variable length array.
   ARRAY_BOUND_VARIABLE,
+  /// T[e], e not an integer constant expression for subc, which may be one for Clang: it has a part
+  /// that subc does not compute, such as the `strlen()` of a literal. Everywhere a variable length
+  /// array, but that it may have a constant size for Clang: no warning goes by its size being known
+  /// only when the program runs (see QualType_isSizeNotComputed()).
+  ARRAY_BOUND_NOT_COMPUTED,
   /// T[e], e an expression whose value an error leaves unknown; or T[], of an object whose
   /// initializer list would give the bound but for an error in it, without a size expression. The
   /// type stands for any array in what is checked after the error, and a declaration that has it
@@ -267,18 +272,18 @@ QualType TypeTable_pointer(TypeTable *tt, QualType pointee);
 QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 
 /// An array type. A constant, unknown or star bound array is unique like every other type. A
-/// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
-/// \p sizeExpr, and two such types are never the same type. Nor is an array whose bound has an
-/// error, ARRAY_BOUND_ERROR, for the same reason; nor, as in Clang, is one with a constant bound
-/// whose elements are arrays of variable length, if its size expression is given: diagnostics spell
-/// it (`int[1 + 1][n]`). The qualifiers of \p elem stay on the element.
+/// variable length array is not: each call with ARRAY_BOUND_VARIABLE or ARRAY_BOUND_NOT_COMPUTED
+/// makes a new type holding \p sizeExpr, and two such types are never the same type. Nor is an
+/// array whose bound has an error, ARRAY_BOUND_ERROR, for the same reason; nor, as in Clang, is one
+/// with a constant bound whose elements are arrays of variable length, if its size expression is
+/// given: diagnostics spell it (`int[1 + 1][n]`). The qualifiers of \p elem stay on the element.
 ///
 /// \param tt The table (must not be NULL).
 /// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
 /// \param sizeExpr An opaque pointer the caller owns (its expression for the bound), valid as
-///   long as the type, for ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an
+///   long as the type, for a variable length array and ARRAY_BOUND_ERROR, NULL for an
 ///   ARRAY_BOUND_ERROR array whose bound is not written; for ARRAY_BOUND_CONSTANT it may be NULL,
 ///   and is ignored unless QualType_isVariableArray(\p elem); ignored for the others.
 /// \return the array type, unqualified.
@@ -1026,6 +1031,18 @@ bool QualType_boundsChecked(QualType t);
 bool QualType_isVariableArray(QualType t);
 
 /// \param t A type.
+/// \return whether it is an array of variable length (see QualType_isVariableArray()) that may be
+///   one of constant length for Clang: each of its bounds that is no constant is one that subc does
+///   not compute (ARRAY_BOUND_NOT_COMPUTED). Known when the type is made.
+bool QualType_isSizeNotComputed(QualType t);
+
+/// \param t A type.
+/// \return whether it is variably modified (see QualType_isVariablyModified()), but perhaps not for
+///   Clang: each bound in it that is no constant is one that subc does not compute. Known when the
+///   type is made.
+bool QualType_areBoundsNotComputed(QualType t);
+
+/// \param t A type.
 /// \return whether an error leaves something of it unknown: it is an array whose bound has an error
 ///   (ARRAY_BOUND_ERROR), a type made so by TypeTable_withError(), or made of one: a pointer to it,
 ///   an array of it, its atomic type, a function with a prototype that returns it or has a
@@ -1117,14 +1134,14 @@ ArrayBound ArrayType_bound(QualType t);
 uint64_t ArrayType_size(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
-/// \return the size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, NULL if the
-///   latter's bound is not written; that of an ARRAY_BOUND_CONSTANT array of arrays of variable
-///   length, if it was made with it; NULL for the other bounds. That of an ARRAY_BOUND_VARIABLE
-///   array is evaluated each time the declaration or the type name in which it is written is
-///   reached (C11 6.7.6.2p5), but for a parameter's (see Decl::u.param.bound) and in an operand
-///   of `sizeof` or `_Alignof` that is not evaluated (see Expr::u.trait): once for a typedef,
-///   where it is declared, not where its name is used, nor where the type of an object declared
-///   with it is taken (`sizeof x`, `__typeof__(x)`).
+/// \return the size expression of an ARRAY_BOUND_VARIABLE, ARRAY_BOUND_NOT_COMPUTED or
+///   ARRAY_BOUND_ERROR array, NULL if the last one's bound is not written; that of an
+///   ARRAY_BOUND_CONSTANT array of arrays of variable length, if it was made with it; NULL for the
+///   other bounds. That of an array of variable length is evaluated each time the declaration or
+///   the type name in which it is written is reached (C11 6.7.6.2p5), but for a parameter's (see
+///   Decl::u.param.bound) and in an operand of `sizeof` or `_Alignof` that is not evaluated (see
+///   Expr::u.trait): once for a typedef, where it is declared, not where its name is used, nor
+///   where the type of an object declared with it is taken (`sizeof x`, `__typeof__(x)`).
 const void *ArrayType_sizeExpr(QualType t);
 
 /// \param t A type whose canonical type is a function type.

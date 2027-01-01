@@ -1228,6 +1228,74 @@ static void testVariablyModified(void) {
   TypeFixture_done(&f);
 }
 
+/// Arrays whose bound is not computed: of variable length everywhere, and the types made of them
+/// say whether a bound that surely is no constant is in them too.
+static void testBoundNotComputed(void) {
+  TypeFixture f;
+  TypeFixture_init(&f, "x86_64-linux-gnu");
+  TypeTable *tt = &f.tt;
+  QualType intT = builtin(&f, TY_INT);
+  int e = 0, e2 = 0;
+  QualType open = TypeTable_array(tt, intT, ARRAY_BOUND_NOT_COMPUTED, 0, &e);
+  TEST_ASSERT(ArrayType_bound(open) == ARRAY_BOUND_NOT_COMPUTED, "the bound");
+  TEST_ASSERT(ArrayType_sizeExpr(open) == &e, "its expression");
+  TEST_ASSERT(!QualType_hasConstantSize(open) && QualType_isComplete(open), "no constant size");
+  TEST_ASSERT(
+      !QualType_isSame(open, TypeTable_array(tt, intT, ARRAY_BOUND_NOT_COMPUTED, 0, &e)),
+      "a type of its own");
+  QualType vla = TypeTable_array(tt, intT, ARRAY_BOUND_VARIABLE, 0, &e);
+  QualType star = TypeTable_array(tt, intT, ARRAY_BOUND_STAR, 0, NULL);
+  QualType fixed = TypeTable_array(tt, intT, ARRAY_BOUND_CONSTANT, 3, NULL);
+  const struct {
+    QualType leaf;
+    /// Whether nothing but bounds that are not computed makes it one of variable length.
+    bool notComputed;
+  } leaves[] = {
+      {open, true},
+      {TypeTable_typedef(tt, name(&f, "V"), open, 0), true},
+      {TypeTable_typedef(tt, name(&f, "A"), open, 16), true},
+      {QualType_withQuals(open, QUAL_CONST), true},
+      {TypeTable_array(tt, open, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), true},
+      {TypeTable_array(tt, fixed, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), true},
+      {vla, false},
+      {star, false},
+      {TypeTable_array(tt, open, ARRAY_BOUND_VARIABLE, 0, &e2), false},
+      {TypeTable_array(tt, vla, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), false},
+      {TypeTable_array(tt, star, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), false},
+  };
+  for (size_t i = 0; i < sizeof(leaves) / sizeof(leaves[0]); ++i) {
+    QualType leaf = leaves[i].leaf;
+    bool notComputed = leaves[i].notComputed;
+    QualType outer = TypeTable_array(tt, leaf, ARRAY_BOUND_CONSTANT, 3, NULL);
+    const QualType arrays[] = {leaf, outer, QualType_canonical(outer)};
+    for (size_t k = 0; k < 3; ++k) {
+      TEST_ASSERT(QualType_isVariableArray(arrays[k]), "of variable length");
+      TEST_ASSERT(QualType_isVariablyModified(arrays[k]), "and variably modified");
+      TEST_ASSERT(QualType_isSizeNotComputed(arrays[k]) == notComputed, "its size");
+      TEST_ASSERT(QualType_areBoundsNotComputed(arrays[k]) == notComputed, "its bounds");
+    }
+    QualType p = TypeTable_pointer(tt, leaf);
+    const QualType others[] = {
+        p,
+        QualType_withQuals(p, QUAL_CONST),
+        TypeTable_array(tt, p, ARRAY_BOUND_CONSTANT, 3, NULL),
+        TypeTable_array(tt, leaf, ARRAY_BOUND_UNKNOWN, 0, NULL),
+        TypeTable_function(tt, p, NULL, 0, false, false),
+        TypeTable_atomic(tt, p)};
+    for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); ++k) {
+      TEST_ASSERT(QualType_isVariablyModified(others[k]), "variably modified");
+      TEST_ASSERT(!QualType_isSizeNotComputed(others[k]), "its size is that of no such array");
+      TEST_ASSERT(QualType_areBoundsNotComputed(others[k]) == notComputed, "the bounds in it");
+    }
+  }
+  const QualType plain[] = {intT, fixed, TypeTable_pointer(tt, fixed)};
+  for (size_t i = 0; i < sizeof(plain) / sizeof(plain[0]); ++i) {
+    TEST_ASSERT(!QualType_isSizeNotComputed(plain[i]), "a constant size");
+    TEST_ASSERT(!QualType_areBoundsNotComputed(plain[i]), "no such bound");
+  }
+  TypeFixture_done(&f);
+}
+
 /// Arrays whose bound has an error: each a type of its own, with its expression; and the types
 /// made of them, which all say so.
 static void testBoundError(void) {
@@ -1390,6 +1458,7 @@ int test_type_main(void) {
   testVla();
   testVlaNested();
   testVariablyModified();
+  testBoundNotComputed();
   testBoundError();
   testWithError();
   testRecords();

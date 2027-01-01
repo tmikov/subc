@@ -128,8 +128,8 @@ void Sema_warnTautologicalCompare(
     Sema_warnWhenRun(s, NULL, opLoc, WARN_TAUTOLOGICAL_COMPARE, format, result);
   l = Sema_ignoreParenCasts(l);
   r = Sema_ignoreParenCasts(r);
-  if ((l->kind == EXPR_STRING_LITERAL && !Sema_isNullPointerConstant(s, r)) ||
-      (r->kind == EXPR_STRING_LITERAL && !Sema_isNullPointerConstant(s, l))) {
+  if ((l->kind == EXPR_STRING_LITERAL && !Sema_mayBeNullPointerConstant(s, r)) ||
+      (r->kind == EXPR_STRING_LITERAL && !Sema_mayBeNullPointerConstant(s, l))) {
     Sema_warnWhenRun(
         s,
         NULL,
@@ -655,8 +655,12 @@ void Sema_checkConstantCompare(Sema *s, const Expr *e) {
     return;
   const Expr *constant = Sema_ignoreParenImpCasts(constantOnRight ? rhs : lhs);
   const Expr *other = constantOnRight ? lhs : rhs;
+  // A `__builtin_constant_p` that may be 1 for Clang.
+  if (Sema_hasUnknownValue(s, constant, FOLD_STRICT))
+    return;
   // Another integer constant expression for Clang, perhaps, whose value subc does not know.
-  if (!Expr_hasFlag(other, EXPR_FLAG_NEVER_CONSTANT) && Sema_hasUnknownValue(s, other, FOLD_STRICT))
+  if (!Expr_hasFlag(other, EXPR_FLAG_NEVER_CONSTANT) &&
+      (Sema_hasUnknownValue(s, other, FOLD_STRICT) || Sema_mayBeIntegerConstantExpr(s, other)))
     return;
   other = Sema_ignoreParenImpCasts(other);
   if (QualType_kind(constant->type) == TY_ENUM &&

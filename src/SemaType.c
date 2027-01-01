@@ -36,6 +36,19 @@ static Expr *boundValue(Sema *s, Expr *size) {
   return read ? Sema_defaultConversion(s, size) : size;
 }
 
+/// Record that the bound of an array of variable length runs, unless the array may be one of
+/// constant length for Clang.
+///
+/// \param s The state.
+/// \param c The array derivation.
+/// \param array Its type, an array of variable length.
+/// \return \p array.
+static QualType withBoundRun(Sema *s, const DeclChunk *c, QualType array) {
+  if (!QualType_isSizeNotComputed(array))
+    Sema_setBoundRuns(s, c->u.array.bound);
+  return array;
+}
+
 /// The type of an array derivation of \p elem, as Clang's BuildArrayType() checks it.
 ///
 /// \param s The state.
@@ -111,11 +124,13 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   case CONST_STATUS_INVALID:
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
-  default:
+  default: {
     // Not an integer constant expression: a declaration that cannot have a variable length
     // array folds it (see Sema_foldVariablyModified()).
-    Sema_setBoundRuns(s, c->u.array.bound);
-    return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_VARIABLE, 0, size);
+    ArrayBound bound =
+        Sema_mayBeIntegerConstantExpr(s, size) ? ARRAY_BOUND_NOT_COMPUTED : ARRAY_BOUND_VARIABLE;
+    return withBoundRun(s, c, TypeTable_declaredArray(tt, elem, bound, 0, size));
+  }
   }
   Int128 n = ConstValue_int(&v);
   if (TypeTable_isSignedInteger(tt, v.type) && Int128_isNegative(n)) {
@@ -160,8 +175,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   if (!variable)
     return t;
   // The expression stays for the compatibility of the type.
-  Sema_setBoundRuns(s, c->u.array.bound);
-  return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, bound, size);
+  return withBoundRun(s, c, TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, bound, size));
 }
 
 /// Check the parameters of type `void` of a function derivation (C11 6.7.6.3p10), as Clang does:

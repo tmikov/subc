@@ -297,7 +297,8 @@ static bool isNotIce(const Expr *e) {
     }
     break;
   case EXPR_CALL:
-    return !Expr_builtinCallee(e);
+    // One that Clang computes and subc does not is one for Clang.
+    return !Expr_builtinCallee(e) && !Sema_isFoldedByClang(e);
   case EXPR_OFFSETOF:
     // As in Clang, it is one whenever the evaluator has its value, whatever its indexes are.
     break;

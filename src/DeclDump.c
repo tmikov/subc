@@ -196,7 +196,8 @@ static void appendEvaluated(Dump *d, QualType t, unsigned depth) {
       t = TypeofType_underlying(t);
       break;
     case TY_ARRAY:
-      if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
+      if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE ||
+          ArrayType_bound(t) == ARRAY_BOUND_NOT_COMPUTED)
         e = ArrayType_sizeExpr(t);
       t = ArrayType_elementAsWritten(t);
       break;

@@ -150,6 +150,13 @@ NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e);
 /// \return whether it is a null pointer constant (see Sema_nullPointerKind()).
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e);
 
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return whether it is a null pointer constant, or may be one for Clang, as subc does not compute
+///   a part of it (see Sema_mayBeIntegerConstantExpr()). A warning about what is none is not for
+///   one of those.
+bool Sema_mayBeNullPointerConstant(Sema *s, const Expr *e);
+
 /// \param t A type.
 /// \return whether it is a scalar type: arithmetic, a pointer or a block pointer.
 bool Sema_isScalarType(QualType t);
@@ -1079,6 +1086,16 @@ void Sema_reportUnresolvedOverload(Sema *s, const Expr *e, SMLoc loc);
 /// \param out Receives its value when it is one (may be NULL).
 /// \return whether it is an integer constant expression with a value.
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out);
+
+/// Tell whether Clang may take \p e for an integer constant expression: subc does too, or whether
+/// it is one depends on a part that subc does not compute, whatever the value of the whole is (`1
+/// || strlen("abc")`). A warning about what is no such expression is not for one of those
+/// (SemaConstCheck.c).
+///
+/// \param s The state.
+/// \param e An expression.
+/// \return whether it is one, or may be.
+bool Sema_mayBeIntegerConstantExpr(Sema *s, const Expr *e);
 
 /// Clang's DiagnoseBinOpPrecedence() for the warnings on by default: a comparison as an operand
 /// of `&`, `^` or `|` (`& has lower precedence than ==; == will be evaluated first`, with two
