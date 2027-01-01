@@ -272,32 +272,32 @@ int neverIn(int n) {
 #define REFUSED(e, t) _Static_assert(__builtin_object_size(e, t) | 1, "")
 void refused(int n, int *p, char *q) {
   int variable[n];
-  REFUSED(p, 0); // CHECK: :[[@LINE]]:{{.*}} static assertion expression is not an integral constant
-  REFUSED(p, 3); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(p + 1, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(arr + n, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(&arr[n], 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(n ? arr : arr, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(variable, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED((void *)0, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(g, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED("abc", 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(&"abc", 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(unknown, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(&incomplete, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(later, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(&later, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED((char *)arr + 3, 3); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(full.d, 3); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(gp->b, 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(gp->b + n, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(gp->d, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(((struct Tail *)q)->t[1].d, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(((struct UnionLast *)q)->u.c, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED((char *)&gp->a + 1, 1); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(((struct Flexible *)q)->d, 3); // CHECK-NEXT: :[[@LINE]]:
+  REFUSED(p, 0); // CHECK: :[[@LINE]]:3: {{.*}} static assertion expression is not an integral constant
+  REFUSED(p, 3); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(p + 1, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(arr + n, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(&arr[n], 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(n ? arr : arr, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(variable, 1); // CHECK-NEXT: :[[@LINE]]:11:
+  REFUSED((void *)0, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(g, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED("abc", 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(&"abc", 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(unknown, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(&incomplete, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(later, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(&later, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED((char *)arr + 3, 3); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(full.d, 3); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(gp->b, 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(gp->b + n, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(gp->d, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(((struct Tail *)q)->t[1].d, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(((struct UnionLast *)q)->u.c, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED((char *)&gp->a + 1, 1); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(((struct Flexible *)q)->d, 3); // CHECK-NEXT: :[[@LINE]]:3:
   // Clang has the 16 bytes: a value that is not computed must not be taken for the -1 of a call.
-  REFUSED(allocate(16), 0); // CHECK-NEXT: :[[@LINE]]:
-  REFUSED(((char *)malloc(16) + 1), 0); // CHECK-NEXT: :[[@LINE]]:
+  REFUSED(allocate(16), 0); // CHECK-NEXT: :[[@LINE]]:3:
+  REFUSED(((char *)malloc(16) + 1), 0); // CHECK-NEXT: :[[@LINE]]:3:
 }
 #endif

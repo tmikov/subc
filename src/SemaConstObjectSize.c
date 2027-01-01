@@ -314,8 +314,12 @@ bool SemaConst_unknownBase(const Expr *e, const NodeResult *kids, NodeResult *r)
 
 /// \param t A type (may be NULL).
 /// \param size Receives its size.
+/// \param isVariable Set if it has none because it is known only when the program runs; otherwise
+///   left as it is.
 /// \return whether it has one (Clang's CheckedHandleSizeof()).
-static bool sizeOfObject(QualType t, uint64_t *size) {
+static bool sizeOfObject(QualType t, uint64_t *size, bool *isVariable) {
+  if (t.type && QualType_isComplete(t) && !QualType_hasConstantSize(t))
+    *isVariable = true;
   return t.type && !Sema_isVoidObject(t) && QualType_kind(t) != TY_FUNCTION &&
       SemaConst_elementSize(t, size);
 }
@@ -324,15 +328,16 @@ static bool sizeOfObject(QualType t, uint64_t *size) {
 /// \param size Receives the size of the whole object it is in: of a variable by its first
 ///   declaration, as in Clang (none for that of `extern int a[]; extern int a[4];`), with what the
 ///   initializer of a flexible array member adds to it; of a compound literal.
+/// \param isVariable As for sizeOfObject().
 /// \return whether it is known: not that of a string literal or a function.
-static bool wholeSize(const ConstAddress *a, uint64_t *size) {
+static bool wholeSize(const ConstAddress *a, uint64_t *size, bool *isVariable) {
   if (a->baseKind == CONST_BASE_COMPOUND_LITERAL)
-    return sizeOfObject(a->base.literal->type, size);
+    return sizeOfObject(a->base.literal->type, size, isVariable);
   if (a->baseKind != CONST_BASE_DECL ||
       (a->base.decl->kind != DECL_VAR && a->base.decl->kind != DECL_PARAM))
     return false;
   const Decl *d = a->base.decl;
-  if (!sizeOfObject(d->type, size))
+  if (!sizeOfObject(d->type, size, isVariable))
     return false;
   if (d->kind != DECL_VAR || QualType_kind(d->type) != TY_STRUCT || !Sema_hasFlexibleArray(d->type))
     return true;
@@ -341,7 +346,8 @@ static bool wholeSize(const ConstAddress *a, uint64_t *size) {
   size_t last = RecordType_memberCount(d->type) - 1;
   const Init *slot = init && init->kind == INIT_LIST ? Init_slot(init, last) : NULL;
   uint64_t arraySize;
-  if (!slot || QualType_kind(slot->type) != TY_ARRAY || !sizeOfObject(slot->type, &arraySize))
+  if (!slot || QualType_kind(slot->type) != TY_ARRAY ||
+      !sizeOfObject(slot->type, &arraySize, isVariable))
     return true;
   uint64_t end = RecordType_memberBitOffset(d->type, last) / 8 + arraySize;
   if (end > *size)
@@ -377,15 +383,16 @@ static bool isInTrailingArray(const ConstAddress *a) {
 /// \param type The second argument of the builtin: 0 and 2 ask for the whole object, 1 and 3 for
 ///   the closest part of it, 2 and 3 for the least it can be.
 /// \param end Receives the offset of the end of that from the base of \p a.
+/// \param isVariable As for sizeOfObject().
 /// \return whether it is known.
-static bool endOffset(const ConstAddress *a, unsigned type, uint64_t *end) {
+static bool endOffset(const ConstAddress *a, unsigned type, uint64_t *end, bool *isVariable) {
   bool whole = isWholeObject(a);
   if (!(type & 1) || a->invalid || whole)
-    return (type != 3 || whole) && wholeSize(a, end);
+    return (type != 3 || whole) && wholeSize(a, end, isVariable);
   if (type == 1 && isInTrailingArray(a))
     return false;
   uint64_t size, left;
-  if (!sizeOfObject(ConstAddress_subobjectType(a), &size))
+  if (!sizeOfObject(ConstAddress_subobjectType(a), &size, isVariable))
     return false;
   if (a->mostDerivedIsArrayElement)
     left = a->mostDerivedArraySize <= a->path->index ? 0 : a->mostDerivedArraySize - a->path->index;
@@ -403,6 +410,7 @@ void SemaConst_objectSizeNode(
     NodeResult *r) {
   const NodeResult *type = &kids[0], *address = &kids[1];
   uint64_t size;
+  bool isVariable = false;
   TreeRef operand = {.sort = TREE_EXPR, .node = e->u.call.args[0]};
   SemaConst_noValue(r);
   if (type->hasValue && type->value.kind == CONST_VALUE_INT && ConstValue_isKnown(&type->value) &&
@@ -413,7 +421,7 @@ void SemaConst_objectSizeNode(
       r->hasValue = true;
       if ((int64_t)a->offset < 0)
         size = 0;
-      else if (endOffset(a, t, &size))
+      else if (endOffset(a, t, &size, &isVariable))
         size = (int64_t)size <= (int64_t)a->offset ? 0 : size - a->offset;
       else
         r->hasValue = false;
@@ -429,7 +437,9 @@ void SemaConst_objectSizeNode(
         Sema_hasSideEffects(ev->s, operand, SIDE_EFFECTS_POSSIBLE);
   }
   if (!r->hasValue) {
-    SemaConst_recordFailure(ev, evaluated, e->loc);
+    // That of an array of variable length fails where its size is asked for.
+    SemaConst_recordFailure(
+        ev, evaluated, isVariable ? SemaConst_exprLoc(e->u.call.args[0]) : e->loc);
     return;
   }
   r->ice = ICE_YES;

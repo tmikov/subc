@@ -312,14 +312,29 @@ static void checkLong(
 
 #define OLD "__attribute__((deprecated))"
 
-/// 100,000 uses and more: in one declarator, in one declaration, in many; in lists of parameters in
-/// each other as deep as the parser takes them; in the elements of a range.
+/// 100,000 uses and more: in one declarator, in the specifiers of one, of several and of those that
+/// have uses too, in one declaration, in many; in lists of parameters in each other as deep as the
+/// parser takes them; in the elements of a range.
 static void testMany(void) {
   enum { COUNT = 100000, DEPTH = 125, LISTS = 800, SMALL = 1 << 16, LARGE = 1 << 25 };
   checkLong("in one declarator", "int x = 0", " + A", COUNT, ";", COUNT, LARGE);
   checkLong("in a deprecated one", "int x " OLD " = 0", " + A", COUNT, ";", 0, LARGE);
   checkLong("in one bound", "int x[1", " + A", COUNT, "] " OLD ";", 0, LARGE);
   checkLong("in one list", "int x[] = {0", ", A", COUNT, "};", COUNT, LARGE);
+  checkLong("in specifiers", "__typeof__(1", " + A", COUNT, ") x;", COUNT, LARGE);
+  checkLong("in those of two", "__typeof__(1", " + A", COUNT, ") x, *y;", COUNT, LARGE);
+  checkLong(
+      "and in declarators",
+      "__typeof__(1",
+      " + A",
+      COUNT,
+      ") x[A], y, z[A + A] = {A};",
+      COUNT + 4,
+      LARGE);
+  checkLong(
+      "and in parameters", "__typeof__(1", " + A", COUNT, ") *f(T, T), g(T);", COUNT + 3, LARGE);
+  checkLong(
+      "the first one deprecated", "__typeof__(1", " + A", COUNT, ") x " OLD ", y[A];", 1, LARGE);
   checkLong("in declarators", "T *x", ", *x", COUNT, ";", 1, SMALL);
   checkLong("in declarators with bounds", "int x[1]", ", x[A]", COUNT, ";", COUNT, SMALL);
   checkLong("in declarations", "", "extern T x;\n", COUNT, "", COUNT, SMALL);
