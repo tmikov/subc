@@ -364,7 +364,9 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaExprInternal.h` what they share, `SemaBuiltinInternal.h` the builtin functions, for the files
   that call, fold or declare them; the constant evaluator: `SemaConst.c` the walk (Clang's
   CheckICE() and values, no recursion), `SemaConstUnknown.c` whether a node has a value at all,
-  where one this host cannot compute decides it, `SemaConstAddress.c` lvalues and addresses,
+  where one this host cannot compute decides it, and whether one goes by the size of an array whose
+  bound subc does not compute (`ARRAY_BOUND_NOT_COMPUTED`, in `Type.h`: a variable array but for
+  the warnings), `SemaConstAddress.c` lvalues and addresses,
   `SemaConstRead.c` the reads of constant objects, compound literals and strings (the initializer of
   a compound literal is evaluated once in each `ConstMode`, as Clang evaluates it with what reads
   it),
