@@ -546,16 +546,16 @@ static bool isPastCompleteObject(const ConstAddress *a) {
 }
 
 /// \param a An address.
-/// \return whether its base is an object of an array type of size zero or of unknown bound
-///   (Clang's isZeroSized()).
+/// \return whether its base is an object of an array type of size zero, of unknown bound or of
+///   variable length, whose size is zero in Clang (its isZeroSized()).
 static bool isZeroSized(const ConstAddress *a) {
   if (a->baseKind != CONST_BASE_DECL || a->base.decl->kind != DECL_VAR)
     return false;
   QualType t = a->baseType;
   if (QualType_kind(t) != TY_ARRAY)
     return false;
-  return !QualType_isComplete(t) ||
-      (QualType_hasConstantSize(t) && !QualType_isTooLarge(t) && QualType_sizeOf(t) == 0);
+  return !QualType_isComplete(t) || !QualType_hasConstantSize(t) ||
+      (!QualType_isTooLarge(t) && QualType_sizeOf(t) == 0);
 }
 
 /// Record a failed comparison of different bases, with the operands its text prints.

@@ -137,13 +137,16 @@ static const Expr *unusedPart(const Expr *e) {
 /// \param s The state.
 /// \param loc A location.
 /// \return whether \p loc comes out of an invocation, as written in a file, of the macro
-///   UNREFERENCED_PARAMETER of the Windows headers, whose `(P)` hides that a parameter is not used.
+///   UNREFERENCED_PARAMETER of the Windows headers, whose `(P)` hides that a parameter is not used;
+///   or perhaps, from too many expansions.
 static bool isUnreferencedParameter(Sema *s, SMLoc loc) {
   static const char kName[] = "UNREFERENCED_PARAMETER";
   const size_t length = sizeof(kName) - 1;
   if (!Sema_isInMacro(s, loc))
     return false;
-  SMLoc name = SourceMgr_getExpansionLoc(s->sm, loc);
+  SMLoc name = Sema_getExpansionLoc(s, loc);
+  if (!name)
+    return true;
   char next = strncmp(name, kName, length) == 0 ? name[length] : '_';
   return !(
       (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') ||

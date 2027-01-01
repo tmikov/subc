@@ -603,12 +603,15 @@ static ExprOp exchanged(ExprOp op) {
 ///
 /// \param s The state.
 /// \param loc A location.
-/// \return its name; NULL if \p loc is in no expansion.
+/// \return its name; NULL if \p loc is in no expansion. Of what is in the arguments of too many
+///   macros in each other, one of those.
 static const UniqString *innermostMacro(Sema *s, SMLoc loc) {
   SourceExpansionInfo info, origin, invocation;
   if (!SourceMgr_getExpansionInfo(s->sm, loc, &info))
     return NULL;
-  while (info.isArgument && SourceMgr_getExpansionInfo(s->sm, info.originLoc, &origin)) {
+  for (unsigned depth = 0; info.isArgument && depth < SEMA_MAX_EXPANSION_DEPTH &&
+       SourceMgr_getExpansionInfo(s->sm, info.originLoc, &origin);
+       ++depth) {
     // An argument written with the invocation itself, in one replacement list or in one argument,
     // is of no further macro.
     if (SourceMgr_getExpansionInfo(s->sm, info.invocationLoc, &invocation) &&

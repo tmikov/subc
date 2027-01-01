@@ -78,26 +78,6 @@ void Sema_warnDanglingElse(Sema *s, SMLoc elseLoc) {
 // ---------------------------------------------------------------------------------------------
 // Empty bodies
 
-/// The most macro expansions in each other that a token of an empty body is looked for through.
-/// With a loop at every depth of a deep nest, the steps would grow as the square of the depth.
-#define MAX_EXPANSION_DEPTH 100
-
-/// SourceMgr_getExpansionLoc() in a bounded number of steps.
-///
-/// \param s The state.
-/// \param loc A token.
-/// \return where the outermost macro it comes from is invoked, or \p loc if there is none; NULL if
-///   it is in more than MAX_EXPANSION_DEPTH expansions.
-static SMLoc getExpansionLoc(const Sema *s, SMLoc loc) {
-  SourceExpansionInfo info;
-  for (unsigned depth = 0; SourceMgr_getExpansionInfo(s->sm, loc, &info); ++depth) {
-    if (depth == MAX_EXPANSION_DEPTH)
-      return NULL;
-    loc = info.invocationLoc;
-  }
-  return loc;
-}
-
 /// Find the line a token is on, as Clang has it: of one that is the first thing after a `\` at the
 /// end of a line, that is where the `\` is.
 ///
@@ -137,7 +117,7 @@ static bool isEmptyBody(const Sema *s, SMLoc before, const Stmt *body) {
     return false;
   SourceBufferLineInfo beforeLine, semiLine;
   size_t column;
-  return getTokenLine(s, getExpansionLoc(s, before), &beforeLine, &column) &&
+  return getTokenLine(s, Sema_getExpansionLoc(s, before), &beforeLine, &column) &&
       getTokenLine(s, SourceMgr_getSpellingLoc(s->sm, body->range.start), &semiLine, &column) &&
       beforeLine.logicalLineNo == semiLine.physicalLineNo + 1;
 }
@@ -173,7 +153,7 @@ void Sema_warnEmptyBody(Sema *s, const Stmt *stmt) {
 /// \return false if it is nowhere, or in too many expansions.
 static bool getStartColumn(const Sema *s, const Stmt *stmt, size_t *column) {
   SourceBufferLineInfo line;
-  return getTokenLine(s, getExpansionLoc(s, stmt->range.start), &line, column);
+  return getTokenLine(s, Sema_getExpansionLoc(s, stmt->range.start), &line, column);
 }
 
 void Sema_warnEmptyLoopBody(Sema *s, const Stmt *loop, const Stmt *next) {

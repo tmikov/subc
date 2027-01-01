@@ -33,6 +33,16 @@ bool Sema_isInMacro(Sema *s, SMLoc loc) {
   return SourceMgr_getExpansionInfo(s->sm, loc, &info);
 }
 
+SMLoc Sema_getExpansionLoc(const Sema *s, SMLoc loc) {
+  SourceExpansionInfo info;
+  for (unsigned depth = 0; SourceMgr_getExpansionInfo(s->sm, loc, &info); ++depth) {
+    if (depth == SEMA_MAX_EXPANSION_DEPTH)
+      return NULL;
+    loc = info.invocationLoc;
+  }
+  return loc;
+}
+
 bool Sema_isInMacroBody(Sema *s, SMLoc loc) {
   SourceExpansionInfo info;
   return SourceMgr_getExpansionInfo(s->sm, loc, &info) && !info.isArgument;
@@ -290,7 +300,7 @@ static const Expr *integerLiteral(const Expr *e) {
 void Sema_warnCondition(Sema *s, const Expr *cond) {
   if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
     return;
-  const Expr *e = Expr_ignoreParenImpCasts(cond);
+  const Expr *e = Sema_ignoreParenImpCasts(cond);
   // A floating literal, or its negation, that is not 0 or 1 changes value as a boolean.
   const Expr *lit = e;
   bool negative = false;

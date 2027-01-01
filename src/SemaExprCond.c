@@ -52,16 +52,16 @@ static bool isObjectOrIncomplete(QualType t) {
   return QualType_kind(t) != TY_FUNCTION;
 }
 
-/// The type of the conditional operator on two operands converted by
-/// Sema_usualUnaryConversion() (C11 6.5.15p3-6, as Clang's CheckConditionalOperands() decides
-/// it in C), converting them to it: arithmetic operands, the usual arithmetic conversions; the
-/// same structure or union; `void` on either side (on one side Clang's extension `C99 forbids
-/// conditional expressions with only one void side` at the other operand); a null pointer
-/// constant and a pointer, the pointer's type; a pointer to `void` and an object pointer, `void *`
-/// with the qualifiers of both; two pointers, their composite (see pointerComposite()); a block
-/// pointer and `void *`, `void *`; a pointer and an integer, the pointer with the warning
-/// `pointer/integer type mismatch in conditional expression ('T' and 'U')`; anything else
-/// `incompatible operand types ('T' and 'U')`.
+/// The type of the conditional operator on two operands converted by Sema_usualUnaryConversion()
+/// (C11 6.5.15p3-6, as Clang's CheckConditionalOperands() decides it in C), converting them to it:
+/// arithmetic operands, the usual arithmetic conversions; the same structure, union or (GNU, as in
+/// Clang) incomplete enumeration; `void` on either side (on one side Clang's extension `C99 forbids
+/// conditional expressions with only one void side` at the other operand); a null pointer constant
+/// and a pointer, the pointer's type; a pointer to `void` and an object pointer, `void *` with the
+/// qualifiers of both; two pointers, their composite (see pointerComposite()); a block pointer and
+/// `void *`, `void *`; a pointer and an integer, the pointer with the warning `pointer/integer type
+/// mismatch in conditional expression ('T' and 'U')`; anything else `incompatible operand types
+/// ('T' and 'U')`.
 ///
 /// \param s The state.
 /// \param questionLoc The `?`.
@@ -79,7 +79,8 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
     Sema_convertScalar(s, rhs, *type);
     return true;
   }
-  if ((lk == TY_STRUCT || lk == TY_UNION) &&
+  // An enumeration that comes here is incomplete.
+  if ((lk == TY_STRUCT || lk == TY_UNION || lk == TY_ENUM) &&
       QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt))) {
     *type = TypeTable_commonType(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
     return true;

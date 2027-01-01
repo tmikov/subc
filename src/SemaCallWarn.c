@@ -333,11 +333,11 @@ static bool isCallMeant(const Expr *e, NullPointerKind null) {
 /// \param s The state.
 /// \param loc A location.
 /// \return whether it is in the replacement list of a macro, also of one in an argument of
-///   another.
+///   another; or perhaps, in the arguments of too many.
 static bool isInAnyMacroBody(const Sema *s, SMLoc loc) {
   SourceExpansionInfo info;
-  while (SourceMgr_getExpansionInfo(s->sm, loc, &info)) {
-    if (!info.isArgument)
+  for (unsigned depth = 0; SourceMgr_getExpansionInfo(s->sm, loc, &info); ++depth) {
+    if (!info.isArgument || depth == SEMA_MAX_EXPANSION_DEPTH)
       return true;
     loc = info.originLoc;
   }

@@ -169,6 +169,45 @@ static void testLong(void) {
   TEST_PASS();
 }
 
+/// Parse tests of a pointer parameter that is never null, the argument of macros in each other, and
+/// check the number of warnings and the time.
+///
+/// \param depth The number of macros.
+/// \param each Whether each tests the argument in its replacement list; if not, the test is the
+///   argument, and the only one.
+/// \param warnings The number of warnings, each with a note.
+static void checkNest(int depth, bool each, size_t warnings) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_appendSprintf(&src, "#define M1(x) %sx\n", each ? "!" : "");
+  for (int k = 2; k <= depth; ++k)
+    StringBuffer_appendSprintf(&src, "#define M%d(x) M%d(x)%s\n", k, k - 1, each ? " + !x" : "");
+  StringBuffer_appendSprintf(
+      &src, NONNULL "int f(int *p) {\nreturn M%d(%sp); }", depth, each ? "" : "!");
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+  clock_t before = clock();
+  ParserFixture_parse(&f);
+  double seconds = (double)(clock() - before) / CLOCKS_PER_SEC;
+  size_t given = TestSourceMgr_getDiagnosticCount(&f.pp.tsm);
+  printf("  an argument of %d macros in each other: %zu, %.3f s\n", depth, given, seconds);
+  TEST_ASSERT(!SourceMgr_hasErrors(&f.pp.tsm.sm), "no errors");
+  TEST_ASSERT(given == 2 * warnings, "the warnings through as many macros as said");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(3), "the time is linear");
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// Whether a test comes from the replacement list of a macro, where nothing is said of it, is
+/// looked for through the arguments of 100 expansions; of one in more nothing is said.
+static void testNest(void) {
+  checkNest(1, false, 1);
+  checkNest(100, false, 1);
+  checkNest(101, false, 0);
+  checkNest(20000, true, 0);
+  TEST_PASS();
+}
+
 /// Run the tests.
 ///
 /// \return 0 if they pass.
@@ -177,5 +216,6 @@ int test_sema_call_warn_main(void) {
   testUnknown();
   testBlocks();
   testLong();
+  testNest();
   return 0;
 }

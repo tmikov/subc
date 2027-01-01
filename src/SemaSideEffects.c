@@ -51,7 +51,7 @@ static bool callsPureFunction(const Expr *call) {
 /// \return what the search makes of it.
 static Verdict lookAtExpr(const Search *st, const Expr *e) {
   bool possible = st->which == SIDE_EFFECTS_POSSIBLE;
-  if (!possible && Sema_isInMacro(st->s, e->loc))
+  if (!possible && Sema_isInMacro(st->s, Sema_exprLoc(e)))
     return VERDICT_NONE;
   switch (e->kind) {
   case EXPR_ASSIGN:

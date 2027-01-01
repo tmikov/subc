@@ -270,10 +270,35 @@ static void testBuiltAgain(void) {
   TEST_PASS();
 }
 
+/// A truth value compared with the argument of 20,000 macros in each other, in each of them: which
+/// macro names the constant is looked for through a limited number.
+static void testNest(void) {
+  enum { DEPTH = 20000 };
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define M1(x) ((i < 5) > x)\n");
+  for (int k = 2; k <= DEPTH; ++k)
+    StringBuffer_appendSprintf(&src, "#define M%d(x) M%d(x) + ((i < 5) > x)\n", k, k - 1);
+  StringBuffer_appendSprintf(&src, "int f(int i) { return M%d(1); }", DEPTH);
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+  clock_t before = clock();
+  ParserFixture_parse(&f);
+  double seconds = (double)(clock() - before) / CLOCKS_PER_SEC;
+  printf("  an argument of %d macros in each other: %.3f s\n", DEPTH, seconds);
+  // Clang says nothing of a constant from a macro.
+  ParserFixture_expectDiags(&f, "");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(3), "the time is linear");
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+  TEST_PASS();
+}
+
 int test_sema_compare_warn_main(void) {
   testTargets();
   testUnknown();
   testBuiltAgain();
   testLong();
+  testNest();
   return 0;
 }

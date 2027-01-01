@@ -1307,6 +1307,18 @@ void Sema_warnWithNotes(
 ///   SemaExprWarn.c).
 bool Sema_isInMacro(Sema *s, SMLoc loc);
 
+/// The most macro expansions in each other that a warning looks for the origin of a token through.
+/// With a statement at every depth of a deep nest, the steps would grow as the square of the depth.
+#define SEMA_MAX_EXPANSION_DEPTH 100
+
+/// SourceMgr_getExpansionLoc() in a bounded number of steps (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param loc A token.
+/// \return where the outermost macro it comes from is invoked, or \p loc if there is none; NULL if
+///   it is in more than SEMA_MAX_EXPANSION_DEPTH expansions.
+SMLoc Sema_getExpansionLoc(const Sema *s, SMLoc loc);
+
 /// \param s The state.
 /// \param loc A location.
 /// \return whether \p loc comes from the replacement list of a macro, not from one of its arguments

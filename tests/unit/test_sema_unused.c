@@ -108,8 +108,46 @@ static void testLong(void) {
   TEST_PASS();
 }
 
+/// Parse the argument of macros in each other as a statement in parentheses in each of them, and
+/// check the number of warnings and the time.
+///
+/// \param depth The number of macros.
+/// \param each Whether each has the statement; if not, the innermost one has the only one.
+/// \param warnings The number of warnings.
+static void checkNest(int depth, bool each, size_t warnings) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define M1(x) (x);\n");
+  for (int k = 2; k <= depth; ++k)
+    StringBuffer_appendSprintf(&src, "#define M%d(x) M%d(x) %s\n", k, k - 1, each ? "(x);" : "");
+  StringBuffer_appendSprintf(&src, "int i; void f(void) { M%d(i) }", depth);
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+  clock_t before = clock();
+  ParserFixture_parse(&f);
+  double seconds = (double)(clock() - before) / CLOCKS_PER_SEC;
+  size_t given = TestSourceMgr_getDiagnosticCount(&f.pp.tsm);
+  printf("  %d macros in each other: %zu warnings, %.3f s\n", depth, given, seconds);
+  TEST_ASSERT(!SourceMgr_hasErrors(&f.pp.tsm.sm), "no errors");
+  TEST_ASSERT(given == warnings, "the warnings through as many macros as said");
+  TEST_ASSERT(seconds < TEST_MAX_SECONDS(3), "the time is linear");
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// Whether the outermost macro that a parenthesized name comes from is UNREFERENCED_PARAMETER is
+/// looked for through 100 expansions; of one in more nothing is said.
+static void testNest(void) {
+  checkNest(1, false, 1);
+  checkNest(100, false, 1);
+  checkNest(101, false, 0);
+  checkNest(20000, true, 100);
+  TEST_PASS();
+}
+
 int test_sema_unused_main(void) {
   testTargets();
   testLong();
+  testNest();
   return 0;
 }

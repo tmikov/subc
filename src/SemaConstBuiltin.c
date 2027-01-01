@@ -67,7 +67,8 @@ unknownResult(Evaluation *ev, const Expr *e, bool evaluated, QualType cause, Nod
 /// \param a An address with a base.
 /// \return the alignment Clang knows its base has (its getBaseAlignment()): of a declaration,
 ///   its `aligned` or `_Alignas` if it has one, else its type's, raised to 16 for an array of 16
-///   bytes or more on x86-64 (the target's large-array alignment); of a literal, its type's.
+///   bytes or more, or of variable length, on x86-64 (the target's large-array alignment); of a
+///   literal, its type's.
 static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
   QualType t = a->baseType;
   if (a->baseKind == CONST_BASE_DECL) {
@@ -78,9 +79,11 @@ static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
     if (QualType_kind(t) == TY_FUNCTION || !QualType_isComplete(t))
       return 1;
     uint64_t align = QualType_alignOf(t);
-    if (QualType_kind(t) == TY_ARRAY && TypeTable_target(tt)->arch == TARGET_ARCH_X86_64 &&
-        QualType_hasConstantSize(t) && !QualType_isTooLarge(t) && QualType_sizeOf(t) >= 16 &&
-        align < 16)
+    if (QualType_kind(t) != TY_ARRAY || TypeTable_target(tt)->arch != TARGET_ARCH_X86_64)
+      return align;
+    bool isLarge =
+        !QualType_hasConstantSize(t) || (!QualType_isTooLarge(t) && QualType_sizeOf(t) >= 16);
+    if (isLarge && align < 16)
       align = 16;
     return align;
   }
