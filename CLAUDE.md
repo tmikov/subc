@@ -8,8 +8,9 @@ definitions, arrays of variable length), statements and the whole expression gra
 (Clang's builtins, constant expressions, static initializers), with Clang's diagnostics and what it
 leaves of an expression or a statement with an error. Of GNU C, `asm`, statement expressions, ranges
 of `case`, `&&label` and the `goto` to it, `__label__` and the attributes `naked` and `musttail` are
-`not supported yet` (an error); of Clang's warnings that are on by default, those about `nonnull`
-are missing. No code is generated.
+`not supported yet` (an error); of Clang's warnings that are on by default, those about format
+strings, the arguments of library calls (`memset`, `abs`, `free`, buffer sizes), packed members and
+the alignment of arguments are missing (dz 01a2ce03-5d6f has the list). No code is generated.
 
 ## Working directory
 
@@ -295,8 +296,10 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaAttr.c` what attributes give
   declarations, `SemaAttrCheck.c` what any of them can be on and the number of their arguments,
   `SemaAttrEntity.c` those that say how an object or a function is linked, called or generated
-  (`alias`, `section`, `weak`, `cleanup`, `pure`), `SemaAttrTag.c` those of structures, unions and
-  enumerations, `SemaAttrStmt.c` those of statements, `SemaAttrInternal.h` what they share,
+  (`alias`, `section`, `weak`, `cleanup`, `pure`), `SemaAttrCall.c` `nonnull` and `sentinel`, kept
+  as numbers, and what a later declaration has of them and of `returns_nonnull` from the earlier
+  ones, `SemaAttrTag.c` those of structures, unions and enumerations, `SemaAttrStmt.c` those of
+  statements, `SemaAttrInternal.h` what they share,
   `SemaTag.c` tags, `SemaField.c` the members of structures and unions and their
   layout at the closing brace, `SemaEnum.c` enumeration constants and their types, and the bits of
   one with `flag_enum`,
@@ -304,10 +307,13 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaStaticAssert.c` `_Static_assert`; the statements: `Stmt` (`Stmt.h`, `Stmt.c`: the statements
   of a body, nodes sized by kind in the arena of expressions, and the walk over them without
   recursion), `SemaStmt.c` (`SemaStmt.h`) the end of a full expression, used or not, conditions,
-  `return`, `break` and `continue`, `SemaStmtWarn.c` Clang's warnings about how a statement is
-  written: an assignment as a condition, `==` in extra parentheses, a `;` as a body on the line of
-  the `)`, a dangling `else`, a `switch` on a truth value (all given at once), `SemaSwitch.c` what a
-  `switch` selects by, the constants of its `case`s, those there twice, and Clang's warnings about
+  `return`, `break` and `continue`, `SemaReturnAddress.c` Clang's warning about the address of a
+  local object returned, also through the initializers of constant locals (`Decl::u.var.addresses`,
+  found once, when such an object is declared), `SemaStmtWarn.c` Clang's warnings about how a
+  statement is written: an assignment as a condition, `==` in extra parentheses, a `;` as a body
+  on the line of the `)`, a dangling `else`, a `switch` on a truth value (all given at once),
+  `SemaSwitch.c` what a `switch` selects by, the constants of its `case`s, those there twice, and
+  Clang's warnings about
   those that do not go with it and the constants of an enumeration without one (all given at once),
   `SemaLabel.c` the labels of a function body, which are in no scope (`Ident::label`), `SemaJump.c`
   the jumps of a body into the scope of an object or a typedef name of variably modified type, or of
@@ -322,13 +328,18 @@ cmake --build cmake-build-debug --target gen-templates
   trees of `Expr` (`Expr.h`, `Expr.c`, nodes sized by kind in the arena, implicit conversions as
   nodes; `ExprPrint.c` prints them as Clang's StmtPrinter, for diagnostics and type spellings):
   `SemaExpr.c` (declared in `SemaExpr.h`) literals and unary operators, `SemaExprTrait.c` `sizeof`
-  and `_Alignof`, and Clang's warnings about the `sizeof` of an array that is a pointer,
+  and `_Alignof`, and Clang's warnings about the `sizeof` of an array that is a pointer and about
+  one `sizeof` divided by another,
   `SemaExprBinary.c` the binary operators, `SemaExprCond.c` the conditional operator,
   `SemaExprRef.c` identifiers, string literals, subscripts, members, `&`, `*`, `++`, `--`,
-  `SemaExprCall.c` calls, `SemaOverload.c` `overloadable` sets, `SemaExprAssign.c` the one
+  `SemaExprCall.c` calls, `SemaCallWarn.c` Clang's warnings by what a function says of its
+  arguments and its value (`nonnull`, `returns_nonnull`, `sentinel`, `[static N]`), and about
+  comparing what is never null, `SemaOverload.c` `overloadable` sets, `SemaExprAssign.c` the one
   assignment conversion of `=`, initializers and arguments, `SemaExprLvalue.c` modifiable lvalues,
   `SemaConvert.c` casts and the conversions of operands, `SemaExprConv.c` Clang's warnings about
-  converted values and array bounds, `SemaExprWarn.c` Clang's warnings about operators,
+  converted values and array bounds, and its error for an operand of `?:` that is an incomplete
+  structure or union (at the end of the full expression), `SemaExprWarn.c` Clang's warnings about
+  operators and the null pointers they read or write through,
   `SemaCompareWarn.c` those about comparisons that are always true or false, and whether two
   operands are the same,
   `SemaUnused.c` Clang's warnings about a value that nothing uses, of a statement or of the left
@@ -343,7 +354,8 @@ cmake --build cmake-build-debug --target gen-templates
   the warnings about what a function does when it runs, which wait for the closing brace of its body
   and are given there but for those about what control never comes to (`SemaFlow.h`; all of them
   after an error), and what Clang gives when it builds the operand of a `sizeof` or `typeof` a
-  second time, `SemaRecovery.c` the nodes of expressions with an error (Clang's RecoveryExpr) and
+  second time (a warning given at once is repeated only if it goes through `Sema_reportRepeated()`),
+  `SemaRecovery.c` the nodes of expressions with an error (Clang's RecoveryExpr) and
   operators over an operand that is not checked, `SemaTypo.c` Clang's typo correction, and that of
   the name a statement starts with, `SemaBuiltin.c` the builtins sema folds or checks, `_Generic`,
   `__builtin_choose_expr`, `__builtin_offsetof`, `SemaBuiltinTable.c` the table of Clang 18's
