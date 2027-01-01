@@ -27,6 +27,7 @@ static size_t payloadSize(StmtKind kind) {
   case STMT_SWITCH:
     return sizeof(s->u.switchOn);
   case STMT_WHILE:
+    return offsetof(Stmt, u.loop.whileLoc) - offsetof(Stmt, u);
   case STMT_DO:
     return sizeof(s->u.loop);
   case STMT_CASE:
@@ -56,6 +57,10 @@ Stmt *Stmt_create(BumpAlloc *alloc, StmtKind kind, SMRange range) {
   s->kind = kind;
   s->range = range;
   return s;
+}
+
+Stmt *Stmt_whileOrForBody(const Stmt *s) {
+  return s->kind == STMT_WHILE ? s->u.loop.body : s->kind == STMT_FOR ? s->u.forLoop.body : NULL;
 }
 
 void Stmt_noteErrors(Stmt *s) {

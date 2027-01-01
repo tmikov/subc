@@ -1,7 +1,7 @@
 /// \file test_const_address.c
 /// Unit tests for the address constants of the constant evaluator (ConstAddress.h and its
 /// operations in ConstValue.h), on x86_64-linux-gnu: the offsets and paths of members (through
-/// anonymous members), of elements of arrays of records, a bit-field refused, an array of unknown
+/// anonymous members), of elements of arrays of records, of a bit-field, an array of unknown
 /// bound; pointer arithmetic in and out of the bounds of arrays and of non-array objects, and on
 /// null pointers; differences of pointers; comparisons, decided or not, with the operands their
 /// problems print; the texts of addresses as Clang's notes print them; truth values; which
@@ -72,8 +72,8 @@ static QualType typeOf(ParserFixture *f, const char *name) {
 }
 
 /// The members of a structure through an anonymous member, and the elements of an array of
-/// records, add their offsets and their entries; a bit-field has no address; the decay of a
-/// flexible array member is not supported.
+/// records, add their offsets and their entries, and so does a bit-field, for a read of it; the
+/// decay of a flexible array member is not supported.
 static void testMembers(void) {
   ParserFixture f;
   start(&f);
@@ -104,7 +104,7 @@ static void testMembers(void) {
 
   a = addressOf(&f, "s");
   ConstAddress_member(alloc, &a, sType, 5, &d);
-  TEST_ASSERT(!d.hasValue && d.problem == CONST_PROBLEM_NONE, "a bit-field is refused");
+  TEST_ASSERT(d.hasValue && a.offset == 64 && !a.invalid, "a bit-field at the byte it starts in");
 
   a = addressOf(&f, "s");
   ConstAddress_member(alloc, &a, sType, 6, &d);

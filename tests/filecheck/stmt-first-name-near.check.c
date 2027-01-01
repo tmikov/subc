@@ -14,6 +14,8 @@ void f28(void) { int countr; countrr; countrr; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: 'countr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:39: error: use of undeclared identifier 'countrr'; did you mean 'countr'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:22: note: 'countr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:30: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:39: warning: expression result unused{{$}}
 void f29(void) { int countr; qqqqqq + countrs; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: use of undeclared identifier 'qqqqqq'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: use of undeclared identifier 'countrs'; did you mean 'countr'?{{$}}
@@ -45,12 +47,14 @@ void f37(void) { int doubxy; doublf int; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: 'doubxy' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:36: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:37: warning: declaration does not declare anything{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:30: warning: expression result unused{{$}}
 void f38(void) { int bcdefh(int); int bcdexy; bcdefg = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: error: use of undeclared identifier 'bcdefg'; did you mean 'bcdexy'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: note: 'bcdexy' declared here{{$}}
 void f39(void) { int doubxy; doublf + 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: use of undeclared identifier 'doublf'; did you mean 'doubxy'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: 'doubxy' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: warning: expression result unused{{$}}
 void f40(void) { int chaxy; chars = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: use of undeclared identifier 'chars'{{$}}
 void f41(void) { int chaxy; chars + 1; }

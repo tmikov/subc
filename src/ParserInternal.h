@@ -18,6 +18,7 @@
 
 #include "CompilerSupport.h"
 #include "Parser.h"
+#include "SemaAvailability.h"
 #include "SemaExpr.h"
 
 #include <assert.h>
@@ -309,6 +310,14 @@ void Parser_restoreDepths(Parser *p, BracketDepths depths);
 /// \return whether \p tok is an identifier that names a type here: a typedef name.
 bool Parser_isTypeIdentifier(Parser *p, const CToken *tok);
 
+/// Report the use of a typedef name (see Sema_checkAvailability()), once, where Clang looks it up
+/// first: that may be before the specifiers it is one of are parsed, at the start of a statement or
+/// after a declarator.
+///
+/// \param p The parser.
+/// \param tok A token; nothing for one that is not a typedef name here.
+void Parser_useTypeName(Parser *p, const CToken *tok);
+
 /// \param p The parser.
 /// \param tok A token.
 /// \return whether \p tok can start a type name: a type specifier or qualifier keyword, or a
@@ -426,7 +435,8 @@ void Parser_parseDeclarationList(Parser *p, DeclChunk *c);
 /// \param p The parser.
 /// \param ds The specifiers.
 /// \param d The declarator, whose first derivation is a function.
-void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d);
+/// \param uses What the declaration uses, which is given before the body.
+void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d, DeclUses *uses);
 
 /// Expect the `;` that ends a declaration, as Clang's ExpectAndConsumeSemi() does: a `)` or `]`
 /// right before it is `extraneous ')' before ';'` and both are consumed; a `:` or `,` instead of
@@ -547,10 +557,10 @@ bool Parser_isAttributeStart(Parser *p);
 
 /// Parse GNU attribute lists, `__attribute__((...))`, as many as follow one another (Clang's
 /// ParseGNUAttributes()), and append their attributes to \p list, in order. Each attribute is
-/// an identifier or a keyword, with or without arguments; commas may be repeated. Those subc acts
-/// on have their arguments parsed: `mode` an identifier, then expressions; `deprecated` string
-/// literals; the others expressions (a string literal alone is not parsed as one); the
-/// arguments of the others are skipped as balanced tokens. One that subc rejects is reported
+/// an identifier or a keyword, with or without arguments; commas may be repeated. The arguments are
+/// parsed and kept, all of them, each as what the table has it (see AttrInfo): an identifier, as
+/// that of `mode`; a string literal, as those of `deprecated`; an expression. Those of a few are
+/// skipped as balanced tokens (ATTR_FLAG_SKIP_ARGS). One that subc rejects is reported
 /// here (see ATTR_REJECT). Clang's syntax errors: `expected '(' after 'attribute'` and `expected
 /// '(' after '('` at the end of the previous token, after which the rest is skipped to the next
 /// `)` (not past a `;`) and no more attributes are parsed; `expected ')'` at the end of the

@@ -86,7 +86,7 @@ void undeclared(int);
 enum { L = __builtin_offsetof(struct T, none[lateName]) };
 FILL(16)
 
-// What a declaration takes from an attribute of the one before. Clang warns about the use, too.
+// What a declaration takes from an attribute of the one before: here the message of the warning.
 extern int old __attribute__((deprecated("use " "new")));
 FILL(17)
 extern int old;
@@ -115,6 +115,8 @@ int *useOld = &old;
 // CHECK-NEXT: {{.*}}.c:83:6: error: conflicting types for 'undeclared'
 // CHECK-NEXT: {{.*}}.c:80:19: note: previous implicit declaration is here
 // CHECK-NEXT: {{.*}}.c:86:12: error: no member named 'none' in 'T'
+// CHECK-NEXT: {{.*}}.c:94:16: warning: 'old' is deprecated: use new
+// CHECK-NEXT: {{.*}}.c:90:31: note: 'old' has been explicitly marked deprecated here
 // CHECK-NEXT: {{.*}}.c:86:46: error: use of undeclared identifier 'lateName'
 // CHECK-NEXT: var n '_Atomic(int)' external tentative 16:13 size=4 align=4
 // CHECK-NEXT: var q 'int (*)[n]' extern external invalid 17:14 size=8 align=8

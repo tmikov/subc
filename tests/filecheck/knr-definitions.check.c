@@ -252,7 +252,8 @@ int g02(a, b) int a = {1}; int b; { return b; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:12: error: parameter 'b' was not declared, defaults to 'int'; ISO C99 and later do not support implicit int{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:25: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:35: error: expected identifier or '('{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:24: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:35: error: expected identifier or '('{{$}}
 int g03(a, b) int a b; int b; { return a + b + nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ';' at end of declaration{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: error: use of undeclared identifier 'nope'{{$}}
@@ -349,7 +350,7 @@ int (*i10)(a);
 int i11(T) int T; { return 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: error: redefinition of 'T' as different kind of symbol{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-345]]:23: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-346]]:23: note: previous definition is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:19: error: expected identifier or '('{{$}}
 int (*i12(a))(b) int a; { return nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:15: error: a parameter list without types is only allowed in a function definition{{$}}

@@ -30,8 +30,17 @@ add_executable(all_tests
     test_sema_block_decl.c
     test_sema_switch.c
     test_sema_fallthrough.c
+    test_flow_points.c
     test_sema_flow.c
     test_sema_flow_cond.c
+    test_sema_call_warn.c
+    test_sema_return_address.c
+    test_sema_unused.c
+    test_sema_stmt_warn.c
+    test_sema_compare_warn.c
+    test_sema_sequence.c
+    test_sema_waiting.c
+    test_sema_warned_value.c
     test_sema_jump.c
     test_sema_init.c
     test_sema_recovery.c
@@ -112,6 +121,7 @@ add_executable(all_tests
     test_parse_atomic.c
     test_body_expr.c
     test_sema_attr.c
+    test_sema_availability.c
     test_sema_knr.c
     test_parse_body_errors.c
     test_parse_stmt.c
@@ -207,6 +217,7 @@ add_test(NAME tree COMMAND all_tests tree)
 add_test(NAME tree_dump COMMAND all_tests tree_dump)
 add_test(NAME body_expr COMMAND all_tests body_expr)
 add_test(NAME sema_attr COMMAND all_tests sema_attr)
+add_test(NAME sema_availability COMMAND all_tests sema_availability)
 add_test(NAME sema_knr COMMAND all_tests sema_knr)
 add_test(NAME parse_body_errors COMMAND all_tests parse_body_errors)
 add_test(NAME parse_stmt COMMAND all_tests parse_stmt)
@@ -223,8 +234,17 @@ add_test(NAME sema_atomic COMMAND all_tests sema_atomic)
 add_test(NAME sema_block_decl COMMAND all_tests sema_block_decl)
 add_test(NAME sema_switch COMMAND all_tests sema_switch)
 add_test(NAME sema_fallthrough COMMAND all_tests sema_fallthrough)
+add_test(NAME flow_points COMMAND all_tests flow_points)
 add_test(NAME sema_flow COMMAND all_tests sema_flow)
 add_test(NAME sema_flow_cond COMMAND all_tests sema_flow_cond)
+add_test(NAME sema_call_warn COMMAND all_tests sema_call_warn)
+add_test(NAME sema_return_address COMMAND all_tests sema_return_address)
+add_test(NAME sema_unused COMMAND all_tests sema_unused)
+add_test(NAME sema_stmt_warn COMMAND all_tests sema_stmt_warn)
+add_test(NAME sema_compare_warn COMMAND all_tests sema_compare_warn)
+add_test(NAME sema_sequence COMMAND all_tests sema_sequence)
+add_test(NAME sema_waiting COMMAND all_tests sema_waiting)
+add_test(NAME sema_warned_value COMMAND all_tests sema_warned_value)
 add_test(NAME sema_jump COMMAND all_tests sema_jump)
 add_test(NAME sema_init COMMAND all_tests sema_init)
 add_test(NAME sema_recovery COMMAND all_tests sema_recovery)

@@ -52,16 +52,16 @@ static bool isObjectOrIncomplete(QualType t) {
   return QualType_kind(t) != TY_FUNCTION;
 }
 
-/// The type of the conditional operator on two operands converted by
-/// Sema_usualUnaryConversion() (C11 6.5.15p3-6, as Clang's CheckConditionalOperands() decides
-/// it in C), converting them to it: arithmetic operands, the usual arithmetic conversions; the
-/// same structure or union; `void` on either side (on one side Clang's extension `C99 forbids
-/// conditional expressions with only one void side` at the other operand); a null pointer
-/// constant and a pointer, the pointer's type; a pointer to `void` and an object pointer, `void *`
-/// with the qualifiers of both; two pointers, their composite (see pointerComposite()); a block
-/// pointer and `void *`, `void *`; a pointer and an integer, the pointer with the warning
-/// `pointer/integer type mismatch in conditional expression ('T' and 'U')`; anything else
-/// `incompatible operand types ('T' and 'U')`.
+/// The type of the conditional operator on two operands converted by Sema_usualUnaryConversion()
+/// (C11 6.5.15p3-6, as Clang's CheckConditionalOperands() decides it in C), converting them to it:
+/// arithmetic operands, the usual arithmetic conversions; the same structure, union or (GNU, as in
+/// Clang) incomplete enumeration; `void` on either side (on one side Clang's extension `C99 forbids
+/// conditional expressions with only one void side` at the other operand); a null pointer constant
+/// and a pointer, the pointer's type; a pointer to `void` and an object pointer, `void *` with the
+/// qualifiers of both; two pointers, their composite (see pointerComposite()); a block pointer and
+/// `void *`, `void *`; a pointer and an integer, the pointer with the warning `pointer/integer type
+/// mismatch in conditional expression ('T' and 'U')`; anything else `incompatible operand types
+/// ('T' and 'U')`.
 ///
 /// \param s The state.
 /// \param questionLoc The `?`.
@@ -79,7 +79,8 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
     Sema_convertScalar(s, rhs, *type);
     return true;
   }
-  if ((lk == TY_STRUCT || lk == TY_UNION) &&
+  // An enumeration that comes here is incomplete.
+  if ((lk == TY_STRUCT || lk == TY_UNION || lk == TY_ENUM) &&
       QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt))) {
     *type = TypeTable_commonType(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
     return true;
@@ -148,31 +149,34 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
     return true;
   }
   // GCC's pointer/integer mismatch, softened.
-  if (lk == TY_POINTER && QualType_isIntegerType(rt)) {
-    Sema_warning(
-        s,
-        questionLoc,
-        WARN_CONDITIONAL_TYPE_MISMATCH,
-        "pointer/integer type mismatch in conditional expression (%T and %T)",
-        lt,
-        rt);
-    *type = lt;
-    *rhs = Sema_implicitCast(s, *rhs, lt, CAST_INTEGRAL_TO_POINTER);
-    return true;
-  }
-  if (rk == TY_POINTER && QualType_isIntegerType(lt)) {
-    Sema_warning(
-        s,
-        questionLoc,
-        WARN_CONDITIONAL_TYPE_MISMATCH,
-        "pointer/integer type mismatch in conditional expression (%T and %T)",
-        lt,
-        rt);
-    *type = rt;
-    *lhs = Sema_implicitCast(s, *lhs, rt, CAST_INTEGRAL_TO_POINTER);
+  bool rightIsInteger = lk == TY_POINTER && QualType_isIntegerType(rt);
+  if (rightIsInteger || (rk == TY_POINTER && QualType_isIntegerType(lt))) {
+    Expr **integer = rightIsInteger ? rhs : lhs;
+    if (!Sema_mayBeNullPointerConstant(s, *integer))
+      Sema_warning(
+          s,
+          questionLoc,
+          WARN_CONDITIONAL_TYPE_MISMATCH,
+          "pointer/integer type mismatch in conditional expression (%T and %T)",
+          lt,
+          rt);
+    *type = rightIsInteger ? lt : rt;
+    *integer = Sema_implicitCast(s, *integer, *type, CAST_INTEGRAL_TO_POINTER);
     return true;
   }
   Sema_error(s, questionLoc, "incompatible operand types (%T and %T)", lt, rt);
+  return false;
+}
+
+/// \param s The state.
+/// \param cond The condition of a `?:`, converted.
+/// \param questionLoc The `?`.
+/// \return whether it is a scalar; else it is an error.
+static bool checkCondition(Sema *s, const Expr *cond, SMLoc questionLoc) {
+  if (Sema_isScalarType(cond->type))
+    return true;
+  Sema_error(
+      s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
   return false;
 }
 
@@ -189,23 +193,22 @@ static Expr *
 checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs) {
   if (Expr_isUnchecked(cond) || Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
+  if (!Sema_checkUnevaluatedOperand(s, lhs) || !Sema_checkUnevaluatedOperand(s, rhs))
+    return NULL;
   cond = Sema_usualUnaryConversion(s, cond);
+  if (!cond || !checkCondition(s, cond, questionLoc))
+    return NULL;
   lhs = Sema_usualUnaryConversion(s, lhs);
-  rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!cond || !lhs || !rhs)
+  rhs = lhs ? Sema_usualUnaryConversion(s, rhs) : NULL;
+  if (!rhs)
     return NULL;
-  if (!Sema_isScalarType(cond->type)) {
-    Sema_error(
-        s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
-    return NULL;
-  }
   QualType type;
   if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))
     return NULL;
   // Clang's CheckBoolLikeConversion() of the condition, once the whole expression is valid.
   Sema_warnCondition(s, cond);
   if (QualType_kind(cond->type) == TY_POINTER)
-    Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
+    Sema_warnAlwaysNonNull(s, cond, NULL_POINTER_NONE, false, questionLoc, true);
   Expr *e = Expr_create(s->cur, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
   e->u.conditional.lhs = lhs;
@@ -250,14 +253,11 @@ checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Ex
     return NULL;
   if (Expr_isUnchecked(cond) || Expr_isUnchecked(rhs))
     return Sema_uncheckedConditional(s, cond, questionLoc, NULL, colonLoc, rhs);
+  if (!Sema_checkUnevaluatedOperand(s, rhs) || !checkCondition(s, cond, questionLoc))
+    return NULL;
   rhs = Sema_usualUnaryConversion(s, rhs);
   if (!rhs)
     return NULL;
-  if (!Sema_isScalarType(cond->type)) {
-    Sema_error(
-        s, questionLoc, "used type %T where arithmetic or pointer type is required", cond->type);
-    return NULL;
-  }
   Expr *lhs = Sema_opaqueValue(s, cond);
   QualType type;
   if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))

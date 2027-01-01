@@ -253,14 +253,6 @@ static bool convertsImplicitly(Sema *s, QualType from, QualType to) {
 }
 
 /// \param e An expression.
-/// \return \p e with its implicit conversions looked through (not its parentheses).
-static const Expr *ignoreImpCasts(const Expr *e) {
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = e->u.cast.operand;
-  return e;
-}
-
-/// \param e An expression.
 /// \param op A unary operator.
 /// \return whether \p e is \p op.
 static bool isUnary(const Expr *e, ExprOp op) {
@@ -278,7 +270,7 @@ static bool isUnary(const Expr *e, ExprOp op) {
 /// \return the suggestion.
 static ConversionFix
 fixConversion(Sema *s, const Expr *full, QualType fromType, QualType toType, bool loose) {
-  const Expr *e = ignoreImpCasts(full);
+  const Expr *e = Expr_ignoreImpCasts(full);
   QualType from = QualType_canonical(fromType), to = QualType_canonical(toType);
   if (QualType_kind(from) == TY_POINTER &&
       (loose ? convertsImplicitly(s, QualType_unqualified(PointerType_pointee(from)), to)
@@ -780,6 +772,7 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   QualType computeType = {NULL, 0};
   AssignSite site = {ASSIGN_ASSIGNING, opLoc, NULL, NULL};
   if (op == EXPR_OP_ASSIGN) {
+    Sema_noteModifiedParam(lhs);
     if (!Sema_checkModifiableLvalue(s, lhs, opLoc))
       return NULL;
     warnNotCompoundAssign(s, opLoc, rhs);
@@ -789,9 +782,18 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   } else {
     // The value of the left operand, converted as the binary operator converts it, gives the
     // type of the operation; the node keeps the left operand itself. The operands are checked
-    // before the left one is found modifiable, as in Clang.
-    Expr *value = Sema_usualUnaryConversion(s, lhs);
-    rhs = Sema_usualUnaryConversion(s, rhs);
+    // before the left one is found modifiable, as in Clang, which reads it for a shift alone, and
+    // converts it first only there: an array is no operand of the others, as it is.
+    Expr *value;
+    if (op == EXPR_OP_SHL_ASSIGN || op == EXPR_OP_SHR_ASSIGN) {
+      value = Sema_usualUnaryConversion(s, lhs);
+      rhs = value ? Sema_usualUnaryConversion(s, rhs) : NULL;
+    } else {
+      rhs = Sema_usualUnaryConversion(s, rhs);
+      value = QualType_kind(lhs->type) == TY_ARRAY
+          ? lhs
+          : Sema_promoteOperand(s, Sema_unreadConversion(s, lhs));
+    }
     if (!value || !rhs)
       return NULL;
     computeType = Sema_checkCompoundOperands(s, ExprOp_compoundBinary(op), opLoc, &value, &rhs);
@@ -802,6 +804,7 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     if (!diagnoseAssignment(s, result, &site, lhs->type, computeType, rhs, false, NULL, 0))
       return NULL;
   }
+  Sema_warnNullDereference(s, lhs);
   Expr *e = Expr_create(s->cur, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
   e->u.assign.op = op;
   e->u.assign.lhs = lhs;

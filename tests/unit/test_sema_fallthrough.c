@@ -60,6 +60,9 @@ static const AnnotationRow kRows[] = {
     {"{ switch (x) { case 0: x++; @ case 1: ; } }", "."},
     {"{ switch (x) { case 0: (void)(x && x); @ case 1: ; } }", "."},
     {"{ switch (x) { case 0: __attribute__((fallthrough, fallthrough)); case 1: ; } }", ""},
+    // Behind a constant that subc does not compute; Clang never comes to the first one.
+    {"{ switch (x) { case 0: if (__builtin_bitreverse8(1)) return; @ x++; case 1: ; } }", "."},
+    {"{ switch (x) { case 0: if (__builtin_bitreverse8(1)) x++; @ x++; case 1: ; } }", "E"},
     // What runs may not, whatever is known of it before.
     {"{ switch (x) { case 0: @ x++; case 1: ; } }", "E"},
     {"{ switch (x) { case 0: @ (void)0; case 1: ; } }", "E"},
@@ -79,6 +82,10 @@ static const AnnotationRow kRows[] = {
     {"{ switch (x) { case 0: @ struct T { int a; } v; case 1: ; } }", "E"},
     {"{ switch (x) { case 0: @ { typedef int T[x]; } case 1: ; } }", "E"},
     {"{ switch (x) { case 0: @ { typedef int T, (*U)[x]; } case 1: ; } }", "E"},
+    // A bound that is a constant for Clang and not computed: the name runs nothing.
+    {"{ switch (x) { case 0: @ { typedef int T[__builtin_bitreverse8(1)]; } case 1: ; } }", "."},
+    {"{ switch (x) { case 0: @ { typedef int T[x][__builtin_bitreverse8(1)]; } case 1: ; } }", "E"},
+    {"{ switch (x) { case 0: @ { int y[__builtin_bitreverse8(1)]; } case 1: ; } }", "E"},
     // Another annotation.
     {"{ switch (x) { case 0: @ @ case 1: ; } }", "E."},
     {"{ switch (x) { case 0: @ @ @ x++; case 1: ; } }", "EEE"},

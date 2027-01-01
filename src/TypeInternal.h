@@ -29,6 +29,11 @@ typedef struct Type {
   /// Of an array type, whether it is one of variable length, or of constant length of such (see
   /// QualType_isVariableArray()); false for the others.
   bool variableArray;
+  /// Whether \c variablyModified is so for a bound that is no constant for Clang either (not
+  /// ARRAY_BOUND_NOT_COMPUTED).
+  bool surelyModified;
+  /// Whether \c variableArray is, likewise.
+  bool surelyVariable;
   /// Of a canonical variably modified type, whether its bounds are known to have no error (see
   /// QualType_setBoundsChecked()).
   bool boundsChecked;
@@ -61,13 +66,13 @@ typedef struct Type {
       ArrayBound bound;
       /// The number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the others.
       uint64_t size;
-      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, or of an
+      /// The size expression of an array whose bound has one (ArrayBound_hasOrigin()), or of an
       /// ARRAY_BOUND_CONSTANT one of arrays of variable length, if it was made with it, valid as
       /// long as the type; NULL for the others.
       const void *sizeExpr;
-      /// For an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, or one with a \c sizeExpr: the
-      /// one made by TypeTable_array() that this one is a form of (itself, or the one whose
-      /// qualified or canonical form it is); NULL for the other bounds.
+      /// For an array of such a bound, or one with a \c sizeExpr: the one made by TypeTable_array()
+      /// that this one is a form of (itself, or the one whose qualified or canonical form it is);
+      /// NULL for the other bounds.
       const struct Type *boundOrigin;
       /// Of a canonical array, what is known of its size (ArraySizeState), computed when first
       /// asked for, so that a query on N nested arrays costs O(N) once and O(1) after.
@@ -167,6 +172,8 @@ typedef struct Type {
       QualType underlying;
       /// 0, or the alignment its `aligned` attribute gave it.
       unsigned align;
+      /// Whether an unused result of this type is worth a warning (see QualType_warnsIfUnused()).
+      bool warnsIfUnused;
       /// Whether it is the table's __builtin_va_list, which diagnostics do not look through.
       bool isBuiltinVaList;
     } typedef_;
@@ -208,7 +215,8 @@ static inline const Type *QualType_canonBase(QualType t) {
 /// \param bound The bound of an array.
 /// \return whether each array of that bound is a type of its own, with a size expression.
 static inline bool ArrayBound_hasOrigin(ArrayBound bound) {
-  return bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_ERROR;
+  return bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_NOT_COMPUTED ||
+      bound == ARRAY_BOUND_ERROR;
 }
 
 /// \param t A type.

@@ -184,14 +184,6 @@ static bool checkPointerDifference(Sema *s, SMLoc loc, QualType lhs, QualType rh
   return true;
 }
 
-/// \param e An expression.
-/// \return \p e with its implicit conversions looked through.
-static const Expr *ignoreImpCasts(const Expr *e) {
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = e->u.cast.operand;
-  return e;
-}
-
 /// Report a note at \p loc after a warning, both dropped together.
 ///
 /// \param s The state.
@@ -214,9 +206,9 @@ static void warnWithNote(Sema *s, WarningID id, SMLoc loc, const char *msg, cons
 /// \param lhs The left operand, converted.
 /// \param rhs The right operand, converted.
 static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
-  const Expr *str = ignoreImpCasts(lhs), *index = rhs;
+  const Expr *str = Expr_ignoreImpCasts(lhs), *index = rhs;
   if (str->kind != EXPR_STRING_LITERAL) {
-    str = ignoreImpCasts(rhs);
+    str = Expr_ignoreImpCasts(rhs);
     index = lhs;
   }
   StringBuffer msg;
@@ -224,15 +216,15 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   if (str->kind == EXPR_STRING_LITERAL && QualType_isIntegerType(index->type) &&
       !Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN)) {
     StringBuffer_append(&msg, "adding ");
-    QualType_printQuoted(ignoreImpCasts(index)->type, &msg);
+    QualType_printQuoted(Expr_ignoreImpCasts(index)->type, &msg);
     StringBuffer_append(&msg, " to a string does not append to the string");
     warnWithNote(
         s, WARN_STRING_PLUS_INT, opLoc, msg.data, "use array indexing to silence this warning");
     StringBuffer_clear(&msg);
   }
-  const Expr *chr = ignoreImpCasts(rhs), *ref = lhs;
+  const Expr *chr = Expr_ignoreImpCasts(rhs), *ref = lhs;
   if (chr->kind != EXPR_CHAR_LITERAL) {
-    chr = ignoreImpCasts(lhs);
+    chr = Expr_ignoreImpCasts(lhs);
     ref = rhs;
   }
   if (chr->kind == EXPR_CHAR_LITERAL && isPointer(ref->type)) {
@@ -336,8 +328,8 @@ static bool pointerArithmetic(
 /// \param isDiv Whether it is `/`.
 static void warnDivisionByZero(Sema *s, SMLoc opLoc, const Expr *rhs, bool isDiv) {
   ConstValue v;
-  if (!Sema_mayRun(s) || !QualType_isIntegerType(rhs->type) || !Sema_foldConstant(s, rhs, &v) ||
-      !Int128_isZero(ConstValue_int(&v)))
+  if (!Sema_mayRun(s) || !QualType_isIntegerType(rhs->type) ||
+      !Sema_foldForWarning(s, rhs, FOLD_STRICT, &v) || !Int128_isZero(ConstValue_int(&v)))
     return;
   Sema_warnWhenRun(
       s,
@@ -362,7 +354,7 @@ static void warnDivisionByZero(Sema *s, SMLoc opLoc, const Expr *rhs, bool isDiv
 static void
 warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, bool compound) {
   ConstValue count;
-  if (!Sema_foldConstant(s, rhs, &count))
+  if (!Sema_foldForWarning(s, rhs, FOLD_STRICT, &count))
     return;
   Int128 c = ConstValue_int(&count);
   bool evaluated = Sema_mayRun(s);
@@ -374,7 +366,7 @@ warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, boo
   unsigned width = TypeTable_intWidth(s->types, QualType_kind(lhs->type));
   // Clang takes the width of the object that a compound assignment changes.
   if (compound)
-    width = (unsigned)QualType_sizeOf(ignoreImpCasts(lhs)->type) * 8;
+    width = (unsigned)QualType_sizeOf(Expr_ignoreImpCasts(lhs)->type) * 8;
   if (Int128_ucmp(c, Int128_fromU64(width)) >= 0) {
     if (evaluated)
       Sema_warnWhenRun(s, rhs, opLoc, WARN_SHIFT_COUNT_OVERFLOW, "shift count >= width of type");
@@ -383,8 +375,8 @@ warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, boo
   if (op != EXPR_OP_SHL)
     return;
   ConstValue left;
-  if (TypeTable_isSignedInteger(s->types, lhs->type) && Sema_foldConstant(s, lhs, &left) &&
-      Int128_isNegative(ConstValue_int(&left))) {
+  if (TypeTable_isSignedInteger(s->types, lhs->type) &&
+      Sema_foldForWarning(s, lhs, FOLD_STRICT, &left) && Int128_isNegative(ConstValue_int(&left))) {
     if (evaluated) {
       Sema_warnWhenRun(
           s,
@@ -421,7 +413,7 @@ static void warnNullCharCompare(Sema *s, const Expr *e, const Expr *other) {
     return;
   if (isPointer(e->type) || Sema_nullPointerKind(s, e) != NULL_POINTER_ZERO_EXPRESSION)
     return;
-  e = ignoreImpCasts(e);
+  e = Expr_ignoreImpCasts(e);
   bool nullChar = false;
   if (e->kind == EXPR_CHAR_LITERAL)
     nullChar = Int128_isZero(e->u.intLiteral.value);
@@ -451,6 +443,9 @@ static void warnNullCharCompare(Sema *s, const Expr *e, const Expr *other) {
 /// pointer; block pointers in `==` and `!=`, `comparison of distinct block types ('T' and 'U')` for
 /// incompatible ones or another pointer than `void *`.
 ///
+/// Clang's warnings about comparisons that are always true or false are given here too, in its
+/// order (SemaCompareWarn.c); those about constants out of range come with the whole expression.
+///
 /// \param s The state.
 /// \param op The comparison.
 /// \param opLoc The operator.
@@ -466,20 +461,30 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
     warnNullCharCompare(s, rhs, lhs);
   }
   Sema_warnLogicalNot(s, op, lhs, rhs);
+  Sema_warnTautologicalCompare(s, op, opLoc, lhs, rhs);
   QualType lt = lhs->type, rt = rhs->type;
   if (QualType_isArithmeticType(lt) && QualType_isArithmeticType(rt)) {
+    Sema_warnEnumCompare(s, opLoc, lt, rt);
     *lhsp = Sema_usualUnaryConversion(s, lhs);
     *rhsp = Sema_usualUnaryConversion(s, rhs);
     QualType common = Sema_usualArithmetic(s, lhsp, rhsp);
     // Complex values have no order (C11 6.5.8p2).
     if (ordered && QualType_kind(common) == TY_COMPLEX)
       return (QualType){NULL, 0};
+    if (!ordered)
+      Sema_warnFloatCompare(s, op, opLoc, *lhsp, *rhsp);
     return intType;
   }
   NullPointerKind lk = Sema_nullPointerKind(s, lhs), rk = Sema_nullPointerKind(s, rhs);
   bool lnull = lk != NULL_POINTER_NONE, rnull = rk != NULL_POINTER_NONE;
   if (!ordered && lnull != rnull)
-    Sema_warnAlwaysNonNull(s, rnull ? lhs : rhs, op == EXPR_OP_EQ, NULL);
+    Sema_warnAlwaysNonNull(
+        s,
+        rnull ? lhs : rhs,
+        rnull ? rk : lk,
+        op == EXPR_OP_EQ,
+        (rnull ? rhs : lhs)->range.start,
+        true);
   if (ordered && isFunctionPointer(lt) && isFunctionPointer(rt)) {
     Sema_warning(
         s,
@@ -495,8 +500,8 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
     if (QualType_compatibleUnqualified(lp, rp)) {
       // Compatible.
     } else if (!ordered && (QualType_kind(lp) == TY_VOID || QualType_kind(rp) == TY_VOID)) {
-      if ((QualType_kind(lp) == TY_FUNCTION || QualType_kind(rp) == TY_FUNCTION) && !lnull &&
-          !rnull) {
+      if ((QualType_kind(lp) == TY_FUNCTION || QualType_kind(rp) == TY_FUNCTION) &&
+          !Sema_mayBeNullPointerConstant(s, lhs) && !Sema_mayBeNullPointerConstant(s, rhs)) {
         Sema_warning(
             s,
             opLoc,
@@ -560,7 +565,7 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
             lt,
             rt);
       }
-    } else {
+    } else if (!Sema_mayBeNullPointerConstant(s, lint ? lhs : rhs)) {
       Sema_warning(
           s,
           opLoc,
@@ -637,8 +642,10 @@ checkOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr **rhsp, bool co
     if (!arith)
       break;
     type = Sema_usualArithmetic(s, &lhs, &rhs);
-    if (op == EXPR_OP_DIV)
+    if (op == EXPR_OP_DIV) {
       warnDivisionByZero(s, opLoc, rhs, true);
+      Sema_warnSizeofDivision(s, opLoc, lhs, rhs);
+    }
     break;
   case EXPR_OP_ADD:
   case EXPR_OP_SUB:
@@ -699,14 +706,20 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
 /// \param opLoc Where it is.
 /// \param lhs The left operand.
 /// \param rhs The right operand.
+/// \param isCorrected Sema_actOnBinary()'s.
 /// \return the node, or NULL after an error.
-static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+static Expr *
+convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   if (op == EXPR_OP_COMMA) {
-    lhs = Sema_unusedValue(s, lhs);
-    rhs = Sema_defaultConversion(s, rhs);
-    if (!lhs || !rhs)
+    if (!Sema_checkUnevaluatedOperand(s, lhs) || !Sema_checkUnevaluatedOperand(s, rhs))
       return NULL;
-    Sema_warnUnusedLeft(s, lhs);
+    lhs = Sema_unusedValue(s, lhs);
+    if (!lhs)
+      return NULL;
+    Sema_warnUnusedLeft(s, lhs, isCorrected);
+    rhs = Sema_defaultConversion(s, rhs);
+    if (!rhs)
+      return NULL;
     if (QualType_kind(rhs->type) != TY_VOID && !QualType_isComplete(rhs->type)) {
       Sema_errorIncomplete(
           s, opLoc, rhs->type, "incomplete type %T where a complete type is required", rhs->type);
@@ -714,8 +727,9 @@ static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *r
     return makeBinary(s, op, opLoc, rhs->type, lhs, rhs);
   }
   if (ExprOp_isComparison(op)) {
-    Expr *l = Sema_defaultConversion(s, lhs), *r = Sema_defaultConversion(s, rhs);
-    if (!l || !r)
+    Expr *l = Sema_defaultConversion(s, lhs);
+    Expr *r = l ? Sema_defaultConversion(s, rhs) : NULL;
+    if (!r)
       return NULL;
     QualType type = checkCompare(s, op, opLoc, &l, &r);
     if (!type.type) {
@@ -727,8 +741,8 @@ static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *r
   if (op == EXPR_OP_LAND || op == EXPR_OP_LOR)
     Sema_warnConstantLogicalOperand(s, op, opLoc, lhs, rhs);
   lhs = Sema_usualUnaryConversion(s, lhs);
-  rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!lhs || !rhs)
+  rhs = lhs ? Sema_usualUnaryConversion(s, rhs) : NULL;
+  if (!rhs)
     return NULL;
   QualType type = checkOperands(s, op, opLoc, &lhs, &rhs, false);
   if (!type.type)
@@ -743,12 +757,14 @@ static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *r
 /// \param opLoc Where it is.
 /// \param lhs The left operand.
 /// \param rhs The right operand.
+/// \param isCorrected Sema_actOnBinary()'s.
 /// \return the node, or NULL after an error.
-static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+static Expr *
+checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
   if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
-  Expr *e = convertedBinary(s, op, opLoc, lhs, rhs);
+  Expr *e = convertedBinary(s, op, opLoc, lhs, rhs, isCorrected);
   if (e) {
     Sema_checkArrayAccess(s, e->u.binary.lhs);
     Sema_checkArrayAccess(s, e->u.binary.rhs);
@@ -756,9 +772,9 @@ static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   return e;
 }
 
-Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs, bool isCorrected) {
   if (!lhs || !rhs)
     return NULL;
-  Expr *e = checkedBinary(s, op, opLoc, lhs, rhs);
+  Expr *e = checkedBinary(s, op, opLoc, lhs, rhs, isCorrected);
   return e ? e : Sema_recoveryOver(s, (Expr *[]){lhs, rhs}, 2);
 }

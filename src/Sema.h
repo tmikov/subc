@@ -47,6 +47,21 @@
 
 struct Stmt;
 
+/// The working memory of the walk over an expression with modifications (see Sema::sequence_),
+/// whose parts are described in SemaSequence.c (SequenceWalk).
+typedef enum SequenceBuffer {
+  /// The nodes being visited.
+  SEQUENCE_FRAMES,
+  /// The operators with regions being visited.
+  SEQUENCE_REGIONS,
+  /// The objects of the expression.
+  SEQUENCE_OBJECTS,
+  /// The modifications in the operands and calls being visited.
+  SEQUENCE_EFFECTS,
+  /// Their number.
+  SEQUENCE_BUFFER_COUNT,
+} SequenceBuffer;
+
 /// The function whose body is being parsed. The parser keeps it on its machine stack (see
 /// Sema_startFunctionBody()).
 typedef struct FunctionState {
@@ -106,6 +121,9 @@ typedef struct UndeclaredMark {
   size_t count;
   /// The size of the diagnostics of those before it that wait (Sema::deferredTypos_), in bytes.
   size_t waiting;
+  /// The number of those before it that were corrected and that no place has taken yet
+  /// (Sema::openCorrected_).
+  size_t corrected;
 } UndeclaredMark;
 
 /// The semantic state of one compilation. The fields may be read; they are set by Sema_init().
@@ -154,6 +172,10 @@ struct Sema {
   /// The number of undeclared identifiers reported in the expressions being parsed that no place of
   /// theirs has taken yet (see Sema_openUndeclared()).
   size_t openUndeclared_;
+  /// The number of names corrected in the expressions being parsed, an identifier's or a member's,
+  /// that no place of theirs has taken yet: Clang says nothing of an unused value before it has
+  /// made the correction, at the end of the place (see Sema_hasCorrected()).
+  size_t openCorrected_;
   /// The number of typo corrections tried (SemaTypo.c): past Clang's limit of 50 (its
   /// `-fspell-checking-limit`), no more is tried, which keeps a broken file from costing
   /// quadratic time.
@@ -173,9 +195,21 @@ struct Sema {
   GrowableBuffer evalFrames_;
   /// The results of the evaluated nodes whose parent is not done yet (SemaConst.c).
   GrowableBuffer evalResults_;
+  /// SavedEvaluation[]: what the evaluation was before each `__builtin_object_size` whose operand
+  /// it is in, the innermost last (SemaConstObjectSize.c).
+  GrowableBuffer evalSaved_;
+  /// What the evaluations for warnings, and those that ask for an integer constant expression, keep
+  /// of nodes, by node and kind of evaluation (KeptValue, in \c cur; SemaConstMemo.c), until
+  /// Sema_forgetWarnedValues().
+  UintptrVoidTable warnedValues_;
   /// The number of nodes the evaluations of constant expressions have visited: their cost, which
   /// the tests check.
   size_t evaluatedNodes;
+  /// How often a `__builtin_constant_p` was taken for 0 where a constant is required, though it is
+  /// 1 for Clang if that has a value of the operand, which subc does not compute (see
+  /// NodeResult::notComputed). A change of it says that the value found meanwhile may be another
+  /// one.
+  size_t guessedConstantPs_;
   /// The number of pairs of association types of `_Generic` compared for compatibility: their
   /// cost, which the tests check.
   size_t genericPairsCompared;
@@ -189,6 +223,11 @@ struct Sema {
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;
+  /// By SequenceBuffer: the working memory of the walk over an expression with modifications
+  /// (SemaSequence.c), empty between two walks. It is not given back before the end of the
+  /// translation unit, so that an expression needs no allocation; its size is what the largest
+  /// expression needed, a few entries at most for each node.
+  GrowableBuffer sequence_[SEQUENCE_BUFFER_COUNT];
   /// The structures, unions and enumerations being defined.
   SemaTags tags_;
   /// By entry of the table of builtins (see SemaBuiltinTable.c): the declarations of the builtin
@@ -217,6 +256,13 @@ struct Sema {
   /// The last warning given to Sema_warnWhenRun(), if it waits: the notes that follow go with it.
   /// NULL if it was reported at once.
   struct WaitingWarning *lastWaiting_;
+  /// WaitingDeclUse[]: the uses of deprecated and unavailable declarations in the declarations
+  /// being parsed, which wait until what each of these declares is known, those of the innermost
+  /// declaration last (SemaAvailability.c). One buffer for the whole compilation, empty between
+  /// external declarations and in the statements of a body.
+  GrowableBuffer uses_;
+  /// Whether such uses wait now: a declaration is being parsed.
+  bool usesWait_;
 };
 
 /// Open the file scope and declare the built-in typedefs in it; start the `#pragma pack` state
@@ -258,6 +304,13 @@ void Sema_done(Sema *s);
 /// \return the one until now, to be set again.
 BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
 
+/// Forget the values that the evaluations for warnings keep, as they are found by the addresses of
+/// nodes: before the arena of expressions is reset, whose memory the next nodes have
+/// (SemaConstMemo.c).
+///
+/// \param s The state (must not be NULL).
+void Sema_forgetWarnedValues(Sema *s);
+
 /// For the assertion that the arena of expressions may be reset: sema holds no expression of a
 /// declaration being parsed.
 ///
@@ -265,7 +318,7 @@ BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
 /// \return whether nothing is open but the file scope: no structure, union or enumeration being
 ///   defined, no function body, no evaluation, no record of diagnostics, no initializer nor
 ///   operand, no undeclared identifier that no place has taken or whose diagnostics wait, no
-///   warning that waits for the end of a body.
+///   warning that waits for the end of a body, no value kept for warnings.
 bool Sema_isBetweenDeclarations(const Sema *s);
 
 /// Report an error whose text may quote types as Clang quotes them. The format is printf's,
@@ -432,7 +485,8 @@ UndeclaredMark Sema_beginDeferTypos(Sema *s);
 /// Stop deferring the diagnostics of undeclared identifiers begun by Sema_beginDeferTypos(), after
 /// the operator. Those that still wait are reported if it is valid; in another such operator they
 /// go on waiting. If nothing is left of it they are kept for the end of the translation unit (see
-/// Sema::lateTypos_).
+/// Sema::lateTypos_). The operator is a place that takes the names corrected in it (see
+/// Sema_hasCorrected()).
 ///
 /// \param s The state (must not be NULL).
 /// \param open What Sema_beginDeferTypos() gave.
@@ -467,13 +521,29 @@ void Sema_loseWaitingTypos(Sema *s, UndeclaredMark open);
 /// \return where it starts, to give Sema_closeUndeclared().
 static inline UndeclaredMark Sema_openUndeclared(const Sema *s) {
   // Asked before every operand.
-  return (UndeclaredMark){s->openUndeclared_, s->deferredTypos_.used};
+  return (UndeclaredMark){s->openUndeclared_, s->deferredTypos_.used, s->openCorrected_};
 }
 
 /// \param s The state (must not be NULL).
 /// \param open What Sema_openUndeclared() gave.
 /// \return whether there was an undeclared identifier since that no place in between has taken.
 bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open);
+
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave.
+/// \return whether the name of an identifier or a member was corrected since, and no place in
+///   between has taken it. The first name of a statement is not counted: it is corrected before the
+///   expression.
+bool Sema_hasCorrected(const Sema *s, UndeclaredMark open);
+
+/// Count the names corrected in an operand no longer (see Sema_hasCorrected()): that of `sizeof` or
+/// `_Alignof`, or that of `__builtin_choose_expr` that is not chosen. The type of the operator does
+/// not depend on it, and Clang does not wait for the correction to check what the operator is in.
+///
+/// \param s The state (must not be NULL).
+/// \param start What Sema_openUndeclared() gave before the operand.
+/// \param end What it gave after it.
+void Sema_forgetCorrected(Sema *s, UndeclaredMark start, UndeclaredMark end);
 
 /// The end of a place that keeps nothing of an expression with an undeclared identifier in it. The
 /// diagnostics that wait since its start (see Sema::deferTypos_), those of corrected identifiers
@@ -627,7 +697,8 @@ void Sema_finishListedParams(Sema *s, DeclChunk *c);
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (must not be NULL).
-void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
+/// \return the structure, union or enumeration it declares; NULL if none.
+Decl *Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 
 /// An initializer after the declarator of \p decl, parsed after the declaration was made (its
 /// name is in scope in it), as Clang's AddInitializerToDecl() takes it: an invalid declaration

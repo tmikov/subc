@@ -5,6 +5,7 @@
 /// parameter, the default argument promotions of the others, calls to functions without a
 /// prototype. The member of an overload set a call calls is SemaOverload.c's to choose.
 
+#include "SemaAvailability.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
@@ -133,9 +134,15 @@ static bool checkArgumentCount(
 /// \param fn The function the call names, or NULL.
 /// \param args The arguments, converted in place.
 /// \param count Their number.
+/// \param calleeLoc The start of the called expression.
 /// \return false after an error.
-static bool
-convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned count) {
+static bool convertArguments(
+    Sema *s,
+    QualType fnType,
+    const Decl *fn,
+    Expr **args,
+    unsigned count,
+    SMLoc calleeLoc) {
   size_t params = FunctionType_paramCount(fnType);
   VariadicPassing passing = Sema_variadicPassing(fn);
   bool ok = true;
@@ -159,8 +166,8 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
       continue;
     }
     AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
-    if (fn && fn->kind == DECL_FUNCTION && i < fn->u.function.paramCount) {
-      const Decl *p = fn->u.function.params[i];
+    const Decl *p = fn && i < fn->u.function.paramCount ? fn->u.function.params[i] : NULL;
+    if (p) {
       site.paramLoc = p->nameRange.start;
       site.paramName = p->ident ? Decl_name(p) : NULL;
     } else if (notesCallee(fn) && fn->u.function.hasPrototype) {
@@ -176,14 +183,17 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
     if (!args[i])
       return false;
     Sema_checkArrayAccess(s, args[i]);
+    // Clang does not find the brackets in the declaration list of a definition.
+    if (p && fn->u.function.hasPrototype)
+      Sema_checkStaticArrayArgument(s, p, args[i], calleeLoc);
   }
   return ok;
 }
 
 /// \param callee The called expression, before its conversions.
-/// \return the function a call names (Clang's NDecl in BuildCallExpr()), for its diagnostics: a
-///   reference to a function, through parentheses, `__extension__`, `_Generic` and
-///   `__builtin_choose_expr`, and a `&` before it; NULL otherwise.
+/// \return what a call names (Clang's NDecl in BuildCallExpr()), for its diagnostics: the function,
+///   the object or the parameter of a reference, through parentheses, `__extension__`, `_Generic`
+///   and `__builtin_choose_expr`, and a `&` before it; NULL otherwise.
 static const Decl *calleeDecl(const Expr *callee) {
   bool addressOf = false;
   for (;;) {
@@ -205,9 +215,7 @@ static const Decl *calleeDecl(const Expr *callee) {
     } else
       break;
   }
-  return callee->kind == EXPR_DECL_REF && callee->u.declRef.decl->kind == DECL_FUNCTION
-      ? callee->u.declRef.decl
-      : NULL;
+  return callee->kind == EXPR_DECL_REF ? callee->u.declRef.decl : NULL;
 }
 
 /// \param fn A function a call names.
@@ -345,7 +353,8 @@ static void countCall(Sema *s) {
 /// \param s The state.
 /// \param callee The called expression.
 /// \param lparenLoc The `(`.
-/// \param args The arguments, in the arena of the node, converted in place; the node has them.
+/// \param written The arguments.
+/// \param args The same, in the arena of the node, converted in place; the node has them.
 /// \param count Their number.
 /// \param rparen The `)`.
 /// \param type Set to the type the call has all the same after an error, if it is known (see
@@ -355,10 +364,17 @@ static Expr *checkedCall(
     Sema *s,
     Expr *callee,
     SMLoc lparenLoc,
+    Expr *const *written,
     Expr **args,
     unsigned count,
     SMRange rparen,
     QualType *type) {
+  // The first check of any call: a builtin's name is no argument.
+  bool hasBuiltinName = false;
+  for (unsigned i = 0; i < count; ++i)
+    hasBuiltinName |= !Sema_checkNotBuiltinName(s, args[i]);
+  if (hasBuiltinName)
+    return NULL;
   if (Expr_isUnchecked(callee) || Sema_hasUnchecked(args, count)) {
     countCall(s);
     return Sema_uncheckedCall(s, callee, args, count, rparen);
@@ -386,9 +402,11 @@ static Expr *checkedCall(
     free(converted);
     if (!chosen)
       return NULL;
+    Sema_checkAvailability(s, chosen, named->range.start);
     callee = Sema_referToChosen(s, callee, chosen);
   }
-  const Decl *noted = calleeDecl(callee);
+  const Decl *called = calleeDecl(callee);
+  const Decl *noted = called && called->kind == DECL_FUNCTION ? called : NULL;
   named = Expr_ignoreParensAndSelections(callee);
   const Decl *fn = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION
       ? named->u.declRef.decl
@@ -431,11 +449,15 @@ static Expr *checkedCall(
     return NULL;
   } else if (FunctionType_isPrototyped(fnType)) {
     if (!checkArgumentCount(s, fnType, noted, block, args, count, rparen.start) ||
-        !convertArguments(s, fnType, noted, args, count))
+        !convertArguments(s, fnType, noted, args, count, calleeLoc))
       return NULL;
   } else {
     if (!convertUnprototyped(s, noted, chosenFromSet, lparenLoc, args, count, rparen.start))
       return NULL;
+  }
+  if (called) {
+    Sema_checkSentinel(s, called, calleeLoc, lparenLoc, written, count);
+    Sema_checkNonNullArguments(s, called, args, count, rparen.start);
   }
   SMRange range = {callee->range.start, rparen.end};
   countCall(s);
@@ -461,6 +483,6 @@ Expr *Sema_actOnCall(
     memcpy(converted, args, count * sizeof(Expr *));
   }
   QualType type = {NULL, 0};
-  Expr *e = checkedCall(s, callee, lparenLoc, converted, count, rparen, &type);
+  Expr *e = checkedCall(s, callee, lparenLoc, args, converted, count, rparen, &type);
   return e ? e : Sema_recoveryCall(s, callee, args, count, rparen, type);
 }

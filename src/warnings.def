@@ -59,6 +59,7 @@ WARNING_KIND(WARN_INCLUDE_NEXT_OUTSIDE_HEADER, WARNING)
 WARNING_KIND(WARN_PRAGMA_ONCE_OUTSIDE_HEADER, WARNING)
 /// A floating constant too large for its type (its value is the infinity of the type), or
 /// rounded to zero.
+/// Also a value compared with one that its type cannot represent exactly (`f == 0.1`).
 WARNING_KIND(WARN_LITERAL_RANGE, WARNING)
 /// __VA_ARGS__ outside the replacement list of a variadic macro.
 WARNING_KIND(WARN_VA_ARGS_OUTSIDE_VARIADIC, EXTENSION)
@@ -98,24 +99,37 @@ WARNING_KIND(WARN_ALIGNOF_EXPR, EXT_WARN)
 WARNING_KIND(WARN_POINTER_ARITH, EXTENSION)
 /// The difference of two pointers to a type of size zero.
 WARNING_KIND(WARN_SUB_PTR_ZERO_SIZE, WARNING)
-/// A comparison as an operand of `&`, `^` or `|` without parentheses.
+/// A comparison as an operand of `&`, `^` or `|` without parentheses, or an assignment as a
+/// condition.
 WARNING_KIND(WARN_PARENTHESES, WARNING)
+/// `==` in parentheses of its own as a condition.
+WARNING_KIND(WARN_PARENTHESES_EQUALITY, WARNING)
+/// An `else` that belongs to an `if` which is the last thing in another one without `else`.
+WARNING_KIND(WARN_DANGLING_ELSE, WARNING)
+/// A `;` as a body on the line of the `)`.
+WARNING_KIND(WARN_EMPTY_BODY, WARNING)
+/// A `switch` that selects by a truth value.
+WARNING_KIND(WARN_SWITCH_BOOL, WARNING)
 /// `+` or `-` as an operand of a shift without parentheses.
 WARNING_KIND(WARN_SHIFT_OP_PARENTHESES, WARNING)
 /// `!x` as the left operand of a comparison or of `&`.
 WARNING_KIND(WARN_LOGICAL_NOT_PARENTHESES, WARNING)
 /// `&&` or `||` with a constant right operand other than 0 and 1.
 WARNING_KIND(WARN_CONSTANT_LOGICAL_OPERAND, WARNING)
-/// The left operand of a comma has no effect.
+/// The value of a statement or of the left operand of a comma is unused, also that of a call to a
+/// `pure` or `const` function.
 WARNING_KIND(WARN_UNUSED_VALUE, WARNING)
-/// `expression result unused; assign into a variable to force a volatile load`: the left
-/// operand of a comma is a `volatile` lvalue that is not converted to its value.
+/// The result of a call that has the attribute `warn_unused_result` is unused.
+WARNING_KIND(WARN_UNUSED_RESULT, WARNING)
+/// `expression result unused; assign into a variable to force a volatile load`: an unused
+/// expression is a `volatile` lvalue that is not converted to its value.
 WARNING_KIND(WARN_UNUSED_VOLATILE_LVALUE, WARNING)
 /// A comparison whose result is unused.
 WARNING_KIND(WARN_UNUSED_COMPARISON, WARNING)
 /// `2 ^ N` or `10 ^ N`, which may have meant a power.
 WARNING_KIND(WARN_XOR_USED_AS_POW, WARNING)
-/// A condition of `?:` whose value as a boolean is known from integer constants.
+/// A condition of `?:` whose value as a boolean is known from integer constants; a truth value
+/// compared with a constant so that the result is always the same (`b > 1`).
 WARNING_KIND(WARN_TAUTOLOGICAL_CONSTANT_COMPARE, WARNING)
 /// A floating literal converted to a type that cannot represent its value.
 WARNING_KIND(WARN_LITERAL_CONVERSION, WARNING)
@@ -271,6 +285,9 @@ WARNING_KIND(WARN_ATOMIC_ACCESS, DEFAULT_ERROR)
 WARNING_KIND(WARN_ATOMIC_MEMORY_ORDERING, WARNING)
 /// `null passed to a callee that requires a non-null argument`.
 WARNING_KIND(WARN_NONNULL, WARNING)
+/// `missing sentinel in function call`, `not enough variable arguments in 'f' declaration to fit a
+/// sentinel`.
+WARNING_KIND(WARN_SENTINEL, WARNING)
 /// `second argument to 'va_arg' is of non-POD type 'int (void)'` (an error by default).
 WARNING_KIND(WARN_NON_POD_VARARGS, DEFAULT_ERROR)
 /// `second argument to 'va_arg' is of promotable type 'char'; this va_arg has undefined behavior
@@ -307,6 +324,8 @@ WARNING_KIND(WARN_RETURN_MISMATCH, DEFAULT_ERROR)
 /// `non-void function does not return a value`, `non-void function does not return a value in all
 /// control paths`.
 WARNING_KIND(WARN_MISSING_RETURN, WARNING)
+/// `address of stack memory associated with local variable 'x' returned`.
+WARNING_KIND(WARN_RETURN_STACK_ADDRESS, WARNING)
 /// `function 'f' declared 'noreturn' should not return`, `function declared 'noreturn' should not
 /// return`.
 WARNING_KIND(WARN_INVALID_NORETURN, WARNING)
@@ -358,6 +377,11 @@ WARNING_KIND(WARN_UNEVALUATED_EXPRESSION, WARNING)
 WARNING_KIND(WARN_SIZEOF_ARRAY_PARAM, WARNING)
 /// `sizeof on pointer operation will return size of 'int *' instead of 'int[3]'`.
 WARNING_KIND(WARN_SIZEOF_ARRAY_DECAY, WARNING)
+/// `'sizeof (p)' will return the size of the pointer, not the array itself`.
+WARNING_KIND(WARN_SIZEOF_POINTER_DIV, WARNING)
+/// `expression does not compute the number of elements in this array; element type is 'int', not
+/// 'short'`.
+WARNING_KIND(WARN_SIZEOF_ARRAY_DIV, WARNING)
 /// `implicit conversion from 'int' to 'char' changes value from 300 to 44`.
 WARNING_KIND(WARN_CONSTANT_CONVERSION, WARNING)
 /// `implicit conversion from 'int' to 'float' changes value from 16777217 to 16777216`.
@@ -368,10 +392,34 @@ WARNING_KIND(WARN_BITFIELD_CONSTANT_CONVERSION, WARNING)
 WARNING_KIND(WARN_SINGLE_BIT_BITFIELD_CONSTANT_CONVERSION, WARNING)
 /// `implicit conversion from enumeration type 'enum E' to different enumeration type 'enum F'`.
 WARNING_KIND(WARN_ENUM_CONVERSION, WARNING)
+/// `enumeration value 'A' not handled in switch` and its kin, `case value not in enumerated type
+/// 'enum E'`, `overflow converting case value to switch condition type (256 to 0)`.
+WARNING_KIND(WARN_SWITCH, WARNING)
+/// `comparison of different enumeration types in switch statement ('enum E' and 'enum F')`.
+WARNING_KIND(WARN_ENUM_COMPARE_SWITCH, WARNING)
+/// `comparison of different enumeration types ('enum E' and 'enum F')`.
+WARNING_KIND(WARN_ENUM_COMPARE, WARNING)
+/// `multiple unsequenced modifications to 'i'` and `unsequenced modification and access to 'i'`.
+WARNING_KIND(WARN_UNSEQUENCED, WARNING)
+/// `'f' is deprecated`.
+WARNING_KIND(WARN_DEPRECATED_DECLARATIONS, WARNING)
+/// `self-comparison always evaluates to true` and `array comparison always evaluates to false`.
+WARNING_KIND(WARN_TAUTOLOGICAL_COMPARE, WARNING)
+/// `result of comparison against a string literal is unspecified (use an explicit string comparison
+/// function instead)`.
+WARNING_KIND(WARN_STRING_COMPARE, WARNING)
+/// `result of comparison of constant 300 with expression of type 'unsigned char' is always false`.
+WARNING_KIND(WARN_TAUTOLOGICAL_CONSTANT_OUT_OF_RANGE_COMPARE, WARNING)
+/// `no case matching constant switch condition '3'`.
+WARNING_KIND(WARN_NO_MATCHING_CASE, WARNING)
+/// `enumeration value 'A' is out of range of flags in enumeration type 'E'`.
+WARNING_KIND(WARN_FLAG_ENUM, WARNING)
 /// `address of 'g' will always evaluate to 'true'` and its function form.
 WARNING_KIND(WARN_POINTER_BOOL_CONVERSION, WARNING)
 /// `comparison of address of 'g' equal to a null pointer is always false` and its kin.
 WARNING_KIND(WARN_TAUTOLOGICAL_POINTER_COMPARE, WARNING)
+/// `indirection of non-volatile null pointer will be deleted, not trap`.
+WARNING_KIND(WARN_NULL_DEREFERENCE, WARNING)
 /// `division by zero is undefined` and `remainder by zero is undefined`.
 WARNING_KIND(WARN_DIVISION_BY_ZERO, WARNING)
 /// `shift count >= width of type`.

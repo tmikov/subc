@@ -32,6 +32,7 @@ void Sema_doneTags(Sema *s);
 /// \param tst TST_STRUCT, TST_UNION or TST_ENUM.
 /// \param tag The declaration of the tag (must not be NULL).
 /// \param range From the keyword to the end of the specifier.
+/// \param nameLoc Where the tag is, the keyword if there is none (DeclSpec::usedLoc).
 /// \param braceEnd For a specifier with a body, the end of its closing brace (DeclSpec::tagEnd);
 ///   NULL for one without.
 void Sema_declSpecTag(
@@ -40,6 +41,7 @@ void Sema_declSpecTag(
     TypeSpecType tst,
     Decl *tag,
     SMRange range,
+    SMLoc nameLoc,
     SMLoc braceEnd);
 
 /// Forget the type specifier, keeping the others, as Clang's DeclSpec::ClearTypeSpecType():
@@ -161,7 +163,8 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *ds, Declarator *d, Expr *bitWidth
 ///
 /// \param s The state, a structure or union being defined (must not be NULL).
 /// \param ds The specifiers, checked as a specifier-qualifier list (must not be NULL).
-void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds);
+/// \return what it declares, the anonymous member or the enumeration; NULL if nothing.
+Decl *Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds);
 
 /// Complete the structure or union being defined at its closing brace, as Clang's ActOnFields()
 /// does: in each valid member, in order, a function type (`field 'f' declared as a function`), a
@@ -215,7 +218,8 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head);
 /// \param range Where it is written.
 /// \param value Its value expression; NULL for none, or if an error leaves nothing of it.
 /// \param attrs The GNU attributes after its name (must not be NULL).
-void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs);
+/// \return the constant; NULL if it is dropped.
+Decl *Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs);
 
 /// Complete the enumeration being defined at its closing brace, as Clang's ActOnEnumBody() does:
 /// take the attributes after the brace (`aligned` on a fixed underlying type, see
@@ -223,12 +227,30 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
 /// TypeTable_completeEnum(); one with `mode` gets the mode's type, one with a fixed underlying
 /// type has it already) and the constants their final types and values, which their declarations
 /// get (an expression that named one keeps what it had); `enumeration values exceed range of
-/// largest integer` at the tag when Clang reports it.
+/// largest integer` at the tag when Clang reports it. With `flag_enum`, `enumeration value 'A' is
+/// out of range of flags in enumeration type 'E'` for each constant that has a bit which none with
+/// one bit has, and is not the complement of such a combination either.
 ///
 /// \param s The state, an enumeration being defined (must not be NULL).
 /// \param tag The enumeration's tag (must not be NULL).
 /// \param attrs The GNU attributes after the closing brace (must not be NULL).
 void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs);
+
+/// \param s The state (must not be NULL).
+/// \param t An integer type or a complete enumeration type.
+/// \return its width in bits (1 for `_Bool`).
+unsigned Sema_integerWidth(const Sema *s, QualType t);
+
+/// \param tag The declaration that defines an enumeration, complete (must not be NULL).
+/// \return whether its values are the sets of the bits of its constants (Clang's isClosedFlag()):
+///   it has `flag_enum`, and not `enum_extensibility(open)`.
+bool Sema_isFlagEnum(const Decl *tag);
+
+/// \param s The state (must not be NULL).
+/// \param tag The declaration that defines an enumeration, complete (must not be NULL).
+/// \return the bits of its constants that have one bit. Clang 18 forgets those above bit 31 after a
+///   constant of fewer bits.
+Int128 Sema_flagEnumBits(const Sema *s, const Decl *tag);
 
 /// Record \p d among the children of the innermost structure or union being defined (see
 /// Decl::u.tag.children): a member, a tag declared in a member's type, a `_Static_assert`.

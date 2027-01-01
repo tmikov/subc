@@ -463,6 +463,15 @@ SMLoc SourceMgr_getExpansionLocAndBuffer(const SourceMgr *sm, SMLoc loc, SourceB
 ///   ')', or of its name for an object-like macro; \p loc itself if it is not in an expansion.
 SMLoc SourceMgr_getExpansionEndLoc(const SourceMgr *sm, SMLoc loc);
 
+/// Find the end of a token in the text the user wrote, where something could be inserted after it
+/// (Clang's getLocForEndOfToken()): in a macro expansion, the end of the outermost invocation, if
+/// the token is the last one of each expansion it is in.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param end The end of the token: one past its last byte (must not be NULL)
+/// \return that end, or NULL if other tokens of an expansion follow the token
+SMLoc SourceMgr_getLocAfterToken(const SourceMgr *sm, SMLoc end);
+
 /// Resolve a range to its spelling. The start becomes the spelling of \p range.start. The end of
 /// a range that is not empty becomes the location after the spelling of its last byte (so that a
 /// range ending at the start of the next token does not jump to that token's origin), the end of
@@ -551,7 +560,8 @@ void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state);
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param report Whether warnings in system headers are reported
-void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report);
+/// \return whether they were until now
+bool SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report);
 
 /// Make extensions (WARN_KIND_EXT_WARN, WARN_KIND_EXTENSION) warnings or errors: -pedantic and
 /// -pedantic-errors (see WarningKind). Neither by default.

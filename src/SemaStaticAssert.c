@@ -12,26 +12,6 @@
 
 #include <string.h>
 
-/// \param e An expression.
-/// \return \p e without the parentheses, implicit conversions, `__extension__` and the selections
-///   of `_Generic` and `__builtin_choose_expr` around it (Clang's IgnoreParenImpCasts()).
-static const Expr *ignoreParenImpCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
-      e = e->u.unary.operand;
-    else if (e->kind == EXPR_GENERIC)
-      e = e->u.generic.assocs[e->u.generic.selected].expr;
-    else if (e->kind == EXPR_CHOOSE)
-      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    else
-      return e;
-  }
-}
-
 /// \param c A byte.
 /// \return the escape sequence Clang prints for it in a character constant (its
 ///   escapeCStyle<Single>()), or NULL.
@@ -98,7 +78,7 @@ static const Expr *failedCondition(Sema *s, const Expr *cond) {
   while (stack.used && !failed) {
     stack.used -= sizeof(const Expr *);
     const Expr *term = *(const Expr *const *)(stack.data + stack.used);
-    const Expr *written = ignoreParenImpCasts(term);
+    const Expr *written = Sema_ignoreParenImpCasts(term);
     if (written->kind == EXPR_BINARY && written->u.binary.op == EXPR_OP_LAND) {
       GrowableBuffer_append(&stack, &written->u.binary.rhs, sizeof(const Expr *));
       GrowableBuffer_append(&stack, &written->u.binary.lhs, sizeof(const Expr *));
@@ -109,7 +89,7 @@ static const Expr *failedCondition(Sema *s, const Expr *cond) {
       failed = written;
   }
   GrowableBuffer_done(&stack);
-  return failed ? failed : ignoreParenImpCasts(cond);
+  return failed ? failed : Sema_ignoreParenImpCasts(cond);
 }
 
 /// \param e An operand of a comparison.
@@ -118,7 +98,7 @@ static const Expr *failedCondition(Sema *s, const Expr *cond) {
 ///   other than a shift, an additive, a multiplicative or a bitwise one.
 static bool usefulToPrint(const Expr *e) {
   for (;;) {
-    e = ignoreParenImpCasts(e);
+    e = Sema_ignoreParenImpCasts(e);
     if (isLiteral(e))
       return false;
     if (e->kind == EXPR_UNARY) {
@@ -194,8 +174,8 @@ static void formatSideValue(Sema *s, const Expr *side, const ConstValue *v, Stri
 static void noteDetails(Sema *s, const Expr *e) {
   if (e->kind != EXPR_BINARY || e->u.binary.op == EXPR_OP_LOR)
     return;
-  const Expr *lhs = ignoreParenImpCasts(e->u.binary.lhs);
-  const Expr *rhs = ignoreParenImpCasts(e->u.binary.rhs);
+  const Expr *lhs = Sema_ignoreParenImpCasts(e->u.binary.lhs);
+  const Expr *rhs = Sema_ignoreParenImpCasts(e->u.binary.rhs);
   if (!usefulToPrint(lhs) && !usefulToPrint(rhs))
     return;
   ConstValue lv, rv;
@@ -229,15 +209,9 @@ static size_t utf8Length(const unsigned char *s, const unsigned char *end) {
   return n;
 }
 
-/// Append a message as Clang's diagnostics print a string argument (its
-/// EscapeStringForDiagnostic()): printable characters, white space and printable UTF-8 as they
-/// are; another code point as `<U+0007>`; a byte that is not UTF-8 as `<FF>`.
-///
-/// \param msg The message.
-/// \param out Receives the text.
-static void appendEscaped(const StringBuffer *msg, StringBuffer *out) {
-  const unsigned char *c = (const unsigned char *)msg->data;
-  const unsigned char *end = c + msg->length;
+void Sema_appendEscaped(StringRef text, StringBuffer *out) {
+  const unsigned char *c = (const unsigned char *)text.data;
+  const unsigned char *end = c + text.length;
   while (c < end) {
     if ((*c >= 0x20 && *c < 0x7F) || *c == ' ' || (*c >= '\t' && *c <= '\r')) {
       StringBuffer_pushBack(out, (char)*c++);
@@ -264,6 +238,23 @@ static void appendEscaped(const StringBuffer *msg, StringBuffer *out) {
   }
 }
 
+/// Report the name of a function or of a set of overloads as a condition.
+///
+/// \param s The state.
+/// \param cond The condition.
+static void reportNotCondition(Sema *s, const Expr *cond) {
+  static const char kFormat[] = "value of type %s is not contextually convertible to 'bool'";
+  if (Sema_overloadPlaceholder(cond)) {
+    SourceMgr_reportError(s->sm, cond->range.start, kFormat, "'<overloaded function type>'");
+    return;
+  }
+  Sema_error(
+      s,
+      cond->range.start,
+      "value of type %T is not contextually convertible to 'bool'",
+      cond->type);
+}
+
 Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message) {
   SMRange name = {kwLoc, kwLoc};
   SMRange range = {kwLoc, cond->range.end};
@@ -272,12 +263,21 @@ Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffe
   Scope_recordHidden(&s->scopes, d);
   Sema_addTagChild(s, d);
 
+  // Neither the name of a function nor a set of overloads converts to `_Bool` here. As in Clang,
+  // nothing is said of a type that depends on an error.
+  if (cond->category == VALUE_FUNCTION || Sema_overloadPlaceholder(cond)) {
+    if (Sema_checkNotBuiltinName(s, cond) && !QualType_hasError(cond->type))
+      reportNotCondition(s, cond);
+    d->u.staticAssert.cond = cond;
+    d->invalid = true;
+    return d;
+  }
+
   ConstValue v;
   // The condition is a complete expression: Clang's warnings about its conversions come first.
-  // Its value is converted to `_Bool`: an array decays, an lvalue is read (a function designator
-  // keeps the conversion of its own).
+  // Its value is converted to `_Bool`: an array decays, an lvalue is read.
   BumpAlloc *saved = Sema_setArena(s, s->alloc);
-  Expr *value = cond->category == VALUE_FUNCTION ? cond : Sema_defaultConversion(s, cond);
+  Expr *value = Sema_defaultConversion(s, cond);
   Expr *truth = Sema_convertToBool(s, value ? value : cond);
   Sema_setArena(s, saved);
   d->u.staticAssert.cond = truth;
@@ -293,7 +293,7 @@ Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffe
   StringBuffer escaped;
   StringBuffer_init(&escaped);
   if (message)
-    appendEscaped(message, &escaped);
+    Sema_appendEscaped((StringRef){message->data, message->length}, &escaped);
   const char *text = escaped.data;
   const Expr *failed = failedCondition(s, cond);
   if (failed->kind == EXPR_INT_LITERAL) {

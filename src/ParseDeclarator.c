@@ -87,7 +87,8 @@ void Parser_popChunks(Parser *p, size_t base) {
 ///
 /// \param p The parser.
 /// \param d The declarator.
-COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
+/// \param isGrouped Whether the bracket follows a declarator in parentheses.
+COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d, bool isGrouped) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
@@ -143,6 +144,7 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   c->u.array.atomic = atomic;
   c->u.array.isStatic = isStatic;
   c->u.array.isStar = isStar;
+  c->u.array.isGrouped = isGrouped;
   c->u.array.size = size;
   c->u.array.bound = bound;
 }
@@ -181,9 +183,11 @@ static void parseIdentifierList(Parser *p, DeclChunk *c) {
     IdentListName item = {tok->u.ident, tok->range};
     Ident *id = item.ident;
     const char *name = id->name->str.data;
-    if (Sema_lookupTypedef(p->sema_, id))
+    if (Sema_lookupTypedef(p->sema_, id)) {
+      Parser_useTypeName(p, tok);
       SourceMgr_reportError(
           p->sm_, tok->range.start, "unexpected type name '%s': expected identifier", name);
+    }
     bool seen = false;
     const IdentListName *names = (const IdentListName *)p->identNames_.data;
     for (size_t i = 0; i < ParserStack_count(&p->identNames_, sizeof(item)) && !seen; ++i)
@@ -377,10 +381,11 @@ static void parseFunctionSuffix(Parser *p, Declarator *d) {
 ///
 /// \param p The parser.
 /// \param d The declarator.
-static void parseParenWithAttributes(Parser *p, Declarator *d) {
+/// \return whether the parentheses group a declarator.
+static bool parseParenWithAttributes(Parser *p, Declarator *d) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
-    return;
+    return false;
   AttrList attrs;
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
@@ -392,10 +397,11 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
     Parser_closeBracket(p, &br);
     d->noReturn = d->noReturn || Attr_hasNoReturn(attrs.first);
     AttrList_appendList(&d->chunkAttrs, &attrs);
-    return;
+    return true;
   }
   d->nameRange.start = d->nameRange.end = tok->range.start;
   parseFunctionParams(p, d, &br, &attrs);
+  return false;
 }
 
 /// Parse array brackets written before the name of a declarator that must have one (at file
@@ -411,7 +417,7 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
 static COMPILER_NEVER_INLINE bool parseMisplacedBrackets(Parser *p, Declarator *d) {
   SMLoc bracketLoc = Parser_tokLoc(p);
   while (Parser_kind(p) == TOK_LBRACKET && !p->cutOff_)
-    parseArraySuffix(p, d);
+    parseArraySuffix(p, d, false);
   if (Parser_kind(p) != TOK_SEMI)
     return true;
   SourceMgr_reportError(
@@ -462,6 +468,7 @@ finishMisplacedBrackets(Parser *p, const Declarator *d, size_t start, size_t mid
 /// \param d The declarator.
 static void parseDirectDeclarator(Parser *p, Declarator *d) {
   const CToken *tok = Parser_tok(p);
+  bool isGrouped = false;
   if (tok->kind == TOK_IDENT && d->context != DECLARATOR_TYPE_NAME &&
       tok->range.start != p->notName_) {
     d->ident = tok->u.ident;
@@ -472,7 +479,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
   } else if (
       tok->kind == TOK_LPAREN && Parser_peekNext(p)->kind == CTOK_KEYWORD &&
       Parser_peekNext(p)->u.ident->canonical == KW___attribute__) {
-    parseParenWithAttributes(p, d);
+    isGrouped = parseParenWithAttributes(p, d);
   } else if (tok->kind == TOK_LPAREN) {
     // In a declarator that may be abstract, `(` starts the parameters of a function when what
     // follows is `)` or a declaration specifier (C11 6.7.6.3p11); otherwise it groups.
@@ -487,6 +494,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
       d->grouped = true;
       parseDeclaratorLevel(p, d);
       Parser_closeBracket(p, &br);
+      isGrouped = true;
     } else {
       // Where Clang has it: after the `(`.
       d->nameRange.start = d->nameRange.end = next->range.start;
@@ -506,7 +514,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
   while (!p->cutOff_) {
     int kind = Parser_kind(p);
     if (kind == TOK_LBRACKET)
-      parseArraySuffix(p, d);
+      parseArraySuffix(p, d, isGrouped);
     else if (kind == TOK_LPAREN)
       parseFunctionSuffix(p, d);
     else
@@ -625,6 +633,9 @@ TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type)
   Declarator *d = &tn->d;
   bool malformed = (ds->invalid && !ds->typeHasError) || d->invalid;
   Parser_finishDeclarator(p, d, tn->base);
+  // Clang makes no type then, and so has no use of what the specifiers name.
+  if (malformed)
+    ds->isUsedLater = true;
   QualType base = Sema_declSpecToType(p->sema_, ds, d->nameRange.start, &d->invalid);
   *type = Sema_typeForDeclarator(p->sema_, ds, base, d);
   Sema_checkTypeNameAttrs(p->sema_, ds, d, *type);

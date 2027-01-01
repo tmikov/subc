@@ -49,18 +49,26 @@ void Sema_init(
   s->initOwner = NULL;
   s->deferTypos_ = 0;
   s->openUndeclared_ = 0;
+  s->openCorrected_ = 0;
   s->typosCorrected_ = 0;
   s->failedTypo_ = NULL;
   GrowableBuffer_init(&s->deferredTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->lateTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
+  GrowableBuffer_init(&s->evalSaved_, 64);
+  UintptrVoidTable_initWithCapacity(&s->warnedValues_, 8);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
+  for (int i = 0; i < SEQUENCE_BUFFER_COUNT; ++i)
+    s->sequence_[i] = (GrowableBuffer){NULL, 0, 0};
   DiagRecorder_init(&s->recorder, sm);
   GrowableBuffer_init(&s->waiting_, 64);
   GrowableBuffer_init(&s->again_, 64);
   s->lastWaiting_ = NULL;
+  GrowableBuffer_init(&s->uses_, 64);
+  s->usesWait_ = false;
   s->evaluatedNodes = 0;
+  s->guessedConstantPs_ = 0;
   s->genericPairsCompared = 0;
   s->initItemsChecked = 0;
   s->compareSteps = 0;
@@ -79,12 +87,17 @@ void Sema_done(Sema *s) {
   Sema_doneTags(s);
   GrowableBuffer_done(&s->evalFrames_);
   GrowableBuffer_done(&s->evalResults_);
+  GrowableBuffer_done(&s->evalSaved_);
+  UintptrVoidTable_done(&s->warnedValues_);
   GrowableBuffer_done(&s->evalOverflows_);
+  for (int i = 0; i < SEQUENCE_BUFFER_COUNT; ++i)
+    GrowableBuffer_done(&s->sequence_[i]);
   DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->bodyInits_);
   GrowableBuffer_done(&s->bodyLabels_);
   GrowableBuffer_done(&s->waiting_);
   GrowableBuffer_done(&s->again_);
+  GrowableBuffer_done(&s->uses_);
   GrowableBuffer_done(&s->deferredTypos_);
   GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);
@@ -104,10 +117,11 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
   const SemaTags *t = &s->tags_;
   return Scope_currentKind(&s->scopes) == SCOPE_FILE && !t->frames_.used && !t->members_.used &&
       !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
-      !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
+      !s->evalResults_.used && UintptrVoidTable_isEmpty(&s->warnedValues_) &&
+      !s->evalOverflows_.used && !s->openUndeclared_ && !s->openCorrected_ && !s->deferTypos_ &&
       !s->deferredTypos_.used && !s->initOwner && Sema_isInitialContext(s) && !s->function &&
       !DiagRecorder_isOpen(&s->recorder) && !s->bodyInits_.used && !s->bodyLabels_.used &&
-      !s->waiting_.used && !s->lastWaiting_;
+      !s->waiting_.used && !s->lastWaiting_ && !s->uses_.used && !s->usesWait_;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -171,6 +185,13 @@ void Sema_formatText(StringBuffer *out, const char *format, va_list ap) {
       return;
     }
   }
+}
+
+void Sema_format(StringBuffer *out, const char *format, ...) {
+  va_list ap;
+  va_start(ap, format);
+  Sema_formatText(out, format, ap);
+  va_end(ap);
 }
 
 /// Sema_error() with the arguments of \p format in \p ap.

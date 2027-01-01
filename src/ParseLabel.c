@@ -12,10 +12,15 @@ COMPILER_NEVER_INLINE bool Parser_parseSwitch(Parser *p) {
   SMRange kw = Parser_consume(p);
   Stmt *s = Stmt_create(p->sema_->cur, STMT_SWITCH, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
-  if (!Parser_parseCondition(p, kw.start, STMT_SWITCH, &s->u.switchOn.cond)) {
+  ParsedCondition cond;
+  if (!Parser_parseCondition(p, kw.start, STMT_SWITCH, &cond)) {
     Sema_popScope(p->sema_);
     return false;
   }
+  s->u.switchOn.cond = cond.expr;
+  s->u.switchOn.condEndLoc = cond.endLoc;
+  s->u.switchOn.rParenLoc = cond.rParenLoc;
+  Sema_warnSwitchCondition(p->sema_, kw.start, cond.expr);
   Parser_pushPending(p, PENDING_SWITCH, s, false);
   return true;
 }
@@ -57,8 +62,11 @@ COMPILER_NEVER_INLINE bool Parser_parseCase(Parser *p, StmtPlace place) {
   if (e)
     Sema_checkCaseValue(p->sema_, target, e, &value);
   bool isRange = Parser_kind(p) == TOK_DOTDOTDOT;
-  if (isRange)
+  if (isRange) {
     Parser_reportUnsupported(p, "ranges of 'case' are");
+    if (target)
+      target->u.switchOn.lacksCase = true;
+  }
   if ((isRange || !value.expr) && !skipCaseValue(p)) {
     Parser_dropCases(p, place);
     return false;

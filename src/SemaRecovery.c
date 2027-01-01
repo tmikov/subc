@@ -123,7 +123,7 @@ Expr *Sema_uncheckedConditional(
     Sema_warnCondition(s, cond);
     TypeKind k = QualType_kind(cond->type);
     if (k == TY_POINTER || k == TY_ARRAY || k == TY_FUNCTION)
-      Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
+      Sema_warnAlwaysNonNull(s, cond, NULL_POINTER_NONE, false, questionLoc, true);
   }
   Expr *e = Expr_create(
       s->cur, EXPR_CONDITIONAL, TypeTable_unknown(s->types), Sema_spanning(cond, rhs), questionLoc);
@@ -242,14 +242,17 @@ static unsigned designatorMarks(const Expr *index) {
 
 void Sema_finishInitList(InitList *list) {
   unsigned marks = 0;
+  bool modifies = false;
   for (size_t i = 0; i < list->count; ++i) {
     const InitItem *item = &list->items[i];
     marks |= item->list ? item->list->errorMarks : item->expr->flags & EXPR_ERROR_MARKS;
+    modifies |= item->list ? item->list->modifies : Expr_hasFlag(item->expr, EXPR_FLAG_MODIFIES);
     for (unsigned j = 0; j < item->desigCount; ++j)
       marks |=
           designatorMarks(item->desigs[j].firstExpr) | designatorMarks(item->desigs[j].lastExpr);
   }
   list->errorMarks = (unsigned char)marks;
+  list->modifies = modifies;
 }
 
 Expr *Sema_uncheckedInitList(Sema *s, const InitList *list) {

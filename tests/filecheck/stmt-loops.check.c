@@ -14,7 +14,9 @@ void a002(void) { for (x; ; ) { } }
 void a003(void) { for (i = 0, j = 0; i < 3; i++, j++) { } }
 void a004(void) { for (;;) ; }
 void a005(void) { for (s; ; ) { } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: expression result unused{{$}}
 void a006(void) { for (; ; s) { } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: warning: expression result unused{{$}}
 void a007(void) { for (fv(); ; fv()) { } }
 void a008(void) { break; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'break' statement not in loop or switch statement{{$}}
@@ -32,17 +34,22 @@ void a015(void) { { break; } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: 'break' statement not in loop or switch statement{{$}}
 void a016(void) { for (nope; i; i) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: warning: expression result unused{{$}}
 void a017(void) { for (nope i; i; i) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: warning: expression result unused{{$}}
 void a018(void) { for (; i; nope) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: use of undeclared identifier 'nope'{{$}}
 void a019(void) { for (; s; s) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of scalar type ('struct S' invalid){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: warning: expression result unused{{$}}
 void a020(void) { for (inc; ; inc) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: incomplete type 'struct I' where a complete type is required{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:8: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-40]]:8: note: forward declaration of 'struct I'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:31: error: incomplete type 'struct I' where a complete type is required{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-37]]:8: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-42]]:8: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:24: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:31: warning: expression result unused{{$}}
 void a021(void) { if (i) break; else continue; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: 'break' statement not in loop or switch statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: 'continue' statement not in loop statement{{$}}

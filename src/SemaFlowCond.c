@@ -8,6 +8,9 @@
 /// equal to; `|` with a constant that is not 0. The rest is the constant evaluator's. An operator
 /// `&&` or `||` that these rules do not decide is unknown: the evaluator is not asked, though it
 /// might know.
+///
+/// A constant for Clang whose value subc does not know, as the condition or as an operand, leaves
+/// open what the condition is, unless the other operand decides (FLOW_NOT_COMPUTED).
 
 #include "SemaExprInternal.h"
 #include "SemaFlow.h"
@@ -113,94 +116,6 @@ static const Expr *writtenConstant(const Expr *e) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Whether two operands are the same
-
-/// \param e An expression.
-/// \return the first node in it that is neither a parenthesized expression, as
-///   Expr_ignoreParensAndSelections() has them, nor an implicit conversion.
-static const Expr *ignoreImplicit(const Expr *e) {
-  e = Expr_ignoreParensAndSelections(e);
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = Expr_ignoreParensAndSelections(e->u.cast.operand);
-  return e;
-}
-
-/// Compare the objects two values are read from: names, members of members of a name or of the same
-/// name's object, or elements.
-///
-/// \param a An lvalue.
-/// \param b Another one.
-/// \param work Receives two pairs of expressions that must be the same too, for elements.
-/// \return whether they are the same as far as this goes.
-static bool isSameObject(const Expr *a, const Expr *b, GrowableBuffer *work) {
-  if (a->kind == EXPR_SUBSCRIPT && b->kind == EXPR_SUBSCRIPT) {
-    const Expr *more[4] = {
-        a->u.subscript.swapped ? a->u.subscript.rhs : a->u.subscript.lhs,
-        b->u.subscript.swapped ? b->u.subscript.rhs : b->u.subscript.lhs,
-        a->u.subscript.swapped ? a->u.subscript.lhs : a->u.subscript.rhs,
-        b->u.subscript.swapped ? b->u.subscript.lhs : b->u.subscript.rhs,
-    };
-    bool literals = more[2]->kind == EXPR_INT_LITERAL && more[3]->kind == EXPR_INT_LITERAL;
-    if (literals && Int128_ucmp(more[2]->u.intLiteral.value, more[3]->u.intLiteral.value))
-      return false;
-    GrowableBuffer_append(work, more, (literals ? 2 : 4) * sizeof(more[0]));
-    return true;
-  }
-  while (a->kind == EXPR_MEMBER && b->kind == EXPR_MEMBER) {
-    if (a->u.member.memberIndex != b->u.member.memberIndex ||
-        !QualType_isSameUnqualified(a->u.member.record, b->u.member.record))
-      return false;
-    a = ignoreImplicit(a->u.member.base);
-    b = ignoreImplicit(b->u.member.base);
-  }
-  return a->kind == EXPR_DECL_REF && b->kind == EXPR_DECL_REF &&
-      a->u.declRef.decl->first == b->u.declRef.decl->first;
-}
-
-/// Clang's Expr::isSameComparisonOperand(): whether two operands read one object. They are a name,
-/// members of one or elements, under the same implicit conversions, or an enumeration constant.
-/// Without recursion.
-///
-/// \param a An expression.
-/// \param b Another one.
-/// \return whether they are the same.
-static bool isSameOperand(const Expr *a, const Expr *b) {
-  // The pairs still to compare, but for the one in a and b.
-  GrowableBuffer work = {NULL, 0, 0};
-  bool same = true;
-  for (;;) {
-    a = Expr_ignoreParensAndSelections(a);
-    b = Expr_ignoreParensAndSelections(b);
-    if (a->kind == EXPR_ENUM_CONST && b->kind == EXPR_ENUM_CONST) {
-      same = a->u.enumConst.decl == b->u.enumConst.decl;
-    } else {
-      bool read = false;
-      while (!read && same) {
-        same = a->kind == EXPR_IMPLICIT_CAST && b->kind == EXPR_IMPLICIT_CAST &&
-            a->u.cast.castKind == b->u.cast.castKind;
-        if (!same)
-          break;
-        CastKind kind = a->u.cast.castKind;
-        read = kind == CAST_LVALUE_TO_RVALUE || kind == CAST_ARRAY_TO_POINTER_DECAY ||
-            kind == CAST_FUNCTION_TO_POINTER_DECAY;
-        a = Expr_ignoreParensAndSelections(a->u.cast.operand);
-        b = Expr_ignoreParensAndSelections(b->u.cast.operand);
-      }
-      same = same && isSameObject(a, b, &work);
-    }
-    if (!same || !work.used)
-      break;
-    const Expr *pair[2];
-    work.used -= sizeof(pair);
-    memcpy(pair, work.data + work.used, sizeof(pair));
-    a = pair[0];
-    b = pair[1];
-  }
-  GrowableBuffer_done(&work);
-  return same;
-}
-
-// ---------------------------------------------------------------------------------------------
 // The rules of single operators
 
 /// \param s The state.
@@ -211,6 +126,14 @@ static bool isZero(Sema *s, const Expr *e) {
   ConstValue v;
   return Sema_foldConstant(s, e, &v) && Int128_isZero(ConstValue_int(&v)) &&
       Sema_foldsToFalse(s, e);
+}
+
+/// \param s The state.
+/// \param e An operand of `*` or `&`.
+/// \return whether it may be a constant whose value is not known, and that be 0.
+static bool mayBeUnknownZero(Sema *s, const Expr *e) {
+  return QualType_isIntegerType(QualType_valueType(e->type)) &&
+      (Sema_hasUnknownValue(s, e, FOLD_SIDE_EFFECTS) || Sema_hasUnknownValue(s, e, FOLD_STRICT));
 }
 
 /// A comparison of something with a constant, the constant on the right.
@@ -277,12 +200,12 @@ static FlowTruth pairTruth(Sema *s, const Expr *e) {
       Expr_ignoreParensAndSelections(e->u.binary.rhs)};
   for (int i = 0; i < 2; ++i) {
     if (sides[i]->kind == EXPR_UNARY && sides[i]->u.unary.op == EXPR_OP_LNOT &&
-        isSameOperand(sides[i]->u.unary.operand, sides[1 - i]))
+        Sema_isSameOperand(sides[i]->u.unary.operand, sides[1 - i]))
       return truthOf(isOr);
   }
   Comparison c[2];
   if (!asComparison(sides[0], &c[0]) || !asComparison(sides[1], &c[1]) ||
-      !isSameOperand(c[0].what, c[1].what))
+      !Sema_isSameOperand(c[0].what, c[1].what))
     return FLOW_UNKNOWN;
   // Two literals, or two constants of one enumeration.
   bool isEnum = c[0].constant->kind == EXPR_ENUM_CONST;
@@ -382,8 +305,8 @@ static FlowTruth relationalTruth(Sema *s, const Expr *e) {
 /// \param e The operator.
 /// \return FLOW_TRUE or FLOW_UNKNOWN.
 static FlowTruth bitwiseOrTruth(Sema *s, const Expr *e) {
-  const Expr *lhs = writtenConstant(ignoreImplicit(e->u.binary.lhs));
-  const Expr *rhs = writtenConstant(ignoreImplicit(e->u.binary.rhs));
+  const Expr *lhs = writtenConstant(Sema_ignoreParenImpCasts(e->u.binary.lhs));
+  const Expr *rhs = writtenConstant(Sema_ignoreParenImpCasts(e->u.binary.rhs));
   if (!lhs == !rhs)
     return FLOW_UNKNOWN;
   ConstValue v;
@@ -404,6 +327,8 @@ static FlowTruth plainTruth(Sema *s, const Expr *e) {
     if (op == EXPR_OP_MUL || op == EXPR_OP_AND) {
       if (isZero(s, e->u.binary.lhs) || isZero(s, e->u.binary.rhs))
         truth = FLOW_FALSE;
+      else if (mayBeUnknownZero(s, e->u.binary.lhs) || mayBeUnknownZero(s, e->u.binary.rhs))
+        truth = FLOW_NOT_COMPUTED;
     } else if (op == EXPR_OP_EQ || op == EXPR_OP_NE) {
       truth = equalityTruth(s, e);
     } else if (ExprOp_isComparison(op)) {
@@ -412,10 +337,14 @@ static FlowTruth plainTruth(Sema *s, const Expr *e) {
       truth = bitwiseOrTruth(s, e);
     }
   }
+  return truth == FLOW_UNKNOWN ? Sema_constantTruth(s, e) : truth;
+}
+
+FlowTruth Sema_constantTruth(Sema *s, const Expr *cond) {
   bool value;
-  if (truth == FLOW_UNKNOWN && Sema_foldTruth(s, e, &value))
-    truth = truthOf(value);
-  return truth;
+  if (Sema_foldTruth(s, cond, &value))
+    return truthOf(value);
+  return Sema_hasUnknownValue(s, cond, FOLD_SIDE_EFFECTS) ? FLOW_NOT_COMPUTED : FLOW_UNKNOWN;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -470,6 +399,8 @@ static bool finishLogical(Sema *s, LogicalFrame *f, FlowTruth operand, FlowTruth
     return false;
   } else if (f->left == FLOW_UNKNOWN && operand == FLOW_UNKNOWN) {
     *out = pairTruth(s, f->e);
+  } else if (f->left == FLOW_NOT_COMPUTED || operand == FLOW_NOT_COMPUTED) {
+    *out = FLOW_NOT_COMPUTED;
   } else {
     *out = f->left == FLOW_UNKNOWN ? FLOW_UNKNOWN : operand;
   }

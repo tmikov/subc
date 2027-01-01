@@ -724,6 +724,7 @@ static void testNotEvaluable(void) {
   StringBuffer_done(&sb);
 
   // A number that depends on one is not known, and a valid initializer; an address is an error.
+  // The warning of Clang about the integer of `condition` is missing: it has none if that is zero.
   ParserFixture_init(
       &f,
       target,
@@ -742,7 +743,6 @@ static void testNotEvaluable(void) {
       &f,
       "error 7:17 initializer element is not a compile-time constant / "
       "error 8:15 initializer element is not a compile-time constant / "
-      "warning 9:28 pointer/integer type mismatch in conditional expression ('int' and 'int *') / "
       "error 9:18 initializer element is not a compile-time constant / "
       "error 10:12 constant expression cannot be evaluated on this host / "
       "note 10:43 cannot compute a value of type 'long double' on this host, whose format for it "

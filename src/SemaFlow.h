@@ -20,6 +20,9 @@ typedef enum FlowTruth {
   FLOW_FALSE,
   /// Always true.
   FLOW_TRUE,
+  /// Perhaps a constant for Clang, so that it is always false or always true; subc does not know
+  /// (see Sema_hasUnknownValue()).
+  FLOW_NOT_COMPUTED,
 } FlowTruth;
 
 /// What \p cond is as the condition of a statement or of `?:`, or as an operand of `&&` or `||`,
@@ -30,6 +33,14 @@ typedef enum FlowTruth {
 /// \param cond The condition, before its conversion.
 /// \return what it is.
 FlowTruth Sema_conditionTruth(Sema *s, const Expr *cond);
+
+/// What the constant evaluator finds of \p cond, with side effects ignored: nothing of the rules of
+/// Sema_conditionTruth().
+///
+/// \param s The state.
+/// \param cond An expression of scalar type.
+/// \return what it is.
+FlowTruth Sema_constantTruth(Sema *s, const Expr *cond);
 
 /// The conditions asked so far and what they are, so that each operator of `a && b && ...` is
 /// answered once, from the answers for its operands. All fields are private.
@@ -61,7 +72,8 @@ FlowTruth FlowTruths_ask(FlowTruths *t, const Expr *cond);
 typedef enum FlowMark {
   /// The walk never came to it, as Clang's graph does not contain it: it counts as reached.
   FLOW_NOT_MET,
-  /// Only where control does not come.
+  /// Only where control does not come, or where it comes only if a constant that is not known is
+  /// true, or only if it is false (FLOW_NOT_COMPUTED).
   FLOW_DEAD,
   /// Control comes to it.
   FLOW_REACHED,
@@ -69,9 +81,11 @@ typedef enum FlowMark {
 
 /// What a walk over a function body found.
 typedef struct FlowResult {
-  /// Control reaches the closing brace of the function.
+  /// Control reaches the closing brace of the function, whatever the constants are that are not
+  /// known.
   bool reachesEnd;
-  /// A `return` or a call that does not return is reached.
+  /// A `return` or a call that does not return is reached, perhaps only for some value of a
+  /// constant that is not known (but for one that a `switch` selects by).
   bool leavesElsewhere;
 } FlowResult;
 

@@ -117,16 +117,19 @@ typedef struct AttrPlace {
 /// rest is skipped to the `)` and the attribute is dropped.
 ///
 /// \param p The parser.
-/// \param a The attribute.
+/// \param a The attribute, which receives them.
 /// \return whether the attribute is kept.
 static bool parseArguments(Parser *p, Attr *a) {
   Parser_consume(p);
   bool ok = true;
+  // An expression may have attributes with arguments in it.
+  GrowableBuffer *args = &p->attrArgs_;
+  size_t base = ParserStack_count(args, sizeof(AttrArg));
   // Clang counts the string literals after an identifier from 0.
   unsigned expressions = 0;
   if (Parser_kind(p) != TOK_RPAREN) {
     do {
-      bool first = a->argCount == 0;
+      bool first = ParserStack_count(args, sizeof(AttrArg)) == base;
       AttrArg arg;
       memset(&arg, 0, sizeof(arg));
       arg.range.start = Parser_tokLoc(p);
@@ -137,7 +140,7 @@ static bool parseArguments(Parser *p, Attr *a) {
         StringBuffer sb;
         StringBuffer_init(&sb);
         ok = parseStringArgument(p, a, &sb);
-        if (ok && first) {
+        if (ok) {
           char *copy = BumpAlloc_alloc(p->sema_->alloc, sb.length + 1);
           memcpy(copy, sb.data, sb.length + 1);
           arg.string = StringRef_fromData(copy, sb.length);
@@ -152,11 +155,17 @@ static bool parseArguments(Parser *p, Attr *a) {
       if (!ok)
         break;
       arg.range.end = p->prevEnd_;
-      if (first)
-        a->arg = arg;
-      ++a->argCount;
+      ParserStack_push(args, &arg, sizeof(arg));
     } while (Parser_tryConsume(p, TOK_COMMA));
   }
+  size_t count = ParserStack_count(args, sizeof(AttrArg)) - base;
+  if (ok && count) {
+    AttrArg *kept = BumpAlloc_alloc(p->sema_->alloc, count * sizeof(AttrArg));
+    memcpy(kept, (const AttrArg *)(void *)args->data + base, count * sizeof(AttrArg));
+    a->args = kept;
+    a->argCount = (unsigned)count;
+  }
+  ParserStack_truncate(args, base, sizeof(AttrArg));
   if (!ok) {
     Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
     return false;
@@ -278,6 +287,7 @@ static void parseAttribute(Parser *p, AttrList *list, unsigned batch, const Attr
     if (a->info && (a->info->flags & ATTR_FLAG_SKIP_ARGS)) {
       Parser_consume(p);
       kept = skipAttributeArguments(p, a);
+      a->args = Attr_firstArg(a);
       a->argCount = 1;
     } else {
       kept = parseArgumentsInScope(p, a, place);

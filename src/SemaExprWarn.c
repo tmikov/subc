@@ -1,23 +1,15 @@
 /// \file SemaExprWarn.c
 /// Clang's warnings on by default about the operators of expressions: precedence, `!` on the
 /// left of a comparison, a constant operand of `&&` and `||`, `2 ^ N`, the condition of `?:`,
-/// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
-/// fold an operand (Sema_foldConstant()).
+/// and a signed `<<` of constants that loses bits; some of them fold an operand
+/// (Sema_foldForWarning()).
 
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
 #include "StringBuffer.h"
 
-/// Report a warning with notes at the same location, all dropped together.
-///
-/// \param s The state.
-/// \param id The warning.
-/// \param loc Where.
-/// \param message The warning's text.
-/// \param note1 The first note's text, or NULL.
-/// \param note2 The second note's text, or NULL.
-static void warnWithNotes(
+void Sema_warnWithNotes(
     Sema *s,
     WarningID id,
     SMLoc loc,
@@ -41,26 +33,28 @@ bool Sema_isInMacro(Sema *s, SMLoc loc) {
   return SourceMgr_getExpansionInfo(s->sm, loc, &info);
 }
 
-/// \param s The state.
-/// \param loc A location.
-/// \return whether \p loc comes from the replacement list of a macro, not from one of its
-///   arguments (Clang's isMacroBodyExpansion()).
-static bool inMacroBody(Sema *s, SMLoc loc) {
+SMLoc Sema_getExpansionLoc(const Sema *s, SMLoc loc) {
+  SourceExpansionInfo info;
+  for (unsigned depth = 0; SourceMgr_getExpansionInfo(s->sm, loc, &info); ++depth) {
+    if (depth == SEMA_MAX_EXPANSION_DEPTH)
+      return NULL;
+    loc = info.invocationLoc;
+  }
+  return loc;
+}
+
+bool Sema_isInMacroBody(Sema *s, SMLoc loc) {
   SourceExpansionInfo info;
   return SourceMgr_getExpansionInfo(s->sm, loc, &info) && !info.isArgument;
 }
 
-/// \param e An expression.
-/// \return \p e with its parentheses and implicit conversions looked through.
-static const Expr *ignoreParenImpCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else
-      return e;
-  }
+bool Sema_isInSystemMacro(Sema *s, SMLoc loc) {
+  SourceExpansionInfo info;
+  if (!loc || !SourceMgr_getExpansionInfo(s->sm, loc, &info))
+    return false;
+  SMLoc spelling = SourceMgr_getSpellingLoc(s->sm, loc);
+  SMLoc paste = SourceMgr_getOperatorLoc(s->sm, spelling);
+  return SourceMgr_isInSystemHeader(s->sm, paste ? paste : spelling);
 }
 
 /// \param e An expression.
@@ -92,7 +86,7 @@ void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const
           &note1, "place parentheses around the '%s' expression to silence this warning", cop);
       StringBuffer_appendSprintf(
           &note2, "place parentheses around the %s expression to evaluate it first", bop);
-      warnWithNotes(s, WARN_PARENTHESES, opLoc, msg.data, note1.data, note2.data);
+      Sema_warnWithNotes(s, WARN_PARENTHESES, opLoc, msg.data, note1.data, note2.data);
     }
   }
   bool shift = (op == EXPR_OP_SHL && QualType_isIntegerType(lhs->type)) || op == EXPR_OP_SHR;
@@ -111,7 +105,7 @@ void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const
         aop);
     StringBuffer_appendSprintf(
         &note1, "place parentheses around the '%s' expression to silence this warning", aop);
-    warnWithNotes(s, WARN_SHIFT_OP_PARENTHESES, operand->loc, msg.data, note1.data, NULL);
+    Sema_warnWithNotes(s, WARN_SHIFT_OP_PARENTHESES, operand->loc, msg.data, note1.data, NULL);
   }
   StringBuffer_done(&msg);
   StringBuffer_done(&note1);
@@ -124,7 +118,13 @@ void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
     ln = ln->u.cast.operand;
   if (ln->kind != EXPR_UNARY || ln->u.unary.op != EXPR_OP_LNOT)
     return;
-  if (Expr_hasFlag(rhs, EXPR_FLAG_BOOLEAN))
+  // An atomic object that `&` reads is no truth value for Clang, whatever its type: it asks before
+  // the object is read. Of a comparison it asks after that.
+  const Expr *right = rhs;
+  while (right->kind == EXPR_IMPLICIT_CAST)
+    right = right->u.cast.operand;
+  if (Expr_hasFlag(rhs, EXPR_FLAG_BOOLEAN) &&
+      !(op == EXPR_OP_AND && QualType_kind(right->type) == TY_ATOMIC))
     return;
   const Expr *sub = ln->u.unary.operand;
   while (sub->kind == EXPR_IMPLICIT_CAST)
@@ -138,7 +138,7 @@ void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
   StringBuffer_appendSprintf(
       &msg, "logical not is only applied to the left hand side of this %s", what);
   StringBuffer_appendSprintf(&note, "add parentheses after the '!' to evaluate the %s first", what);
-  warnWithNotes(
+  Sema_warnWithNotes(
       s,
       WARN_LOGICAL_NOT_PARENTHESES,
       ln->loc,
@@ -167,13 +167,13 @@ void Sema_warnConstantLogicalOperand(
       !QualType_isIntegerType(rhs->type) || Sema_isInMacro(s, opLoc))
     return;
   ConstValue v;
-  if (!Sema_foldConstant(s, rhs, &v))
+  if (!Sema_foldForWarning(s, rhs, FOLD_STRICT, &v))
     return;
   Int128 value = ConstValue_int(&v);
   if (Int128_isZero(value) || Int128_scmp(value, Int128_fromS64(1)) == 0)
     return;
   bool land = op == EXPR_OP_LAND;
-  warnWithNotes(
+  Sema_warnWithNotes(
       s,
       WARN_CONSTANT_LOGICAL_OPERAND,
       opLoc,
@@ -280,7 +280,7 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
         &note, "replace expression with '0xA ^ %s' to silence this warning", r);
   }
   if (msg.length)
-    warnWithNotes(s, WARN_XOR_USED_AS_POW, opLoc, msg.data, note.data, NULL);
+    Sema_warnWithNotes(s, WARN_XOR_USED_AS_POW, opLoc, msg.data, note.data, NULL);
   StringBuffer_done(&expr);
   StringBuffer_done(&lhsText);
   StringBuffer_done(&rhsText);
@@ -288,10 +288,19 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   StringBuffer_done(&note);
 }
 
+/// \param e An operand of `<<` or `?:`.
+/// \return the integer literal it is, or the `-` of one, with neither a conversion nor parentheses
+///   (Clang's getIntegerLiteral()); NULL if it is something else.
+static const Expr *integerLiteral(const Expr *e) {
+  if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_MINUS)
+    e = e->u.unary.operand;
+  return e->kind == EXPR_INT_LITERAL ? e : NULL;
+}
+
 void Sema_warnCondition(Sema *s, const Expr *cond) {
   if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
     return;
-  const Expr *e = ignoreParenImpCasts(cond);
+  const Expr *e = Sema_ignoreParenImpCasts(cond);
   // A floating literal, or its negation, that is not 0 or 1 changes value as a boolean.
   const Expr *lit = e;
   bool negative = false;
@@ -330,9 +339,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
     return;
   }
   if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_SHL) {
-    const Expr *l = ignoreParenImpCasts(e->u.binary.lhs);
-    const Expr *r = ignoreParenImpCasts(e->u.binary.rhs);
-    if (l->kind != EXPR_INT_LITERAL)
+    const Expr *l = integerLiteral(e->u.binary.lhs), *r = integerLiteral(e->u.binary.rhs);
+    if (!l)
       return;
     if (Int128_isZero(l->u.intLiteral.value)) {
       SourceMgr_reportWarning(
@@ -343,8 +351,11 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
       return;
     }
     ConstValue v;
-    if (r->kind == EXPR_INT_LITERAL && !Int128_isNegative(r->u.intLiteral.value) &&
-        Sema_foldConstant(s, e, &v)) {
+    // Clang takes a count with the highest bit of its type for negative.
+    if (r &&
+        !Int128_isNegative(Int128_truncate(
+            r->u.intLiteral.value, TypeTable_intWidth(s->types, QualType_kind(r->type)), true)) &&
+        Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v)) {
       SourceMgr_reportWarning(
           s->sm,
           e->loc,
@@ -357,9 +368,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
   // The second operand of GNU `a ?: b` is no literal.
   if (e->kind != EXPR_CONDITIONAL)
     return;
-  const Expr *t = ignoreParenImpCasts(e->u.conditional.lhs);
-  const Expr *f = ignoreParenImpCasts(e->u.conditional.rhs);
-  if (t->kind != EXPR_INT_LITERAL || f->kind != EXPR_INT_LITERAL)
+  const Expr *t = integerLiteral(e->u.conditional.lhs), *f = integerLiteral(e->u.conditional.rhs);
+  if (!t || !f)
     return;
   Int128 tv = t->u.intLiteral.value, fv = f->u.intLiteral.value;
   Int128 one = Int128_fromS64(1);
@@ -376,64 +386,11 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
   }
 }
 
-void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
-  if ((s->context.kind == EVAL_UNEVALUATED && !Sema_mayRun(s)) ||
-      Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
-    return;
-  if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
-      !inMacroBody(s, lhs->loc)) {
-    ExprOp op = lhs->u.binary.op;
-    Sema_warnWhenRun(
-        s,
-        NULL,
-        lhs->loc,
-        WARN_UNUSED_COMPARISON,
-        "%s comparison result unused",
-        op == EXPR_OP_EQ       ? "equality"
-            : op == EXPR_OP_NE ? "inequality"
-                               : "relational");
-    return;
-  }
-  if (inMacroBody(s, ignoreParenImpCasts(lhs)->loc))
-    return;
-  const Expr *e = lhs;
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
-      e = e->u.unary.operand;
-    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
-      e = e->u.binary.rhs;
-    else if (e->kind == EXPR_CONDITIONAL)
-      e = e->u.conditional.rhs;
-    else if (Sema_selectedExpr(e))
-      e = Sema_selectedExpr(e);
-    else
-      break;
-  }
-  // Clang points at the `]` of a subscript.
-  SMLoc loc = e->kind == EXPR_SUBSCRIPT ? e->u.subscript.rbracketLoc : e->loc;
-  // An lvalue left as it is, `volatile` and not an array: a `volatile void` one, as `*p`.
-  if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
-      QualType_kind(e->type) != TY_ARRAY) {
-    Sema_warnWhenRun(
-        s,
-        NULL,
-        loc,
-        WARN_UNUSED_VOLATILE_LVALUE,
-        "expression result unused; assign into a variable to force a volatile load");
-    return;
-  }
-  // Also in a constant expression, as in Clang.
-  Sema_warnWhenRun(s, lhs, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
-}
-
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   ConstValue left, right, result;
   ConstDetail detail;
-  if (!Sema_foldConstant(s, rhs, &right) || !Sema_foldConstant(s, lhs, &left))
+  if (!Sema_foldForWarning(s, rhs, FOLD_STRICT, &right) ||
+      !Sema_foldForWarning(s, lhs, FOLD_STRICT, &left))
     return;
   // The operation's own problem says whether bits beyond the sign bit are lost: only for a
   // count in range and a signed left operand that is not negative.
@@ -455,4 +412,25 @@ void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc) {
         WARN_UNEVALUATED_EXPRESSION,
         "expression with side effects has no effect in an unevaluated context");
   }
+}
+
+void Sema_warnNullDereference(Sema *s, const Expr *e) {
+  // Clang looks for the `*` through casts, but what is read or assigned to is an lvalue, and in C
+  // no cast is one.
+  e = Expr_ignoreParensAndSelections(e);
+  if (e->kind != EXPR_UNARY || e->u.unary.op != EXPR_OP_DEREF ||
+      QualType_hasElementQual(e->type, QUAL_VOLATILE))
+    return;
+  const Expr *pointer = e->u.unary.operand;
+  if (!Sema_mayRun(s) || QualType_kind(pointer->type) != TY_POINTER ||
+      !Sema_isNullPointerConstant(s, Sema_ignoreParenCasts(pointer)))
+    return;
+  Sema_warnWhenRun(
+      s,
+      e,
+      e->loc,
+      WARN_NULL_DEREFERENCE,
+      "indirection of non-volatile null pointer will be deleted, not trap");
+  Sema_noteWaiting(
+      s, e->loc, "consider using __builtin_trap() or qualifying pointer with 'volatile'");
 }

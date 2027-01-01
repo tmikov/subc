@@ -11,6 +11,7 @@
 #include "UintptrVoidTable.h"
 #include "xmalloc.h"
 
+#include <assert.h>
 #include <stdlib.h>
 
 /// \param t A type.
@@ -29,8 +30,7 @@ static QualType heldRecord(QualType t) {
 /// \param t A type.
 /// \return whether it is a structure or union, atomic or not.
 static bool holdsRecord(QualType t) {
-  TypeKind k = QualType_kind(QualType_valueType(t));
-  return k == TY_STRUCT || k == TY_UNION;
+  return QualType_isRecord(QualType_valueType(t));
 }
 
 /// \param t A type.
@@ -40,19 +40,6 @@ static bool isTypeModifiable(QualType t, bool dereferenced) {
   if (dereferenced && QualType_kind(t) == TY_POINTER)
     t = PointerType_pointee(t);
   return !QualType_hasElementQual(t, QUAL_CONST);
-}
-
-/// \param e An expression.
-/// \return \p e with its parentheses and implicit conversions looked through.
-static const Expr *ignoreParenImpCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else
-      return e;
-  }
 }
 
 /// \param e A member access.
@@ -173,7 +160,7 @@ static void diagnoseConstAssignment(Sema *s, const Expr *e, SMLoc loc) {
   bool dereferenced = false, nextDereferenced = false;
   for (;;) {
     dereferenced = nextDereferenced;
-    e = ignoreParenImpCasts(e);
+    e = Expr_ignoreParenImpCasts(e);
     if (e->kind == EXPR_MEMBER) {
       nextDereferenced = e->u.member.arrow;
       const RecordMember *m = accessedMember(e);
@@ -354,7 +341,16 @@ static bool classifiedLvalue(const Expr *e) {
       (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF);
 }
 
+bool Sema_isModifiableLvalue(const Expr *e) {
+  QualType t = e->type;
+  return e->category != VALUE_FUNCTION && classifiedLvalue(e) &&
+      !QualType_hasElementQual(t, QUAL_CONST) && QualType_kind(t) != TY_ARRAY &&
+      QualType_isComplete(t) && !(holdsRecord(t) && hasConstFields(t));
+}
+
 bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
+  if (Sema_isModifiableLvalue(e))
+    return true;
   if (e->category == VALUE_FUNCTION) {
     Sema_error(s, opLoc, "non-object type %T is not assignable", e->type);
     return false;
@@ -363,7 +359,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     // A cast of an lvalue, `(int)i = 1`, at the cast; but `void` has no lvalue it could have been.
     const Expr *inner = Expr_ignoreParens(e);
     if (inner->kind == EXPR_CAST && QualType_kind(inner->type) != TY_VOID &&
-        ignoreParenImpCasts(inner->u.cast.operand)->category == VALUE_LVALUE) {
+        Expr_ignoreParenImpCasts(inner->u.cast.operand)->category == VALUE_LVALUE) {
       SourceMgr_reportError(
           s->sm, inner->loc, "assignment to cast is illegal, lvalue casts are not supported");
       return false;
@@ -385,9 +381,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     Sema_errorIncomplete(s, opLoc, t, "incomplete type %T is not assignable", t);
     return false;
   }
-  if (holdsRecord(t) && hasConstFields(t)) {
-    diagnoseConstFields(s, e, opLoc);
-    return false;
-  }
-  return true;
+  assert(holdsRecord(t) && hasConstFields(t) && "all else that is not modifiable is above");
+  diagnoseConstFields(s, e, opLoc);
+  return false;
 }

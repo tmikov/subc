@@ -25,7 +25,16 @@ void BodyReader_parse(
     const char *src,
     BodyReader *r,
     void (*read)(BodyReader *r, Stmt *body)) {
-  ParserFixture_init(f, "x86_64-linux-gnu", src);
+  BodyReader_parseFor(f, "x86_64-linux-gnu", src, r, read);
+}
+
+void BodyReader_parseFor(
+    ParserFixture *f,
+    const char *target,
+    const char *src,
+    BodyReader *r,
+    void (*read)(BodyReader *r, Stmt *body)) {
+  ParserFixture_init(f, target, src);
   *r = (BodyReader){.read = read, .sema = &f->sema};
   StringBuffer_init(&r->text);
   Parser_setBodyObserver(&f->parser, observe, r);

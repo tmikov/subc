@@ -1,11 +1,13 @@
 /// \file SemaSwitch.c
 /// The `switch` statement and its labels (C11 6.8.1, 6.8.4.2), as Clang 18 checks them: what it
 /// selects by, the constants of the `case`s converted to that type, and once the body is parsed the
-/// labels that are there twice.
+/// labels that are there twice, the constants that do not go with what the `switch` selects by, and
+/// those of an enumeration that have no `case`.
 
 #include "SemaExpr.h"
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
+#include "SemaTag.h"
 #include "StringBuffer.h"
 #include "xmalloc.h"
 
@@ -119,8 +121,10 @@ Stmt *Sema_actOnCase(Sema *s, SMRange range, Stmt *target, const CaseValue *valu
     SourceMgr_reportError(s->sm, range.start, "'case' statement not in switch statement");
     return NULL;
   }
-  if (!value->expr)
+  if (!value->expr) {
+    target->u.switchOn.lacksCase = true;
     return NULL;
+  }
   Stmt *label = Stmt_create(s->cur, STMT_CASE, range);
   label->u.caseLabel.value = value->expr;
   label->u.caseLabel.constant = value->constant;
@@ -153,11 +157,19 @@ typedef struct SortedCase {
   const Stmt *label;
 } SortedCase;
 
+/// \param a A value.
+/// \param b Another one.
+/// \param isUnsigned Whether they are of an unsigned type.
+/// \return how they compare, for qsort().
+static int compareValues(Int128 a, Int128 b, bool isUnsigned) {
+  return isUnsigned ? Int128_ucmp(a, b) : Int128_scmp(a, b);
+}
+
 /// Compare two cases by their values, then by their places as Clang orders them, for qsort().
 static int compareCases(const void *a, const void *b) {
   const SortedCase *x = a;
   const SortedCase *y = b;
-  int order = x->isUnsigned ? Int128_ucmp(x->value, y->value) : Int128_scmp(x->value, y->value);
+  int order = compareValues(x->value, y->value, x->isUnsigned);
   return order ? order : SourceOrder_compare(&x->place, &y->place);
 }
 
@@ -205,21 +217,94 @@ static void reportDuplicate(Sema *s, const Stmt *label, const Stmt *previous) {
   StringBuffer_done(&value);
 }
 
-/// Report each `default` but the last one, from the last one back to the first `case` whose value
-/// is not known.
+/// Clang's GetTypeBeforeIntegralPromotion().
+///
+/// \param e What a `switch` selects by, or the constant of a `case`, converted.
+/// \return what it was before it was promoted or converted to another integer type.
+static const Expr *beforeConversion(const Expr *e) {
+  while (e->kind == EXPR_IMPLICIT_CAST && e->u.cast.castKind == CAST_INTEGRAL)
+    e = e->u.cast.operand;
+  return e;
+}
+
+/// Clang's checkCaseValue(): warn of a constant of a `case` that what the `switch` selects by
+/// cannot have before it is promoted.
 ///
 /// \param s The state.
+/// \param cond What the `switch` selects by, not promoted.
+/// \param e The constant, not converted.
+static void warnCaseOverflow(Sema *s, const Expr *cond, const Expr *e) {
+  unsigned width = Sema_integerWidth(s, cond->type), own = Sema_integerWidth(s, e->type);
+  ConstValue v;
+  if (width >= own || !Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v))
+    return;
+  Int128 value = ConstValue_int(&v);
+  bool isSigned = TypeTable_isSignedInteger(s->types, e->type);
+  // In Clang 18 a constant of an enumeration is an `int` if it fits, whatever the others are.
+  if (Expr_ignoreParens(e)->kind == EXPR_ENUM_CONST &&
+      Int128_fitsWidth(value, isSigned, 32, true)) {
+    own = 32;
+    isSigned = true;
+    if (width >= own)
+      return;
+  }
+  bool toSigned = TypeTable_isSignedInteger(s->types, cond->type);
+  Int128 converted = Int128_truncate(Int128_truncate(value, width, toSigned), own, isSigned);
+  if (!Int128_ucmp(value, converted))
+    return;
+  char from[INT128_DECIMAL_SIZE], to[INT128_DECIMAL_SIZE];
+  Int128_toDecimal(value, isSigned, from);
+  Int128_toDecimal(converted, isSigned, to);
+  SourceMgr_reportWarning(
+      s->sm,
+      e->range.start,
+      WARN_SWITCH,
+      "overflow converting case value to switch condition type (%s to %s)",
+      from,
+      to);
+}
+
+/// Clang's checkEnumTypesInSwitchStmt(): warn of a constant of a `case` whose type is another
+/// enumeration than that of what the `switch` selects by.
+///
+/// \param s The state.
+/// \param cond What the `switch` selects by, not promoted.
+/// \param e The constant, not converted.
+static void warnOtherEnum(Sema *s, const Expr *cond, const Expr *e) {
+  if (QualType_kind(cond->type) != TY_ENUM || QualType_kind(e->type) != TY_ENUM ||
+      QualType_isSameUnqualified(cond->type, e->type) || !Sema_enumHasName(cond->type) ||
+      !Sema_enumHasName(e->type))
+    return;
+  Sema_warning(
+      s,
+      Sema_exprLoc(e),
+      WARN_ENUM_COMPARE_SWITCH,
+      "comparison of different enumeration types in switch statement (%T and %T)",
+      cond->type,
+      e->type);
+}
+
+/// Look at each label alone, from the last one back to the first `case` whose value is not known:
+/// warn of what the constants are, and report each `default` but the last one.
+///
+/// \param s The state.
+/// \param stmt The `switch`.
 /// \param labels The labels.
 /// \param count Their number.
 /// \param ok Set to false after an error.
 /// \return whether the value of each `case` is known.
-static bool checkDefaults(Sema *s, const Stmt *const *labels, size_t count, bool *ok) {
+static bool
+checkLabels(Sema *s, const Stmt *stmt, const Stmt *const *labels, size_t count, bool *ok) {
+  const Expr *cond = beforeConversion(stmt->u.switchOn.cond);
   const Stmt *later = NULL;
   for (size_t i = count; i-- > 0;) {
     const Stmt *label = labels[i];
     if (label->kind == STMT_CASE) {
       if (!label->u.caseLabel.constant)
         return false;
+      const Expr *e = beforeConversion(label->u.caseLabel.value);
+      warnCaseOverflow(s, cond, e);
+      warnOtherEnum(s, cond, e);
       continue;
     }
     if (later) {
@@ -232,66 +317,247 @@ static bool checkDefaults(Sema *s, const Stmt *const *labels, size_t count, bool
   return true;
 }
 
-/// The value of a `case` or of an enumeration constant.
-typedef struct SwitchValue {
-  /// The value, of the type the `switch` selects by.
-  Int128 value;
-  /// 0 for a `case`; for a constant, its place among those of its enumeration, from 1.
-  size_t place;
-  /// Of a constant, Decl::u.enumConst.mayBeMissing.
-  bool mayBeMissing;
-} SwitchValue;
+// ---------------------------------------------------------------------------------------------
+// A `switch` over an enumeration
 
-/// Compare two values, then their places, for qsort().
-static int compareSwitchValues(const void *a, const void *b) {
-  const SwitchValue *x = a;
-  const SwitchValue *y = b;
-  int order = Int128_ucmp(x->value, y->value);
+/// A constant of an enumeration, as a `switch` over it compares it.
+typedef struct SortedConst {
+  /// Its value, converted to the type the `switch` selects by.
+  Int128 value;
+  /// Whether that type is unsigned.
+  bool isUnsigned;
+  /// Its place among those of the enumeration.
+  size_t place;
+  /// The constant.
+  const Decl *decl;
+} SortedConst;
+
+/// Compare two constants by their values, then by their places, for qsort().
+static int compareConsts(const void *a, const void *b) {
+  const SortedConst *x = a;
+  const SortedConst *y = b;
+  int order = compareValues(x->value, y->value, x->isUnsigned);
   return order ? order : (x->place > y->place) - (x->place < y->place);
 }
 
-/// Find whether a `switch` over an enumeration has a `case` for each of its constants (see
-/// Stmt::u.switchOn.coversEnum).
+/// Sort the constants of an enumeration by value, of equal ones the first alone.
 ///
 /// \param s The state.
-/// \param stmt The `switch`.
-/// \param cases Its `case`s.
-/// \param count Their number.
-/// \return whether it has.
-static bool coversEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t count) {
-  // The type before the promotion.
-  const Expr *e = stmt->u.switchOn.cond;
-  while (e->kind == EXPR_IMPLICIT_CAST && e->u.cast.castKind == CAST_INTEGRAL)
-    e = e->u.cast.operand;
-  if (QualType_kind(e->type) != TY_ENUM || !QualType_isComplete(e->type))
-    return false;
-  const Decl *tag = TagType_decl(e->type);
-  tag = tag ? tag->u.tag.definition : NULL;
-  if (!tag || !tag->u.tag.childCount)
-    return false;
-  ConstValue constant;
-  if (!stmt->u.switchOn.defaultLabel && Sema_foldWrapped(s, stmt->u.switchOn.cond, &constant))
-    return false;
-  // As in Clang that of the promoted type: `case 256` of a packed enumeration is not its 0.
-  unsigned width = TypeTable_intWidth(s->types, QualType_kind(stmt->u.switchOn.cond->type));
-  SwitchValue *values = xmallocArray(count + tag->u.tag.childCount, sizeof(*values));
-  size_t n = 0;
-  for (size_t i = 0; i < count; ++i)
-    values[n++] = (SwitchValue){Int128_truncate(cases[i].value, width, false), 0, false};
-  for (size_t i = 0; i < tag->u.tag.childCount; ++i) {
+/// \param tag The declaration that defines the enumeration, with a constant.
+/// \param type The type the `switch` selects by, promoted.
+/// \param count Receives their number.
+/// \return the constants; the caller frees them.
+static SortedConst *sortConsts(const Sema *s, const Decl *tag, QualType type, size_t *count) {
+  unsigned width = Sema_integerWidth(s, type);
+  bool isUnsigned = !TypeTable_isSignedInteger(s->types, type), isSorted = true;
+  size_t n = tag->u.tag.childCount;
+  SortedConst *consts = xmallocArray(n, sizeof(*consts));
+  for (size_t i = 0; i < n; ++i) {
     const Decl *c = tag->u.tag.children[i];
-    Int128 value = Int128_truncate(c->u.enumConst.value, width, false);
-    values[n++] = (SwitchValue){value, i + 1, c->u.enumConst.mayBeMissing};
+    Int128 value = Int128_truncate(c->u.enumConst.value, width, !isUnsigned);
+    consts[i] = (SortedConst){value, isUnsigned, i, c};
+    // Most are declared in this order.
+    isSorted = isSorted && (!i || compareConsts(&consts[i - 1], &consts[i]) < 0);
   }
-  qsort(values, n, sizeof(*values), compareSwitchValues);
-  // The first of the entries with one value decides: a `case`, or as in Clang the first constant.
-  bool covers = true;
-  for (size_t i = 0; i < n && covers; ++i) {
-    if (!i || Int128_ucmp(values[i].value, values[i - 1].value))
-      covers = !values[i].place || values[i].mayBeMissing;
+  if (!isSorted)
+    qsort(consts, n, sizeof(*consts), compareConsts);
+  size_t kept = 1;
+  for (size_t i = 1; i < n; ++i) {
+    if (Int128_ucmp(consts[i].value, consts[kept - 1].value))
+      consts[kept++] = consts[i];
   }
-  free(values);
-  return covers;
+  *count = kept;
+  return consts;
+}
+
+/// \param e The constant of a `case`.
+/// \param type An enumeration type.
+/// \return whether it is the name of an object of that type that is `const` and there for the whole
+///   program: a value that Clang takes for one of the enumeration.
+static bool isNamedValue(const Expr *e, QualType type) {
+  e = Sema_ignoreParenImpCasts(e);
+  if (e->kind != EXPR_DECL_REF)
+    return false;
+  const Decl *d = e->u.declRef.decl;
+  return d->kind == DECL_VAR && d->duration != STORAGE_AUTOMATIC &&
+      (QualType_quals(d->type) & QUAL_CONST) && QualType_isSameUnqualified(d->type, type);
+}
+
+/// Warn of the constants of the `case`s that are no value of the enumeration, by value.
+///
+/// \param s The state.
+/// \param cond What the `switch` selects by, not promoted.
+/// \param tag The declaration that defines the enumeration.
+/// \param consts Its constants, sorted.
+/// \param constCount Their number.
+/// \param cases The `case`s, sorted.
+/// \param caseCount Their number.
+static void warnNotInEnum(
+    Sema *s,
+    const Expr *cond,
+    const Decl *tag,
+    const SortedConst *consts,
+    size_t constCount,
+    const SortedCase *cases,
+    size_t caseCount) {
+  if (tag->first->u.tag.isOpenEnum)
+    return;
+  bool isFlag = Sema_isFlagEnum(tag);
+  Int128 others = Int128_fromU64(0);
+  if (isFlag && caseCount) {
+    unsigned width = Sema_integerWidth(s, cases->label->u.caseLabel.value->type);
+    others = Int128_truncate(Int128_not(Sema_flagEnumBits(s, tag)), width, false);
+  }
+  size_t at = 0;
+  for (size_t i = 0; i < caseCount; ++i) {
+    Int128 value = cases[i].value;
+    if (isFlag) {
+      if (Int128_isZero(Int128_and(value, others)))
+        continue;
+    } else {
+      while (at < constCount && compareValues(consts[at].value, value, cases[i].isUnsigned) < 0)
+        ++at;
+      if (at < constCount && !Int128_ucmp(consts[at].value, value))
+        continue;
+    }
+    const Expr *e = beforeConversion(cases[i].label->u.caseLabel.value);
+    if (!isNamedValue(e, cond->type))
+      Sema_warning(
+          s,
+          e->range.start,
+          WARN_SWITCH,
+          "case value not in enumerated type %T",
+          QualType_unqualified(cond->type));
+  }
+}
+
+/// Warn of the constants of an enumeration that a `switch` without a `default` leaves out.
+///
+/// \param s The state.
+/// \param loc What it selects by.
+/// \param first The first three of them, or as many as there are.
+/// \param count Their number, not 0.
+static void warnLeftOut(Sema *s, SMLoc loc, const Decl *const first[3], size_t count) {
+  const char *names[3];
+  for (size_t i = 0; i < 3; ++i)
+    names[i] = i < count ? Decl_name(first[i]) : NULL;
+  if (count == 1) {
+    SourceMgr_reportWarning(
+        s->sm, loc, WARN_SWITCH, "enumeration value '%s' not handled in switch", names[0]);
+  } else if (count == 2) {
+    SourceMgr_reportWarning(
+        s->sm,
+        loc,
+        WARN_SWITCH,
+        "enumeration values '%s' and '%s' not handled in switch",
+        names[0],
+        names[1]);
+  } else if (count == 3) {
+    SourceMgr_reportWarning(
+        s->sm,
+        loc,
+        WARN_SWITCH,
+        "enumeration values '%s', '%s', and '%s' not handled in switch",
+        names[0],
+        names[1],
+        names[2]);
+  } else {
+    SourceMgr_reportWarning(
+        s->sm,
+        loc,
+        WARN_SWITCH,
+        "%zu enumeration values not handled in switch: '%s', '%s', '%s'...",
+        count,
+        names[0],
+        names[1],
+        names[2]);
+  }
+}
+
+/// Compare the `case`s of a `switch` over an enumeration with its constants, and warn of what is on
+/// one side alone.
+///
+/// \param s The state.
+/// \param stmt The `switch`; what it selects by is no constant, or it has a `default`.
+/// \param cases Its `case`s, sorted.
+/// \param caseCount Their number.
+/// \return whether each constant that needs a `case` has one; false for no enumeration, or one
+///   without constants or with one whose value is not known.
+static bool checkEnum(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t caseCount) {
+  const Expr *promoted = stmt->u.switchOn.cond;
+  const Expr *cond = beforeConversion(promoted);
+  if (QualType_kind(cond->type) != TY_ENUM || !QualType_isComplete(cond->type))
+    return false;
+  const Decl *tag = TagType_decl(cond->type);
+  tag = tag ? tag->u.tag.definition : NULL;
+  if (!tag || !tag->u.tag.childCount || tag->first->u.tag.hasUnknownConst)
+    return false;
+  size_t constCount;
+  SortedConst *consts = sortConsts(s, tag, promoted->type, &constCount);
+  warnNotInEnum(s, cond, tag, consts, constCount, cases, caseCount);
+  const Decl *leftOut[3];
+  size_t count = 0, at = 0;
+  bool isKnown = true;
+  // As in Clang the first of the constants of one value says whether that one needs a `case`.
+  for (size_t i = 0; i < constCount; ++i) {
+    const Decl *c = consts[i].decl;
+    if (c->u.enumConst.mayBeMissing)
+      continue;
+    while (at < caseCount &&
+           compareValues(cases[at].value, consts[i].value, cases[at].isUnsigned) < 0)
+      ++at;
+    if (at < caseCount && !Int128_ucmp(cases[at].value, consts[i].value))
+      continue;
+    if (c->u.enumConst.hasUnknownAvailability) {
+      isKnown = false;
+      continue;
+    }
+    if (count < 3)
+      leftOut[count] = c;
+    ++count;
+  }
+  free(consts);
+  // One that may not need a `case` would change the list.
+  if (count && isKnown && !stmt->u.switchOn.defaultLabel)
+    warnLeftOut(s, Sema_exprLoc(promoted), leftOut, count);
+  return !count;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The whole `switch`
+
+/// Compare the `case`s of a `switch`, whose values are known, with what it selects by, and warn of
+/// a constant or an enumeration they do not go with.
+///
+/// \param s The state.
+/// \param stmt The `switch`, no value there twice, no `case` lost.
+/// \param cases Its `case`s, sorted.
+/// \param count Their number.
+/// \return Stmt::u.switchOn.coversEnum.
+static bool checkSelection(Sema *s, const Stmt *stmt, const SortedCase *cases, size_t count) {
+  const Expr *cond = stmt->u.switchOn.cond;
+  ConstValue v;
+  if (stmt->u.switchOn.defaultLabel)
+    return checkEnum(s, stmt, cases, count);
+  if (!Sema_foldForWarning(s, cond, FOLD_SIDE_EFFECTS, &v)) {
+    // If it may be a constant, any `case` may have its value, or none.
+    return !Sema_hasUnknownValue(s, cond, FOLD_SIDE_EFFECTS) && checkEnum(s, stmt, cases, count);
+  }
+  for (size_t i = 0; i < count; ++i) {
+    if (!Int128_ucmp(cases[i].value, ConstValue_int(&v)))
+      return false;
+  }
+  StringBuffer value;
+  StringBuffer_init(&value);
+  ConstValue_format(s->types, &v, &value);
+  SourceMgr_reportWarning(
+      s->sm,
+      Sema_exprLoc(cond),
+      WARN_NO_MATCHING_CASE,
+      "no case matching constant switch condition '%s'",
+      value.data);
+  StringBuffer_done(&value);
+  return false;
 }
 
 bool Sema_finishSwitch(Sema *s, Stmt *stmt) {
@@ -302,15 +568,13 @@ bool Sema_finishSwitch(Sema *s, Stmt *stmt) {
   size_t count = 0;
   for (const Stmt *l = stmt->u.switchOn.firstLabel; l; l = l->u.caseLabel.next)
     ++count;
-  if (!count)
-    return true;
-  const Stmt **labels = xmallocArray(count, sizeof(*labels));
+  const Stmt **labels = count ? xmallocArray(count, sizeof(*labels)) : NULL;
   count = 0;
   for (const Stmt *l = stmt->u.switchOn.firstLabel; l; l = l->u.caseLabel.next)
     labels[count++] = l;
   bool ok = true;
-  if (checkDefaults(s, labels, count, &ok)) {
-    SortedCase *cases = xmallocArray(count, sizeof(*cases));
+  if (checkLabels(s, stmt, labels, count, &ok)) {
+    SortedCase *cases = count ? xmallocArray(count, sizeof(*cases)) : NULL;
     bool isUnsigned = !TypeTable_isSignedInteger(s->types, cond->type);
     size_t n = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -320,14 +584,16 @@ bool Sema_finishSwitch(Sema *s, Stmt *stmt) {
         cases[n++] = (SortedCase){value, isUnsigned, place, labels[i]};
       }
     }
-    qsort(cases, n, sizeof(*cases), compareCases);
+    if (n)
+      qsort(cases, n, sizeof(*cases), compareCases);
     for (size_t i = 1; i < n; ++i) {
       if (!Int128_ucmp(cases[i].value, cases[i - 1].value)) {
         reportDuplicate(s, cases[i].label, cases[i - 1].label);
         ok = false;
       }
     }
-    stmt->u.switchOn.coversEnum = ok && coversEnum(s, stmt, cases, n);
+    if (ok && !stmt->u.switchOn.lacksCase)
+      stmt->u.switchOn.coversEnum = checkSelection(s, stmt, cases, n);
     free(cases);
   }
   free((void *)labels);

@@ -16,6 +16,8 @@ typedef struct DiagRecordEntry {
   const DiagnosticInfo *info;
   /// The item (see DiagRecorder_addItem()); NULL for the others.
   const void *item;
+  /// Its kind.
+  DiagItemKind kind;
   /// For a replay, the record replayed.
   const DiagRecord *sub;
   /// For a replay, how many times.
@@ -27,8 +29,8 @@ struct DiagRecord {
   size_t count;
   /// Whether there is a diagnostic in it, or in a record replayed in it.
   bool hasInfos;
-  /// Whether there is an item in it, or in a record replayed in it.
-  bool hasItems;
+  /// The kinds of the items in it, or in a record replayed in it: a bit for each DiagItemKind.
+  unsigned itemKinds;
   /// The entries, in order.
   DiagRecordEntry entries[];
 };
@@ -73,7 +75,7 @@ static void append(DiagRecorder *r, DiagRecordEntry entry) {
 static void observe(const DiagnosticInfo *info, void *context) {
   DiagRecorder *r = context;
   if (!r->replaying_)
-    append(r, (DiagRecordEntry){copyInfo(r, info), NULL, NULL, 0});
+    append(r, (DiagRecordEntry){copyInfo(r, info), NULL, DIAG_ITEM_WARNING, NULL, 0});
   if (r->prevObserver_)
     r->prevObserver_(info, r->prevContext_);
 }
@@ -105,10 +107,10 @@ void DiagRecorder_begin(DiagRecorder *r, BumpAlloc *alloc) {
   GrowableBuffer_append(&r->starts_, &start, sizeof(start));
 }
 
-void DiagRecorder_addItem(DiagRecorder *r, const void *item) {
+void DiagRecorder_addItem(DiagRecorder *r, DiagItemKind kind, const void *item) {
   assert(item && "an item");
   if (r->starts_.used)
-    append(r, (DiagRecordEntry){NULL, item, NULL, 0});
+    append(r, (DiagRecordEntry){NULL, item, kind, NULL, 0});
 }
 
 const DiagRecord *DiagRecorder_end(DiagRecorder *r) {
@@ -122,11 +124,12 @@ const DiagRecord *DiagRecorder_end(DiagRecorder *r) {
     record = BumpAlloc_alloc(r->alloc_, sizeof(DiagRecord) + count * sizeof(DiagRecordEntry));
     record->count = count;
     memcpy(record->entries, r->entries_.data + start, count * sizeof(DiagRecordEntry));
-    record->hasInfos = record->hasItems = false;
+    record->hasInfos = false;
+    record->itemKinds = 0;
     for (size_t i = 0; i < count; ++i) {
       const DiagRecordEntry *e = &record->entries[i];
       record->hasInfos = record->hasInfos || e->info || (e->sub && e->sub->hasInfos);
-      record->hasItems = record->hasItems || e->item || (e->sub && e->sub->hasItems);
+      record->itemKinds |= e->item ? 1u << e->kind : e->sub ? e->sub->itemKinds : 0;
     }
   }
   r->entries_.used = start;
@@ -134,21 +137,22 @@ const DiagRecord *DiagRecorder_end(DiagRecorder *r) {
     SourceMgr_setDiagnosticObserver(r->sm_, r->prevObserver_, r->prevContext_);
     r->alloc_ = NULL;
   } else if (record) {
-    append(r, (DiagRecordEntry){NULL, NULL, record, 1});
+    append(r, (DiagRecordEntry){NULL, NULL, DIAG_ITEM_WARNING, record, 1});
   }
   return record;
 }
 
-bool DiagRecord_hasItems(const DiagRecord *record) {
-  return record->hasItems;
+bool DiagRecord_hasItems(const DiagRecord *record, DiagItemKind kind) {
+  return record->itemKinds >> kind & 1;
 }
 
 /// Go through a record \p times times over, in order, for its diagnostics, which are reported, or
-/// for its items; the records replayed in it that have none are passed over. It stops early when
-/// the SourceMgr is silenced.
+/// for its items of a kind; the records replayed in it that have none are passed over. It stops
+/// early when the SourceMgr is silenced.
 ///
 /// \param r The recorder.
 /// \param record The record.
+/// \param kind The kind of the items.
 /// \param times How many times.
 /// \param once Whether each record in it is gone through once, however often and wherever it was
 ///   replayed.
@@ -157,11 +161,12 @@ bool DiagRecord_hasItems(const DiagRecord *record) {
 static void walk(
     DiagRecorder *r,
     const DiagRecord *record,
+    DiagItemKind kind,
     uint64_t times,
     bool once,
     DiagItemHandler handler,
     void *context) {
-  if (!times || !(handler ? record->hasItems : record->hasInfos))
+  if (!times || !(handler ? DiagRecord_hasItems(record, kind) : record->hasInfos))
     return;
   // Off the machine stack: each frame a record, the next of its entries, the passes left.
   typedef struct Frame {
@@ -190,9 +195,9 @@ static void walk(
       if (!handler)
         SourceMgr_reportDiagnostic(r->sm_, e->info);
     } else if (e->item) {
-      if (handler)
+      if (handler && e->kind == kind)
         handler(e->item, context);
-    } else if (handler ? e->sub->hasItems : e->sub->hasInfos) {
+    } else if (handler ? DiagRecord_hasItems(e->sub, kind) : e->sub->hasInfos) {
       bool isNew = true;
       if (once)
         UintptrVoidTable_insertKey(&seen, (uintptr_t)e->sub, &isNew);
@@ -210,26 +215,31 @@ void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t tim
   if (!record || !times)
     return;
   if (r->starts_.used)
-    append(r, (DiagRecordEntry){NULL, NULL, record, times});
+    append(r, (DiagRecordEntry){NULL, NULL, DIAG_ITEM_WARNING, record, times});
   bool replaying = r->replaying_;
   r->replaying_ = true;
-  walk(r, record, times, false, NULL, NULL);
+  // What was reported in a header of the system is reported again.
+  bool wasReported = SourceMgr_setSystemHeaderWarnings(r->sm_, true);
+  walk(r, record, DIAG_ITEM_WARNING, times, false, NULL, NULL);
+  SourceMgr_setSystemHeaderWarnings(r->sm_, wasReported);
   r->replaying_ = replaying;
 }
 
 void DiagRecorder_replayItems(
     DiagRecorder *r,
     const DiagRecord *record,
+    DiagItemKind kind,
     uint64_t times,
     DiagItemHandler handler,
     void *context) {
-  walk(r, record, times, false, handler, context);
+  walk(r, record, kind, times, false, handler, context);
 }
 
 void DiagRecorder_visitItems(
     DiagRecorder *r,
     const DiagRecord *record,
+    DiagItemKind kind,
     DiagItemHandler handler,
     void *context) {
-  walk(r, record, 1, true, handler, context);
+  walk(r, record, kind, 1, true, handler, context);
 }

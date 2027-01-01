@@ -142,6 +142,7 @@ static void parseStructDeclaration(Parser *p) {
   DeclSpec *ds = &f->ds;
   Declarator *d = &f->d;
   DeclSpec_init(ds, Parser_tokLoc(p));
+  DeclUses uses = Sema_openDeclUses(p->sema_);
   Parser_parseDeclarationSpecifiers(p, ds, DECLARATOR_MEMBER);
   Sema_finishDeclSpec(p->sema_, ds);
   if (!ds->any && !ds->attrs.first) {
@@ -152,8 +153,9 @@ static void parseStructDeclaration(Parser *p) {
   }
   Sema_checkTypeNameSpecifiers(p->sema_, ds);
   if (Parser_kind(p) == TOK_SEMI) {
-    Sema_actOnMemberNoDeclarators(p->sema_, ds);
+    Sema_giveDeclUses(p->sema_, &uses, Sema_actOnMemberNoDeclarators(p->sema_, ds));
   } else {
+    Sema_startDeclaratorUses(p->sema_, &uses);
     for (bool first = true;; first = false) {
       // Attributes before a later declarator are its own.
       AttrList leading;
@@ -185,12 +187,14 @@ static void parseStructDeclaration(Parser *p) {
       }
       Parser_finishDeclarator(p, d, base);
       Parser_parseDeclaratorAttributes(p, d, false);
-      Sema_actOnField(p->sema_, ds, d, width);
+      Sema_giveDeclUses(p->sema_, &uses, Sema_actOnField(p->sema_, ds, d, width));
+      Sema_dropDeclaratorUses(p->sema_, &uses);
       Parser_popChunks(p, base);
       if (!Parser_tryConsume(p, TOK_COMMA))
         break;
     }
   }
+  Sema_closeDeclUses(p->sema_, &uses);
   FixedSizePool_free(&p->frames_, f);
   // As in Clang, the token after the declaration is read while the extensions are silenced.
   if (silenced)
@@ -297,6 +301,7 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
     AttrList attrs;
     AttrList_init(&attrs);
     Parser_parseAttributes(p, &attrs, 0);
+    DeclUses uses = Sema_openDeclUses(p->sema_);
     Expr *value = NULL;
     bool hasEqual = Parser_tryConsume(p, TOK_EQ);
     if (hasEqual) {
@@ -305,7 +310,8 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
       if (!value)
         Parser_skipUntil(p, TOK_COMMA, TOK_RBRACE, PARSER_SKIP_STOP_BEFORE_MATCH);
     }
-    Sema_actOnEnumerator(p->sema_, id, range, value, &attrs);
+    const Decl *constant = Sema_actOnEnumerator(p->sema_, id, range, value, &attrs);
+    Sema_keepEnumeratorUses(p->sema_, &uses, constant);
     if (Parser_kind(p) == TOK_IDENT) {
       SourceMgr_reportError(p->sm_, p->prevEnd_, "missing ',' between enumerators");
       continue;
@@ -534,7 +540,8 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
   SMLoc braceEnd = NULL;
   if (definition)
     braceEnd = isEnum ? parseEnumBody(p, tag, head) : parseRecordBody(p, tag, head);
-  Sema_declSpecTag(p->sema_, ds, tst, tag, (SMRange){head->kwLoc, p->prevEnd_}, braceEnd);
+  SMRange range = {head->kwLoc, p->prevEnd_};
+  Sema_declSpecTag(p->sema_, ds, tst, tag, range, head->nameRange.start, braceEnd);
   // After a definition, a token that cannot follow it means a forgotten `;`; Clang does not
   // check a structure in a type name.
   if (definition && (isEnum || context != DECLARATOR_TYPE_NAME) &&

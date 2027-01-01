@@ -64,8 +64,12 @@ void f15(void) { register long a15[2]; a15(1); a15[0]; *a15; (void)a15; if (a15)
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:57: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:68: error: address of register variable requested{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:77: error: address of register variable requested{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:84: error: address of register variable requested{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:93: error: address of register variable requested{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:82: warning: if statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:82: note: put the semicolon on a separate line to silence this warning{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:84: error: address of register variable requested{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:93: error: address of register variable requested{{$}}
 void f16(void) { register struct { int m[2]; } a16; a16.m(1); a16.m[0]; *a16.m; (void)a16.m; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: error: called object type 'int[2]' is not a function or function pointer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:70: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:73: warning: expression result unused{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

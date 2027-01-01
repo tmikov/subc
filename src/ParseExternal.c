@@ -32,7 +32,7 @@ static void warnAttributesOnDefinition(Parser *p, const Declarator *d) {
   }
 }
 
-void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d) {
+void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d, DeclUses *uses) {
   if (ds->storageClass == SC_TYPEDEF)
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "function definition declared 'typedef'");
   if (d->chunks[0].u.function.identList) {
@@ -50,6 +50,8 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
   }
   warnAttributesOnDefinition(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL);
+  Sema_giveDeclUses(p->sema_, uses, decl);
+  Sema_closeDeclUses(p->sema_, uses);
   Parser_parseFunctionBody(p, decl, &d->chunks[0]);
 }
 
@@ -325,6 +327,7 @@ static void parseExternalDeclaration(Parser *p) {
 /// \param p The parser, after the declaration.
 static void resetDeclArena(Parser *p) {
   assert(p->sema_->cur == &p->declArena_ && "each place that sets another arena sets it back");
+  Sema_forgetWarnedValues(p->sema_);
   assert(Sema_isBetweenDeclarations(p->sema_) && "nothing of the declaration is open in sema");
   // The stacks whose items point to expressions.
   assert(!p->chunks_.used && !p->operands_.used && !p->prefixes_.used && "nor in the parser");

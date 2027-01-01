@@ -105,35 +105,36 @@ void c04(int i) { arr[5]++; --mat[2][0]; -arr[6]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-97]]:1: note: array 'mat' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:43: warning: array index 6 is past the end of the array (that has type 'int[4]'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-99]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:42: warning: expression result unused{{$}}
 void c05(int i) { f1(arr[5]); f2(1, arr[6]); fvar(1, arr[7], arr[8]); f1(&arr[5] - &arr[4]); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-102]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-103]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: warning: array index 6 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-104]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-105]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:54: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-106]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-107]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:62: warning: array index 8 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-108]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-109]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:75: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-110]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-111]]:1: note: array 'arr' declared here{{$}}
 void c06(int i) { f1(1 << 40), f1(5000000000); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: warning: implicit conversion from 'long' to 'int' changes value from 5000000000 to 705032704{{$}}
 void c07(int i) { p = &arr[4]; p = &arr[5]; p = arr + 5; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-116]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-117]]:1: note: array 'arr' declared here{{$}}
 void c08(int i) { i = (i ? arr : p)[9]; i = i ? arr[9] : arr[10]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:49: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-119]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-120]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:58: warning: array index 10 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-121]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-122]]:1: note: array 'arr' declared here{{$}}
 void c09(int i) { i = _Generic(1, int: arr[9], long: arr[10]); i = __extension__ arr[11]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-124]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-125]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:82: warning: array index 11 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-126]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-127]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:82: warning: array index 11 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-128]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-129]]:1: note: array 'arr' declared here{{$}}
 
 // The width of a compound shift is that of the object.
 void d01(int i) { c <<= 9; c <<= 8; c <<= 7; c >>= 31; l <<= 63; l <<= 64; i <<= 32; i <<= -1; }
@@ -155,6 +156,7 @@ void e03(int i, double d) {
   i = 1 + (i = 2147483647 + 1); d = 2147483647 + 2; i += d + (2147483647 + 3);
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: warning: overflow in expression; result is -2147483648 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:14: warning: multiple unsequenced modifications to 'i'{{$}}
 
 // A constant converted in braces, to a character type and to another.
 void g01(int i) {
@@ -178,10 +180,15 @@ void g03(int i) {
   (signed char){200}; i = f1(1), (signed char){200}; (signed char *[1]){(signed char[1]){200}};
   i = *(short[1]){40000};
 }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: warning: implicit conversion from 'int' to 'short' changes value from 40000 to -25536{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:3: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:34: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:54: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:19: warning: implicit conversion from 'int' to 'short' changes value from 40000 to -25536{{$}}
 
 // Not where nothing runs, and in the bounds of a sizeof, which do.
 void h01(int i) { sizeof(i / 0); _Generic(i / 0, int: 1); (void)_Alignof(int[i / 0]); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: warning: expression result unused{{$}}
 void h02(int i) {
   (void)sizeof(int[i / 0]); (void)sizeof(int[3 / 0]); (void)sizeof(int (*)[i << 40]);
 }
@@ -216,7 +223,7 @@ void h07(int i) {
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: warning: array index 9 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-211]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-218]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:83: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:89: warning: division by zero is undefined{{$}}
 void h08(int i) {
@@ -238,9 +245,10 @@ void h09(int i) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:28: warning: shift count >= width of type{{$}}
 void h10(int i) { (void)sizeof(int[as.m]); as.m; (void)sizeof(int[as.m + (as.m, i / 0)]); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:46: error: accessing a member of an atomic structure or union is undefined behavior{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:78: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:83: warning: division by zero is undefined{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:78: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:78: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:83: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:78: warning: left operand of comma operator has no effect{{$}}
 void h11(int i) {
   i = (_Generic(1, int: (void)i), 2); i = (__builtin_choose_expr(1, (void)i, i), 2);
   i = (_Generic(1, int: i + 1), 2); i = (__builtin_choose_expr(1, i + 1, i), 2);
@@ -260,7 +268,7 @@ void i01(int i, int n, int (*v)[n]) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:43: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:73: warning: remainder by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:74: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-255]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-263]]:1: note: array 'arr' declared here{{$}}
 void i02(int i, int n, int (*v)[n]) {
   (void)sizeof(v[f2(arr[6], 1 << 40)]); (void)sizeof(v[-1 << 2]); (void)sizeof(v[1 << 31]);
   (void)sizeof((v[i / 0], 0)); (void)_Alignof(v[i / 0]); (void)_Alignof(v[i++]);
@@ -269,7 +277,7 @@ void i02(int i, int n, int (*v)[n]) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:64: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:31: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:21: warning: array index 6 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-264]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-272]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:59: warning: shifting a negative signed value is undefined{{$}}
 void i03(int i, int n, int (*v)[n]) {
   (void)sizeof(v[sizeof(i / 0)]); (void)sizeof(v[_Generic(1, int: i / 0)]);
@@ -282,7 +290,7 @@ void i03(int i, int n, int (*v)[n]) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:9: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:26: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:50: warning: array index 7 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-277]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-285]]:1: note: array 'arr' declared here{{$}}
 void i04(int i, int n, int (*v)[3][n], int (*(*w)[3])[n], int (*x)[n][3], int (*(*y)[n])[3]) {
   (void)sizeof(v[i / 0]); (void)sizeof(v[i++]); (void)sizeof(w[i / 0]); (void)sizeof(w[i++]);
   (void)sizeof(*w[i / 0][0]); (void)sizeof(x[i / 0]); (void)sizeof(x[i / 0][0]);
@@ -302,6 +310,7 @@ void i05(int i) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:76: warning: left operand of comma operator has no effect{{$}}
 void i06(int i) { (void)(int (*)[sizeof(i)])p; (void)_Alignof(i / 0); _Generic(i / 0, int: 1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:54: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:92: warning: expression result unused{{$}}
 
 // An error after them, and between them.
 void k01(int i) { i = i << 40; i = nope; }
@@ -312,7 +321,7 @@ void k02(int i) { i = i << 40; i = nope; i = arr[5]; i = 1.5; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:58: warning: implicit conversion from 'double' to 'int' changes value from 1.5 to 1{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:25: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:46: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-307]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-316]]:1: note: array 'arr' declared here{{$}}
 void k03(int i) { i = i / 0 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: expected ';' after expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: division by zero is undefined{{$}}
@@ -328,6 +337,7 @@ nope k06(int i) { i = i / 0; }
 void k07(int i) { i = i << 40; c = i, 1.5; i = 1.5; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:48: warning: implicit conversion from 'double' to 'int' changes value from 1.5 to 1{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:39: warning: expression result unused{{$}}
 int k08(int i) { i = i / 0; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

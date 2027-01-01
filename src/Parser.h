@@ -90,6 +90,9 @@ typedef struct Parser {
   /// The end of the last token consumed, for joined string literals that of the last one: where
   /// Clang puts the caret of a missing `;`.
   SMLoc prevEnd_;
+  /// The start of the last token consumed, for joined string literals that of the last one: where
+  /// Clang says that what it ends is.
+  SMLoc prevStart_;
   /// Whether a fatal error cut the parse off: every token is then \c eof_.
   bool cutOff_;
   /// The number of parameter lists of function declarators being parsed, one inside the other.
@@ -155,6 +158,12 @@ typedef struct Parser {
   /// An identifier after attributes in a block that is declared, and no type: as in Clang, it is
   /// neither an unknown type nor a declarator's name. NULL if there is none.
   SMLoc notName_;
+  /// The last typedef name whose use was reported (see Parser_useTypeName()), or the tag without
+  /// its keyword (see STATEMENT_NAME_TAG).
+  SMLoc usedTypeName_;
+  /// AttrArg[]: the arguments of the attributes being parsed, the innermost attribute's last
+  /// (ParseAttr.c).
+  GrowableBuffer attrArgs_;
   /// Expr *[]: the arguments of the calls and the expressions in the parentheses after a cast
   /// being parsed, the innermost last (ParsePostfix.c).
   GrowableBuffer callArgs_;

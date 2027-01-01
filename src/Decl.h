@@ -168,15 +168,57 @@ typedef enum VarConstStatus {
   VAR_CONST_VALUE,
   /// Not a constant.
   VAR_CONST_NOT_CONSTANT,
+  /// The same, but only because subc does not compute what Clang does (see
+  /// NodeResult::notComputed).
+  VAR_CONST_NOT_COMPUTED,
   /// Not known, because of an error in the initializer.
   VAR_CONST_UNKNOWN,
 } VarConstStatus;
 
+/// An attribute `nonnull`, in the compilation's arena.
+typedef struct NonNullAttr {
+  /// The attribute before it, of the same declaration or of an earlier one of the entity; NULL if
+  /// it is the first.
+  const struct NonNullAttr *before;
+  /// Where it is.
+  SMLoc loc;
+  /// The number of \c params; 0 for every argument that is a pointer, also one after the
+  /// parameters.
+  size_t count;
+  /// The indexes of the arguments, from 0; of a variadic function also those after the parameters.
+  unsigned params[];
+} NonNullAttr;
+
+/// The parameters of a function that have the attribute `nonnull` themselves, in the compilation's
+/// arena.
+typedef struct NonNullParams {
+  /// The number of parameters.
+  size_t count;
+  /// The attribute of each; NULL for one without it.
+  SMLoc locs[];
+} NonNullParams;
+
+/// The attribute `sentinel` of a variadic function: one of the arguments of a call that are not for
+/// a parameter must be a null pointer.
+typedef struct SentinelAttr {
+  /// How many arguments follow it.
+  unsigned after;
+  /// Whether it may be the argument of the last parameter.
+  bool mayBeParam;
+} SentinelAttr;
+
 /// The data of the attributes that few declarations have, kept out of Decl (see Decl::extra) to
 /// keep it small; in the compilation's arena.
 typedef struct DeclExtra {
-  /// The message of the `deprecated` attribute, in the compilation's arena; {NULL, 0} for none.
-  StringRef deprecatedMessage;
+  /// The attribute `deprecated` of the declaration (see Decl::deprecated), its own or that of an
+  /// earlier declaration of the same entity: the message is its first argument (a string without
+  /// bytes for none, see Attr_firstArg()), and Attr::loc where it is written. Of several of its own
+  /// it is the first one in \c attrs, which sema takes, as Clang 18, in the order of the source,
+  /// but for a list right after a comma: it comes after the others of its declarator (of `int z, A
+  /// d B;` it is \c B). NULL for none.
+  const struct Attr *deprecated;
+  /// The same for `unavailable` (see Decl::unavailable).
+  const struct Attr *unavailable;
   /// The asm label (`__asm__("name")`), in the compilation's arena, written on the declaration or
   /// inherited from an earlier declaration of the same entity; {NULL, 0} for none.
   StringRef asmLabel;
@@ -189,10 +231,11 @@ typedef struct DeclExtra {
   /// (see Decl::alignHasError), which the merge with another declaration's `_Alignas` counts.
   unsigned errorAlign;
   /// The attributes written on the declaration that Clang keeps on it (`_Alignas`, `aligned`,
-  /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
-  /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,
-  /// in the compilation's arena; NULL if none. A redeclaration after a definition reports those
-  /// the definition does not have.
+  /// `deprecated`, `unavailable`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops
+  /// that Clang keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema
+  /// took them, in the compilation's arena; NULL if none. A redeclaration after a definition
+  /// reports those the definition does not have. Of a tag `deprecated` and `unavailable` alone (for
+  /// the others see Decl::u.tag.attrBits).
   const struct Attr *const *attrs;
   /// The number of \c attrs.
   size_t attrCount;
@@ -206,6 +249,19 @@ typedef struct DeclExtra {
   /// address of the object where its scope is left; NULL for none. Of several it is that of the
   /// first one, as in Clang; of those after the declarator GCC takes the last one.
   struct Decl *cleanup;
+  /// The last `nonnull` of a function or a parameter, its own after those of the earlier
+  /// declarations of the function; NULL for none. On a function it says which arguments of its
+  /// calls must not be null, and so it does on a parameter that is a pointer to a function; any
+  /// parameter that has it is not null itself.
+  const NonNullAttr *nonNull;
+  /// Of a function, those of its parameters that have `nonnull` on this declaration, or have none
+  /// here but on an earlier one; NULL if there are none.
+  const NonNullParams *nonNullParams;
+  /// The first `sentinel` of a function, or an object or a parameter that is a pointer to one: its
+  /// own, else that of an earlier declaration; NULL for none.
+  const SentinelAttr *sentinel;
+  /// The first `returns_nonnull` of a function, in the same way; NULL for none.
+  SMLoc returnsNonNullLoc;
   /// On the first declaration of a function, where it is first used (see Decl::used) while it has
   /// no definition and needs one in this translation unit (with internal linkage, or `inline`):
   /// see Sema_reportUndefined(). NULL if it is not, or was used before it became `inline`; a use
@@ -261,8 +317,12 @@ typedef struct Decl {
   bool noreturn : 1;
   /// Whether it has the `inline` specifier.
   bool isInline : 1;
-  /// Whether it has the `deprecated` attribute: Clang warns where the name is used.
+  /// Whether it has the `deprecated` attribute (DeclExtra::deprecated), written on it or on an
+  /// earlier declaration of the same entity: Clang warns where the name is used.
   bool deprecated : 1;
+  /// Whether it has the `unavailable` attribute (DeclExtra::unavailable), in the same way: to use
+  /// the name is an error in Clang.
+  bool unavailable : 1;
   /// Whether its asm label (see DeclExtra::asmLabel) is written on it.
   bool ownAsmLabel : 1;
   /// Whether a function has the `gnu_inline` attribute (written on an `inline` declaration, or
@@ -280,9 +340,9 @@ typedef struct Decl {
   bool mayAlias : 1;
   /// Whether a function has the `pure` attribute, or is a builtin Clang knows to be so: a call has
   /// no effect but its value, which may depend on memory. A call whose value is not used does
-  /// nothing. Never with \c isConst. On what has a pointer to a function, an object, a parameter
-  /// or a member, it is said of the calls through it, and may be there with \c isConst; on any
-  /// other declaration it means nothing.
+  /// nothing. With \c isConst, which says more, if each is of another declaration, or one is the
+  /// builtin's. On what has a pointer to a function, an object, a parameter or a member, it is said
+  /// of the calls through it; on any other declaration it means nothing.
   bool isPure : 1;
   /// Whether a function has the `const` attribute, or is a builtin Clang knows to be so: the value
   /// of a call depends on its arguments alone, and it has no effect. On another declaration as \c
@@ -293,6 +353,9 @@ typedef struct Decl {
   /// TagType_decl()) and of a typedef name, a call of any function that returns the type; of a
   /// pointer to a function, a member and a parameter too, a call through it.
   bool warnUnusedResult : 1;
+  /// Whether a function has the `alloc_size` attribute, which says how many bytes its result points
+  /// to: `__builtin_object_size` knows of a call that it has a size, not which.
+  bool allocSize : 1;
   /// On the first declaration of an object or a function, whether it is used where an expression
   /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` does
   /// not count.
@@ -374,8 +437,15 @@ typedef struct Decl {
       /// For a definition of an object of a constant type, whose value a constant expression
       /// may read: what the evaluation of its initializer gave (a VarConstStatus).
       unsigned char constStatus;
+      /// With VAR_CONST_VALUE: whether a `__builtin_constant_p` in the initializer was taken for 0
+      /// that may be 1 for Clang (see Sema::guessedConstantPs_). No warning goes by the value.
+      bool isGuessed;
       /// For VAR_CONST_VALUE: the value, in the compilation's arena.
       const ConstValue *constValue;
+      /// For an object of a constant type with automatic storage duration: the addresses of local
+      /// objects that its initializer leads to, in the compilation's arena; NULL if there is none
+      /// (see Sema_findInitAddresses()).
+      const struct StackAddresses *addresses;
     } var;
     /// DECL_FUNCTION.
     struct {
@@ -412,6 +482,11 @@ typedef struct Decl {
       struct Expr *bound;
       /// Whether `static` is written in the brackets of an array.
       bool bracketStatic;
+      /// Whether those brackets follow a name in parentheses: `int (p)[static 3]`.
+      bool isGrouped;
+      /// In the body of its function, whether it was assigned to or its address was taken, by
+      /// what Clang's warnings about `nonnull` go by (see Sema_noteModifiedParam()).
+      bool isModified;
     } param;
     /// DECL_ENUM_CONST.
     struct {
@@ -436,6 +511,9 @@ typedef struct Decl {
       /// Whether a `switch` over its enumeration has every constant without it, as in Clang: it has
       /// the attribute `deprecated`, `unavailable` or `unused`.
       bool mayBeMissing;
+      /// Whether subc does not know that of it: it has the attribute `availability`, which it
+      /// drops, on a target where that may make it deprecated or unavailable.
+      bool hasUnknownAvailability;
     } enumConst;
     /// DECL_TAG.
     struct {
@@ -450,6 +528,14 @@ typedef struct Decl {
       /// has, its own or those of its declarations before it, which a declaration after the
       /// definition does not report (see Sema_processTagDeclarationAttrs()).
       unsigned attrBits;
+      /// On the first declaration of an enumeration: whether its definition has
+      /// `enum_extensibility(open)`: values that none of its constants has are values of it.
+      bool isOpenEnum;
+      /// On the first declaration of an enumeration: whether one of its constants has an error only
+      /// because subc does not know its value (see Sema_hasUnknownValue()), or a value that may be
+      /// another one (see Sema::guessedConstantPs_): nothing is said of the values of the
+      /// enumeration then.
+      bool hasUnknownConst;
       /// On the first declaration of a tag: the declaration that defines it, once its body is
       /// complete; NULL before.
       struct Decl *definition;

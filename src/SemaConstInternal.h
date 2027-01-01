@@ -5,12 +5,14 @@
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
-/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstUnknown.c` (whether a
-/// node has a value where the host cannot compute what decides it), `SemaConstCheck.c` (the
-/// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
-/// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstObjectSize.c`
+/// (`__builtin_object_size`), `SemaConstUnknown.c` (whether a node has a value where the host
+/// cannot compute what decides it), `SemaConstMemo.c` (what the evaluations for warnings remember),
+/// `SemaConstCheck.c` (the contexts: what each makes of an evaluation, with Clang 18's diagnostics)
+/// and `SemaConstStatic.c` (the static initializers). Nothing else may include it but
 /// `SemaInitUnion.c`, which looks for the object an initializer copies.
 
+#include "Init.h"
 #include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
@@ -23,6 +25,9 @@ typedef enum IceKind {
   /// `MIN / -1` and `MIN % -1`, a comma; also an operator with such an operand, where which one is
   /// evaluated depends on a value this host cannot compute.
   ICE_IF_UNEVALUATED,
+  /// Perhaps one for Clang, in either way, or not one: it has a part that is one if it has a value,
+  /// which subc does not compute (NodeResult::notComputed). Nowhere is it taken for one.
+  ICE_NOT_COMPUTED,
   /// Not one.
   ICE_NO,
 } IceKind;
@@ -43,6 +48,11 @@ typedef struct NodeResult {
   /// in `1.0L ? 1 : i` and `1 / (int)1.0L`, the floating type whose format the host lacks (see
   /// ConstValue::unknownCause); otherwise its type is NULL. `__builtin_constant_p` depends on it.
   QualType undecidedCause;
+  /// Without a value: whether that is only because subc does not compute what Clang does (a builtin
+  /// function that it does not fold, a value this host has no format for, the size of an array with
+  /// such a bound). What Clang makes of an expression without a value must not be made of this one
+  /// (`__builtin_object_size`).
+  bool notComputed;
 } NodeResult;
 
 /// A node on the path of the walk.
@@ -60,6 +70,18 @@ typedef struct EvalFrame {
   bool undefinedBefore;
   /// Whether a problem or a failure was recorded before it.
   bool problemBefore;
+  /// Whether it is the address `__builtin_object_size` asks about, or gives its base: an access to
+  /// a member of something without a value is then the base itself (see CONST_BASE_MEMBER).
+  bool unknownBase;
+  /// Evaluation::sideEffects before it.
+  bool effectsBefore;
+  /// Whether it is in a `__builtin_constant_p(x) ? a : b` (see Sema_isConstantPChoice()), where
+  /// Clang's evaluator does not ignore side effects before a value (its EM_ConstantFold), but in a
+  /// comma that is not evaluated as an operator of integers (see needsLeft() in SemaConst.c), whose
+  /// left operand it ignores everywhere, and in a cast to `void`. Not with Evaluation::goesOn.
+  bool foldsOnly;
+  /// Sema::evaluatedNodes before it.
+  size_t nodesBefore;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;
@@ -93,26 +115,65 @@ typedef struct Evaluation {
   /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
   /// The evaluation then succeeds if the root has a value, whatever \c state says.
   bool ignoreSideEffects;
+  /// Whether it is for a warning or for what control does, not where a constant is required: then a
+  /// `__builtin_constant_p` of what is not constant has no value unless its operand may have side
+  /// effects (Clang's InConstantContext is false).
+  bool forWarning;
+  /// Whether the results of the nodes are kept for the evaluations after it that keep theirs, and
+  /// taken from them (SemaConstMemo.c): those for warnings do, and those that only ask for an
+  /// integer constant expression. A result taken has all of its fields, but of a node without a
+  /// value for a warning, whose integer-constant-expression status is then not known. Of what is
+  /// recorded beside the results SemaConst_takeKept() says what is right after one was taken.
+  bool keeps;
   /// Whether side effects may have been skipped so far, as Clang's HasSideEffects: the evaluation
   /// went on after an operand without a value, by \c ignoreSideEffects or \c goesOn. A
   /// `__builtin_constant_p` after that is never 1.
   bool sideEffects;
+  /// Whether an operand passed over has no value only because subc does not compute it
+  /// (NodeResult::notComputed): Clang may have passed over nothing.
+  bool passedNotComputed;
+  /// EvalFrame::foldsOnly of the root, set before the evaluation; during it, that of the node whose
+  /// result is computed.
+  bool foldsOnly;
   /// Whether the evaluation goes on where nothing can give the whole a value any more, for the
   /// overflows in what is left (see Sema_checkIntOverflow()), as Clang's does with
   /// CheckingForUndefinedBehavior: to the other operand of a binary operator or a subscript, to
   /// both arms of a `a ? b : c` whose condition has no value, and to the operands of an assignment
   /// of integers.
   bool goesOn;
-  /// Whether a `__builtin_constant_p` was evaluated without \c ignoreSideEffects, here or in a
-  /// compound literal read: it may have no value with it.
+  /// Whether a `__builtin_constant_p` was evaluated, here or in a compound literal read: the value
+  /// may be another one in another mode.
   bool usesConstantP;
 } Evaluation;
+
+/// Go on after an evaluated operand without a value (Evaluation::sideEffects).
+///
+/// \param ev The evaluation.
+/// \param operand Its result; NULL if none was evaluated, before the operands of an assignment.
+static inline void SemaConst_passOver(Evaluation *ev, const NodeResult *operand) {
+  ev->sideEffects = true;
+  ev->passedNotComputed = ev->passedNotComputed || (operand && operand->notComputed);
+}
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
 ///
 /// \param ev The evaluation to initialize.
 /// \param s The state.
 void SemaConst_start(Evaluation *ev, Sema *s);
+
+/// \param ev The evaluation.
+/// \param evaluated Whether a node of it is evaluated; the operand of a `__builtin_constant_p`,
+///   which is not, has no value if side effects are passed over in it.
+/// \return the mode of the node whose result is computed, or before the evaluation that of the root
+///   (SemaConst.c).
+ConstMode SemaConst_mode(const Evaluation *ev, bool evaluated);
+
+/// Start an evaluation in a mode (SemaConst.c).
+///
+/// \param ev The evaluation to initialize.
+/// \param s The state.
+/// \param mode The mode of the root.
+void SemaConst_startMode(Evaluation *ev, Sema *s, ConstMode mode);
 
 /// Evaluate \p root, which is evaluated, without recursion (SemaConst.c).
 ///
@@ -132,7 +193,7 @@ const Expr *SemaConst_copiedLvalue(const Expr *e);
 /// \param s The state.
 /// \param lvalue The lvalue, or a value of a structure, union or array type.
 /// \param out Receives its address, whose path is known.
-/// \return whether it is a constant.
+/// \return whether it is one where a constant is required.
 bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out);
 
 /// Evaluate the lvalue \p lvalue, which is evaluated, without recursion, to the address of what it
@@ -171,13 +232,13 @@ void SemaConst_record(
 ///     before stays, and without one the error is at the start of the whole expression.
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc);
 
-/// Record what another evaluation reported, if what it is part of here is evaluated: all but its
+/// Record what another evaluation, that of a part of what is evaluated here, reported: all but its
 /// overflow warnings, which are given once (SemaConst.c).
 ///
 /// \param ev The evaluation.
-/// \param evaluated Whether it is evaluated.
-/// \param p What the other reported.
-void SemaConst_recordProblem(Evaluation *ev, bool evaluated, const ConstInitProblem *p);
+/// \param state What the other recorded.
+/// \param loc Evaluation::noteLoc of the other.
+void SemaConst_recordState(Evaluation *ev, const ConstEvalState *state, SMLoc loc);
 
 /// Report the overflow warnings an evaluation recorded, in the order of its operations
 /// (SemaConstCheck.c).
@@ -217,6 +278,22 @@ bool SemaConst_isIntegerDivision(const Expr *e);
 /// \param count Their number.
 /// \return its NodeResult::undecidedCause, if it has a value (SemaConstUnknown.c).
 QualType SemaConst_undecidedCause(const Expr *e, const NodeResult *kids, unsigned count);
+
+/// \param e A node without a value.
+/// \param kids The results of its children, as for SemaConst_undecidedCause().
+/// \param count Their number.
+/// \return whether it has none only because of a child that has none, or an unknown one, for that
+///   reason (NodeResult::notComputed; SemaConstUnknown.c).
+bool SemaConst_isNotComputed(const Expr *e, const NodeResult *kids, unsigned count);
+
+/// \param e A node.
+/// \param kids The results of its children, as for SemaConst_undecidedCause().
+/// \param count Their number.
+/// \return whether its value, or whether it has one, depends on the size of a type that subc does
+///   not know (see QualType_isSizeNotComputed()), its children having values: a `sizeof`, a step
+///   over elements of that type, or what moves, compares or measures an address in an object of it
+///   (SemaConstUnknown.c).
+bool SemaConst_goesByUnknownSize(const Expr *e, const NodeResult *kids, unsigned count);
 
 /// What an evaluated node does on its way down, before its children (SemaConstAddress.c): a
 /// conversion between a pointer and an integer records Clang's note before it evaluates its
@@ -357,11 +434,30 @@ Init *SemaConst_unbracedPart(Init *part);
 /// \param tt The type table.
 /// \param list The initializer list of a complex type, its values kept (see
 ///   Sema_checkStaticInit()).
+/// \param mode The mode of the values.
 /// \param type The complex type of the value, the list's or a sugared form of it.
 /// \param out Receives the value.
 /// \return false if the check of the list kept no value of a part, or one is not a number (the
 ///   address in `{(long)&g, 0}`).
-bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
+bool SemaConst_complexOfList(
+    TypeTable *tt,
+    const Init *list,
+    ConstMode mode,
+    QualType type,
+    ConstValue *out);
+
+/// \param leaf An INIT_EXPR.
+/// \param mode A mode.
+/// \return what was kept of it in that mode (Init::value, Init::source and Init::sourceMode, or one
+///   of Init::readings), each NULL if nothing was (SemaConstInit.c).
+InitReading SemaConst_reading(const Init *leaf, ConstMode mode);
+
+/// Keep what a leaf is in a mode (SemaConstInit.c).
+///
+/// \param alloc The arena of the leaf.
+/// \param leaf The INIT_EXPR.
+/// \param r What it is, and the mode.
+void SemaConst_keepReading(BumpAlloc *alloc, Init *leaf, const InitReading *r);
 
 /// Push the nodes under one of an initializer tree on a stack, the last first, so that they come
 /// off it in the order of Tree_childAt() (SemaConstInit.c).
@@ -470,6 +566,99 @@ bool SemaConst_foldBuiltin(
     const Expr *e,
     bool evaluated,
     BuiltinId id,
+    const NodeResult *kids,
+    NodeResult *r);
+
+/// The result of a node, if an evaluation before kept it (SemaConstMemo.c).
+///
+/// Of what the evaluation of the node would record, ConstEvalState::undefined,
+/// Evaluation::sideEffects and Evaluation::passedNotComputed are recorded too. The rest is not to
+/// be read once a result was taken: ConstEvalState::failed is set for each node without a value,
+/// also where its evaluation records no failure; the problem (ConstEvalState::problem,
+/// Evaluation::noteLoc), Evaluation::usesConstantP and the count of guesses at a
+/// `__builtin_constant_p` (Sema::guessedConstantPs_) are as if there were nothing in the node.
+///
+/// \param ev The evaluation, with Evaluation::keeps.
+/// \param f The frame of the node, not started.
+/// \param r Receives its result.
+/// \return whether it was kept; otherwise nothing is done.
+bool SemaConst_takeKept(Evaluation *ev, const EvalFrame *f, NodeResult *r);
+
+/// Keep the result of a node, if it is the same in every place, and is no value or took more than a
+/// few nodes (SemaConstMemo.c).
+///
+/// \param ev The evaluation, with Evaluation::keeps, its state that of the node alone.
+/// \param f The frame of the node.
+/// \param r Its result.
+void SemaConst_keep(const Evaluation *ev, const EvalFrame *f, const NodeResult *r);
+
+/// \param e The first argument of `__builtin_object_size`.
+/// \return the address it asks about: without the casts that only change the type pointed to, as
+///   after one the path to a part of the object is not known any more (Clang's
+///   ignorePointerCastsAndParens(); SemaConstObjectSize.c).
+const Expr *SemaConst_objectSizeOperand(const Expr *e);
+
+/// Enter the operand of a `__builtin_object_size`, whose side effects are ignored: until
+/// SemaConst_leaveObjectSizeOperand() nothing of it counts for the evaluation around it
+/// (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation, saved.
+void SemaConst_enterObjectSizeOperand(Evaluation *ev);
+
+/// Leave the operand entered last (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation, restored.
+/// \param evaluated Whether the call is evaluated: the overflows in its operand are then kept.
+void SemaConst_leaveObjectSizeOperand(Evaluation *ev, bool evaluated);
+
+/// \param e A node with EvalFrame::unknownBase.
+/// \param child One of its children.
+/// \return whether \p child gives the base of its address (SemaConstObjectSize.c).
+bool SemaConst_keepsUnknownBase(const Expr *e, const Expr *child);
+
+/// The result of a node with EvalFrame::unknownBase, if that decides it (SemaConstObjectSize.c).
+///
+/// \param e The node.
+/// \param kids The results of its children.
+/// \param r Receives its result.
+/// \return whether it is a member of something without a value; otherwise it is as any node.
+bool SemaConst_unknownBase(const Expr *e, const NodeResult *kids, NodeResult *r);
+
+/// \param call A call without a value.
+/// \return whether Clang may have one, by a look at the arguments. SemaConst_mayFoldCall() knows
+///   better, once they are evaluated (SemaConstObjectSize.c).
+bool SemaConst_isCallNotComputed(const Expr *call);
+
+/// \param call A call without a value.
+/// \return whether Clang knows how many bytes there are where the result points to, which is
+///   all that it knows of the result (SemaConstObjectSize.c).
+bool SemaConst_isAllocation(const Expr *call);
+
+/// \param call A call.
+/// \return the number of its arguments if Clang computes the function that is called from their
+///   values and subc does not (see Sema_isFoldedByClang()), otherwise 0. An evaluation for a
+///   warning evaluates them, to know whether Clang can (SemaConstObjectSize.c).
+unsigned SemaConst_argumentsToFold(const Expr *call);
+
+/// \param call A call for which SemaConst_argumentsToFold() is not 0.
+/// \param args The results of the arguments.
+/// \return whether Clang may have a value of it: not if an argument has none, or is the address of
+///   characters that no constant expression reads (SemaConstObjectSize.c).
+bool SemaConst_mayFoldCall(const Expr *call, const NodeResult *args);
+
+/// The result of a `__builtin_object_size`: the bytes from the address to the end of its object or
+/// of the part of it, 0 past that; if it is not known, the most or the least there is if the
+/// operand may have side effects, else no value (SemaConstObjectSize.c).
+///
+/// \param ev The evaluation.
+/// \param e The call, with two arguments.
+/// \param evaluated Whether it is evaluated.
+/// \param kids The results of its second argument, then of its operand.
+/// \param r Receives its result.
+void SemaConst_objectSizeNode(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
     const NodeResult *kids,
     NodeResult *r);
 

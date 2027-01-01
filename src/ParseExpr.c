@@ -91,6 +91,14 @@ typedef enum PendingPrefixKind {
   PREFIX_UNSUPPORTED,
 } PendingPrefixKind;
 
+/// The use of a structure, union or enumeration by a cast, which waits for the operand.
+typedef struct TagUse {
+  /// Its declaration; NULL if there is none.
+  const Decl *decl;
+  /// Where it is used.
+  SMLoc loc;
+} TagUse;
+
 /// A prefix operator or a cast waiting for its operand.
 typedef struct PendingPrefix {
   /// What it is.
@@ -107,7 +115,9 @@ typedef struct PendingPrefix {
   QualType type;
   /// What the type name of PREFIX_CAST gave.
   TypeNameResult typeResult;
-  /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST.
+  /// What PREFIX_CAST uses once its operand is parsed.
+  TagUse used;
+  /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST or PREFIX_TRAIT.
   UndeclaredMark open;
   /// The context around the operand of PREFIX_TRAIT.
   EvalContext around;
@@ -342,9 +352,10 @@ Expr *Parser_blockLiteral(Parser *p) {
 /// \param type Receives the type.
 /// \param openLoc Receives the `(`.
 /// \param compound Receives whether a `{` follows: the type name is that of a compound literal.
+/// \param used For a cast, receives the use that waits for the operand; NULL otherwise.
 /// \return what the type name gives; \p type is NULL but for TYPE_NAME_VALID.
 static COMPILER_NEVER_INLINE TypeNameResult
-parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
+parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound, TagUse *used) {
   *type = (QualType){NULL, 0};
   *compound = false;
   ParserBracket br;
@@ -358,11 +369,15 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   Parser_beginTypeName(p, tn);
   Parser_setColonTaken(p, colonTaken);
   Parser_closeBracket(p, &br);
+  *compound = Parser_kind(p) == TOK_LBRACE;
+  if (used && !*compound) {
+    tn->ds.isUsedLater = true;
+    *used = (TagUse){Sema_specifiedTag(p->sema_, &tn->ds), tn->ds.usedLoc};
+  }
   TypeNameResult result = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
   if (result != TYPE_NAME_VALID)
     *type = (QualType){NULL, 0};
-  *compound = Parser_kind(p) == TOK_LBRACE;
   return result;
 }
 
@@ -484,7 +499,8 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   QualType type;
   SMLoc loc;
   bool compound;
-  TypeNameResult result = parseParenTypeName(p, &type, &loc, &compound);
+  TagUse used = {NULL, NULL};
+  TypeNameResult result = parseParenTypeName(p, &type, &loc, &compound, &used);
   if (p->cutOff_)
     return false;
   if (compound) {
@@ -497,6 +513,7 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   PendingPrefix *pp = pushPrefix(p, PREFIX_CAST, loc);
   pp->type = type;
   pp->typeResult = result;
+  pp->used = used;
   pp->open = Sema_openUndeclared(p->sema_);
   return true;
 }
@@ -518,7 +535,9 @@ static Expr *finishTraitExpr(
     EvalContext around,
     size_t mark) {
   Sema_leaveContext(p->sema_, around);
-  bool runs = spelling == KW_sizeof && operand && QualType_isVariableArray(operand->type);
+  // Nothing is given of one that may have a constant size for Clang.
+  bool runs = spelling == KW_sizeof && operand && QualType_isVariableArray(operand->type) &&
+      !QualType_isSizeNotComputed(operand->type);
   Expr *e = Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
   return e;
@@ -539,7 +558,7 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   bool compound;
   size_t mark = Sema_markAgain(p->sema_);
   EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
-  TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound);
+  TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound, NULL);
   if (compound && !p->cutOff_) {
     Expr *operand = Parser_parseCompoundLiteral(p, type, openLoc);
     if (operand)
@@ -550,7 +569,8 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   Expr *e = NULL;
   if (result == TYPE_NAME_VALID && !p->cutOff_)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
-  bool runs = e && spelling == KW_sizeof && QualType_isVariablyModified(type);
+  bool runs = e && spelling == KW_sizeof && QualType_isVariablyModified(type) &&
+      !QualType_areBoundsNotComputed(type);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_AROUND);
   if (p->cutOff_)
     return NULL;
@@ -602,6 +622,7 @@ static bool parseTraitPrefix(Parser *p, Expr **e) {
   // The operand is not evaluated.
   PendingPrefix *pp = pushPrefix(p, PREFIX_TRAIT, range.start);
   pp->spelling = spelling;
+  pp->open = Sema_openUndeclared(p->sema_);
   pp->mark = Sema_markAgain(p->sema_);
   pp->around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
   return true;
@@ -639,6 +660,10 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
       break;
     }
     case PREFIX_CAST:
+      // As in Clang, which makes the type of a cast now: also with an undeclared identifier in the
+      // operand, but not where nothing is left of that for another reason.
+      if (pp->used.decl && e)
+        Sema_checkAvailability(p->sema_, pp->used.decl, pp->used.loc);
       e = Sema_closeUndeclared(p->sema_, pp->open, e);
       if (pp->typeResult == TYPE_NAME_VALID)
         e = Sema_actOnCast(p->sema_, pp->loc, pp->type, e);
@@ -647,6 +672,7 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
       break;
     case PREFIX_TRAIT:
       e = finishTraitExpr(p, pp->spelling, pp->loc, e, pp->around, pp->mark);
+      Sema_forgetCorrected(p->sema_, pp->open, Sema_openUndeclared(p->sema_));
       break;
     case PREFIX_EXTENSION:
       e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e, false);
@@ -812,7 +838,8 @@ static COMPILER_NEVER_INLINE void reduce(Parser *p) {
     break;
   default:
     assert(op->kind == PENDING_BINARY && "a binary operator");
-    left->expr = Sema_actOnBinary(p->sema_, op->op, op->loc, lhs, rhs);
+    left->expr = Sema_actOnBinary(
+        p->sema_, op->op, op->loc, lhs, rhs, Sema_hasCorrected(p->sema_, left->open));
     break;
   }
   p->operators_.used -= sizeof(PendingOp);
@@ -956,8 +983,11 @@ static Expr *parseBinary(Parser *p, int minPrec) {
     op = EXPR_OP_COMMA;
     int prec = binaryPrec(kind, &op);
     bool taken = prec != PREC_NONE && prec >= (questions ? PREC_COMMA : minPrec);
-    if (taken && prec == PREC_COMMA)
+    if (taken && prec == PREC_COMMA) {
       taken = !cannotStartOperand(p, Parser_peekNext(p));
+      if (!taken)
+        Parser_useTypeName(p, Parser_peekNext(p));
+    }
     if (!taken) {
       if (!questions)
         break;

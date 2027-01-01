@@ -241,7 +241,7 @@ static void expectItems(
     const char *expected) {
   ItemReader reader = {.f = f, .silenceAfter = silenceAfter};
   StringBuffer_init(&reader.text);
-  DiagRecorder_replayItems(&f->r, record, times, appendItem, &reader);
+  DiagRecorder_replayItems(&f->r, record, DIAG_ITEM_WARNING, times, appendItem, &reader);
   if (strcmp(reader.text.data, expected) != 0) {
     printf("  expected: '%s'\n  actual:   '%s'\n", expected, reader.text.data);
     TEST_FAIL("unexpected items");
@@ -255,13 +255,13 @@ static void expectItems(
 static void test_items(void) {
   Fixture f;
   initFixture(&f);
-  DiagRecorder_addItem(&f.r, "x");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "x");
   TEST_ASSERT(!f.r.entries_.used, "nothing is recorded outside of a record");
   DiagRecorder_begin(&f.r, &f.alloc);
-  DiagRecorder_addItem(&f.r, "a");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "a");
   SourceMgr_reportError(&f.tsm.sm, f.loc, "e");
   DiagRecorder_begin(&f.r, &f.alloc);
-  DiagRecorder_addItem(&f.r, "b");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "b");
   const DiagRecord *inner = DiagRecorder_end(&f.r);
   TEST_ASSERT(inner != NULL, "an item alone is a record");
   DiagRecorder_begin(&f.r, &f.alloc);
@@ -269,20 +269,20 @@ static void test_items(void) {
   const DiagRecord *plain = DiagRecorder_end(&f.r);
   DiagRecorder_replay(&f.r, inner, 3);
   DiagRecorder_replay(&f.r, plain, 1);
-  DiagRecorder_addItem(&f.r, "c");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "c");
   const DiagRecord *outer = DiagRecorder_end(&f.r);
   expectDiags(&f, "E e / E plain / E plain", "the items are not reported");
   TestSourceMgr_clearDiagnostics(&f.tsm);
-  TEST_ASSERT(!DiagRecord_hasItems(plain), "a record of diagnostics alone");
-  TEST_ASSERT(DiagRecord_hasItems(inner), "a record of an item alone");
-  TEST_ASSERT(DiagRecord_hasItems(outer), "a record of both");
+  TEST_ASSERT(!DiagRecord_hasItems(plain, DIAG_ITEM_WARNING), "a record of diagnostics alone");
+  TEST_ASSERT(DiagRecord_hasItems(inner, DIAG_ITEM_WARNING), "a record of an item alone");
+  TEST_ASSERT(DiagRecord_hasItems(outer, DIAG_ITEM_WARNING), "a record of both");
   // A record whose only items are those of a record replayed in it, twice over.
   DiagRecorder_begin(&f.r, &f.alloc);
   DiagRecorder_replay(&f.r, outer, 2);
   const DiagRecord *by = DiagRecorder_end(&f.r);
   expectDiags(&f, "E e / E plain / E plain / E e / E plain / E plain", "the diagnostics alone");
   TestSourceMgr_clearDiagnostics(&f.tsm);
-  TEST_ASSERT(DiagRecord_hasItems(by), "items by reference");
+  TEST_ASSERT(DiagRecord_hasItems(by, DIAG_ITEM_WARNING), "items by reference");
   expectItems(&f, plain, 4, 0, "");
   expectItems(&f, inner, 2, 0, "bb");
   expectItems(&f, outer, 1, 0, "abbbbc");
@@ -297,30 +297,71 @@ static void test_items(void) {
   doneFixture(&f);
 }
 
+/// Items of several kinds in one record, and in one replayed in it: each kind is asked for alone.
+static void test_item_kinds(void) {
+  Fixture f;
+  initFixture(&f);
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_USE, "u");
+  const DiagRecord *inner = DiagRecorder_end(&f.r);
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "a");
+  DiagRecorder_replay(&f.r, inner, 2);
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_USE, "v");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "b");
+  const DiagRecord *outer = DiagRecorder_end(&f.r);
+  static const struct {
+    /// The kind.
+    DiagItemKind kind;
+    /// Whether the inner record has items of it, and the outer one.
+    bool inner, outer;
+    /// Those of the outer one twice over, and visited.
+    const char *twice, *visited;
+  } kRows[] = {
+      {DIAG_ITEM_WARNING, false, true, "abab", "ab"},
+      {DIAG_ITEM_USE, true, true, "uuvuuv", "uv"},
+      {DIAG_ITEM_AGAIN, false, false, "", ""},
+  };
+  for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
+    DiagItemKind kind = kRows[i].kind;
+    TEST_ASSERT(DiagRecord_hasItems(inner, kind) == kRows[i].inner, "the kind in the record");
+    TEST_ASSERT(DiagRecord_hasItems(outer, kind) == kRows[i].outer, "the kind in either");
+    ItemReader reader = {.f = &f};
+    StringBuffer_init(&reader.text);
+    DiagRecorder_replayItems(&f.r, outer, kind, 2, appendItem, &reader);
+    TEST_ASSERT(strcmp(reader.text.data, kRows[i].twice) == 0, "the items of the kind, twice");
+    StringBuffer_clear(&reader.text);
+    DiagRecorder_visitItems(&f.r, outer, kind, appendItem, &reader);
+    TEST_ASSERT(strcmp(reader.text.data, kRows[i].visited) == 0, "each of the kind once");
+    StringBuffer_done(&reader.text);
+  }
+  doneFixture(&f);
+}
+
 /// Each item is visited once, whatever holds it, also where the ways to it double with each record.
 static void test_visit_items(void) {
   Fixture f;
   initFixture(&f);
   // Ended outside of another record: it is in the next one only as replayed.
   DiagRecorder_begin(&f.r, &f.alloc);
-  DiagRecorder_addItem(&f.r, "b");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "b");
   const DiagRecord *record = DiagRecorder_end(&f.r);
   DiagRecorder_begin(&f.r, &f.alloc);
-  DiagRecorder_addItem(&f.r, "a");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "a");
   DiagRecorder_replay(&f.r, record, UINT64_MAX);
-  DiagRecorder_addItem(&f.r, "c");
+  DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, "c");
   record = DiagRecorder_end(&f.r);
   for (int i = 0; i < 100; ++i) {
     DiagRecorder_begin(&f.r, &f.alloc);
     DiagRecorder_replay(&f.r, record, 1);
-    DiagRecorder_addItem(&f.r, i % 10 ? "" : "d");
+    DiagRecorder_addItem(&f.r, DIAG_ITEM_WARNING, i % 10 ? "" : "d");
     DiagRecorder_replay(&f.r, record, 2);
     record = DiagRecorder_end(&f.r);
   }
   // A visit that repeats an item is stopped after 100 of them.
   ItemReader reader = {.f = &f, .silenceAfter = 100};
   StringBuffer_init(&reader.text);
-  DiagRecorder_visitItems(&f.r, record, appendItem, &reader);
+  DiagRecorder_visitItems(&f.r, record, DIAG_ITEM_WARNING, appendItem, &reader);
   TEST_ASSERT(strcmp(reader.text.data, "abcdddddddddd") == 0, "each item once, in order");
   expectDiags(&f, "", "visiting the items reports nothing");
   StringBuffer_done(&reader.text);
@@ -336,6 +377,7 @@ int test_diag_recorder_main(void) {
   test_observer_kept();
   test_arena_of_each();
   test_items();
+  test_item_kinds();
   test_visit_items();
   TEST_PASS();
   return 0;

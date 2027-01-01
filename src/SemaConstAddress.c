@@ -295,13 +295,18 @@ bool SemaConst_addressCast(
     addr = a->value.u.a;
   ConstDetail d;
   switch (k) {
-  case CAST_LVALUE_TO_RVALUE:
+  case CAST_LVALUE_TO_RVALUE: {
+    ConstMode mode = SemaConst_mode(ev, evaluated);
     if (operandAddress)
       SemaConst_readAddress(ev, evaluated, &addr, operand->type, operand->range.start, r, NULL);
-    if (r->hasValue && SemaConst_isAggregate(type))
+    if (r->hasValue && SemaConst_isAggregate(type)) {
       // Read whole: its members are read from the object.
+      if (!addr.readMode)
+        addr.readMode = (unsigned char)(1 + mode);
       SemaConst_addressValue(r, type, &addr);
+    }
     return true;
+  }
   case CAST_TO_VOID:
     r->hasValue = true;
     r->value = a->value;

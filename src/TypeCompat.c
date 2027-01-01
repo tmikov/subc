@@ -493,6 +493,7 @@ static unsigned boundRank(ArrayBound bound) {
   case ARRAY_BOUND_CONSTANT:
     return 2;
   case ARRAY_BOUND_VARIABLE:
+  case ARRAY_BOUND_NOT_COMPUTED:
   case ARRAY_BOUND_STAR:
   case ARRAY_BOUND_ERROR:
     return 1;
@@ -702,7 +703,7 @@ static QualType makePassedParam(TypeTable *tt, QualType t) {
     TypeKind k = QualType_kind(l[i]);
     if (k == TY_ARRAY) {
       ArrayBound bound = ArrayType_bound(l[i]);
-      if (bound == ARRAY_BOUND_VARIABLE)
+      if (bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_NOT_COMPUTED)
         bound = ARRAY_BOUND_STAR;
       t = TypeTable_array(tt, t, bound, ArrayType_size(l[i]), NULL);
     } else {

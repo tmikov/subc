@@ -124,6 +124,17 @@ typedef struct DeclSpec {
   /// For TST_ATOMIC, where the type specifiers of the type name in its parentheses start, those of
   /// the innermost `_Atomic( )`.
   SMLoc valueLoc;
+  /// Where each declarator uses the declaration of the structure, union or enumeration that the
+  /// type is (see Sema_checkAvailability()): of TST_STRUCT, TST_UNION and TST_ENUM, the tag, or the
+  /// keyword if there is none; of TST_TYPEOF, `__typeof__` for a type name, the `(` for an
+  /// expression.
+  SMLoc usedLoc;
+  /// Whether TST_TYPEOF is of an expression: Clang asks for its type once more if the operand it is
+  /// in is built again.
+  bool isTypeofExpr;
+  /// Whether Sema_declSpecToType() does not report that use: its caller does (see
+  /// Sema_specifiedTag()), or it was reported before.
+  bool isUsedLater;
   /// The declaration of the tag of TST_STRUCT, TST_UNION and TST_ENUM.
   struct Decl *tagDecl;
   /// Whether the specifier of TST_STRUCT, TST_UNION or TST_ENUM made \c tagDecl: it is not one
@@ -298,10 +309,18 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds);
 /// \param ds The specifiers, finished (must not be NULL).
 void Sema_checkTypeNameSpecifiers(Sema *s, DeclSpec *ds);
 
-/// The type the specifiers give one declarator (Clang's ConvertDeclSpecToType()): with no type
-/// specifier, `int` with Clang's error `type specifier missing, defaults to 'int'; ISO C99 and
-/// later do not support implicit int` at \p declLoc; with `_Imaginary`, the real type with the
-/// error `imaginary types are not supported`. `_Atomic ( type-name )` is checked as
+/// \param s The state (must not be NULL).
+/// \param ds The specifiers (must not be NULL).
+/// \return the declaration of the structure, union or enumeration that they name, define or, with
+///   `__typeof__`, lead to, which each declarator uses at DeclSpec::usedLoc; NULL for any other
+///   type (a typedef name is used where it is written).
+struct Decl *Sema_specifiedTag(const Sema *s, const DeclSpec *ds);
+
+/// The type the specifiers give one declarator (Clang's ConvertDeclSpecToType()), which uses what
+/// they name (see Sema_specifiedTag()): with no type specifier, `int` with Clang's error `type
+/// specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int` at
+/// \p declLoc; with `_Imaginary`, the real type with the error `imaginary types are not
+/// supported`. `_Atomic ( type-name )` is checked as
 /// Sema_atomicType() describes, at the keyword. The qualifiers are added as Clang's
 /// BuildQualifiedType() adds them: on a function type, `const` and `volatile` are the warning
 /// `'const' qualifier on function type 'F' has unspecified behavior` at each and dropped;
@@ -395,6 +414,8 @@ typedef struct DeclChunk {
       bool isStatic;
       /// Whether the bound is `*`.
       bool isStar;
+      /// Whether the brackets follow a declarator in parentheses.
+      bool isGrouped;
       /// The bound, in the compilation's arena, or NULL for none (or `*`, or one that failed to
       /// parse).
       Expr *size;

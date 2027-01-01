@@ -38,7 +38,37 @@ Init *SemaConst_unbracedPart(Init *part) {
   return part;
 }
 
-bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out) {
+InitReading SemaConst_reading(const Init *leaf, ConstMode mode) {
+  if (mode == CONST_MODE_REQUIRED)
+    return (InitReading){
+        .value = leaf->value, .source = leaf->source, .sourceMode = leaf->sourceMode};
+  for (const InitReading *r = leaf->readings; r; r = r->next) {
+    if (r->mode == mode)
+      return *r;
+  }
+  return (InitReading){.mode = (unsigned char)mode};
+}
+
+void SemaConst_keepReading(BumpAlloc *alloc, Init *leaf, const InitReading *r) {
+  if (r->mode == CONST_MODE_REQUIRED) {
+    leaf->value = r->value;
+    leaf->source = r->source;
+    leaf->sourceMode = r->sourceMode;
+    return;
+  }
+  InitReading *copy = BumpAlloc_alloc(alloc, sizeof(*copy));
+  *copy = *r;
+  // Before an older one of the mode, if there is one.
+  copy->next = leaf->readings;
+  leaf->readings = copy;
+}
+
+bool SemaConst_complexOfList(
+    TypeTable *tt,
+    const Init *list,
+    ConstMode mode,
+    QualType type,
+    ConstValue *out) {
   QualType partType = ComplexType_element(type);
   ConstValue parts[2];
   for (unsigned i = 0; i < 2; ++i) {
@@ -48,9 +78,9 @@ bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, Con
     ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
     const ConstValue *v = &zero;
     if (part) {
-      if (part->kind != INIT_EXPR || !part->value)
+      v = part->kind == INIT_EXPR ? SemaConst_reading(part, mode).value : NULL;
+      if (!v)
         return false;
-      v = part->value;
       if (QualType_kind(part->type) == TY_COMPLEX) {
         // The whole value, already converted to the list's type by the check of the list: only
         // the sugar of the type changes.

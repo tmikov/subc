@@ -40,6 +40,8 @@ typedef enum AttrKind {
   /// `deprecated`, `deprecated("message")`, `deprecated("message", "replacement")`:
   /// AttrArg::string is the message.
   ATTR_DEPRECATED,
+  /// `unavailable` or `unavailable("message")`: AttrArg::string is the message.
+  ATTR_UNAVAILABLE,
   /// `unused`.
   ATTR_UNUSED,
   /// `may_alias`.
@@ -66,10 +68,17 @@ typedef enum AttrKind {
   ATTR_CLEANUP,
   /// `section("name")`.
   ATTR_SECTION,
-  /// `malloc`, `returns_nonnull`, `alloc_size`, `alloc_align` or `assume_aligned`, of a function
-  /// that
-  /// returns a pointer.
+  /// `malloc`, `alloc_size`, `alloc_align` or `assume_aligned`, of a function that returns a
+  /// pointer.
   ATTR_POINTER_RESULT,
+  /// `returns_nonnull`, of a function that returns a pointer.
+  ATTR_RETURNS_NONNULL,
+  /// `nonnull` or `nonnull(N, ...)`, of a function or a parameter: what sema makes of it is in
+  /// DeclExtra::nonNull.
+  ATTR_NONNULL,
+  /// `sentinel`, `sentinel(N)` or `sentinel(N, 1)`, of a variadic function or a pointer to one:
+  /// what sema makes of it is in DeclExtra::sentinel.
+  ATTR_SENTINEL,
   /// `alias("target")`.
   ATTR_ALIAS,
   /// `ifunc("resolver")`.
@@ -102,6 +111,10 @@ typedef enum AttrKind {
   ATTR_NOMERGE,
   /// `opencl_unroll_hint` on a loop.
   ATTR_UNROLL_HINT,
+  /// `flag_enum`: the constants of the enumeration are the bits of a set.
+  ATTR_FLAG_ENUM,
+  /// `enum_extensibility(open)` or `(closed)`: AttrArg::ident.
+  ATTR_ENUM_EXTENSIBILITY,
   /// `_Alignas(N)` or `_Alignas(type-name)` among declaration specifiers.
   ATTR_ALIGNAS,
 } AttrKind;
@@ -273,21 +286,24 @@ size_t Attr_tableSize(void);
 /// \return the entry of the table at \p i; the table is sorted by name.
 const AttrInfo *Attr_tableEntry(size_t i);
 
-/// The first argument of an attribute.
+/// An argument of an attribute.
 typedef struct AttrArg {
-  /// Where it is.
+  /// Where it is; {NULL, NULL} for that of `_Alignas`.
   SMRange range;
   /// The identifier, for one taken as it is (see ATTR_FLAG_IDENT); NULL for anything else.
   const Ident *ident;
   /// The bytes of a string literal, in the compilation's arena (see AttrInfo::stringArgs);
   /// {NULL, 0} for anything else.
   StringRef string;
-  /// The expression, NULL for anything else. Those of `aligned` and `_Alignas` are in the
-  /// compilation's arena, the others there only until their external declaration ends.
+  /// The expression, NULL for anything else. That of `aligned` or `_Alignas` is in the
+  /// compilation's arena; every other is in the arena of expressions (Sema::cur) and must not be
+  /// read once its external declaration has ended, though the argument is still there. Those of
+  /// `nonnull` and `sentinel` are NULL on a declaration (see DeclExtra::attrs): their values are in
+  /// DeclExtra.
   struct Expr *expr;
 } AttrArg;
 
-/// One attribute of a declaration as parsed, in the compilation's arena.
+/// One attribute of a declaration as parsed, in the compilation's arena with its arguments.
 typedef struct Attr {
   /// The next one of its list, or NULL.
   struct Attr *next;
@@ -299,10 +315,11 @@ typedef struct Attr {
   const Ident *name;
   /// The name, or the `_Alignas` keyword: where diagnostics about it point.
   SMLoc loc;
-  /// The number of arguments written; 1 for those that are skipped (see ATTR_FLAG_SKIP_ARGS).
+  /// The arguments, in order; NULL for none (see Attr_firstArg()).
+  const AttrArg *args;
+  /// The number of \c args: of those written, or 1, which is empty, for those that are skipped
+  /// (see ATTR_FLAG_SKIP_ARGS).
   unsigned argCount;
-  /// The first argument, all zero for none.
-  AttrArg arg;
   /// The list of `__attribute__` it was parsed in, numbered from 0 for each declarator: Clang
   /// handles the lists after a declarator from the last to the first (see
   /// Declarator::attrs).
@@ -315,7 +332,7 @@ typedef struct Attr {
   bool isReported;
   /// For `_Alignas(type-name)`: the alignment of the type, 0 if it is incomplete.
   unsigned typeAlign;
-  /// For `_Alignas`: whether its operand is a type name, not AttrArg::expr.
+  /// For `_Alignas`: whether its operand is a type name; its argument is then empty.
   bool isType;
 } Attr;
 
@@ -352,6 +369,10 @@ bool AttrList_has(const AttrList *list, AttrKind kind);
 /// \param kind A kind.
 /// \return the first attribute of \p list of kind \p kind, or NULL.
 const Attr *AttrList_find(const AttrList *list, AttrKind kind);
+
+/// \param a An attribute (must not be NULL).
+/// \return its first argument; one with every field zero if it has none, never NULL.
+const AttrArg *Attr_firstArg(const Attr *a);
 
 /// \param a The first one of the attributes to look at, those after it too (NULL for none).
 /// \return whether one of them makes a function type one that does not return: `noreturn` without

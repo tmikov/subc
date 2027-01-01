@@ -74,8 +74,36 @@ void f(void) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-31]]:6: note: use array indexing to silence this warning{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-32]]:12: warning: adding 'char' to a string pointer does not append to the string{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-33]]:12: note: use array indexing to silence this warning{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-33]]:3: warning: array index 97 is past the end of the array (that has type 'int[4]'){{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-73]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:3: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:5: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:8: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:9: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:10: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:10: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:7: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-59]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-59]]:6: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-59]]:12: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-59]]:10: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-60]]:3: warning: array index 97 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-100]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-61]]:9: warning: expression result unused{{$}}
 int *x = arr + 'a';
 char *y = carr + 'a';
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: warning: adding 'char' to a string pointer does not append to the string{{$}}

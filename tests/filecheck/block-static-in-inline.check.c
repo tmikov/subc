@@ -60,4 +60,6 @@ inline int f20(void) { for (static int a20; ; ) ; static int f20(void); static i
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:73: warning: non-constant static local variable in inline function may be different in different files{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:1: note: use 'static' to give inline function 'f20' internal linkage{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:84: error: definition of variable with array type needs an explicit size or an initializer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:49: warning: for loop has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:49: note: put the semicolon on a separate line to silence this warning{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

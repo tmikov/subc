@@ -86,8 +86,10 @@ static void warnSizeofArrayParam(Sema *s, const Expr *operand) {
   QualType_printQuoted(pointer, &text);
   StringBuffer_append(&text, " instead of ");
   QualType_printQuotedParam(written, quals, param->u.param.bracketStatic, &text);
-  SourceMgr_reportWarning(s->sm, Sema_exprLoc(operand), WARN_SIZEOF_ARRAY_PARAM, "%s", text.data);
-  SourceMgr_reportNote(s->sm, param->nameRange.start, "declared here");
+  DiagnosticInfo note = {
+      .kind = DIAG_KIND_NOTE, .message = "declared here", .primaryLoc = param->nameRange.start};
+  SMLoc loc = Sema_exprLoc(operand);
+  Sema_reportRepeated(s, WARN_SIZEOF_ARRAY_PARAM, loc, loc, text.data, &note, 1);
   StringBuffer_done(&text);
 }
 
@@ -106,13 +108,15 @@ static void warnSizeofArrayDecay(Sema *s, const Expr *operand) {
     const Expr *side = sides[i];
     if (side->kind == EXPR_IMPLICIT_CAST && side->u.cast.castKind == CAST_ARRAY_TO_POINTER_DECAY &&
         QualType_isSame(side->type, e->type)) {
-      Sema_warning(
-          s,
-          e->loc,
-          WARN_SIZEOF_ARRAY_DECAY,
+      StringBuffer text;
+      StringBuffer_init(&text);
+      Sema_format(
+          &text,
           "sizeof on pointer operation will return size of %T instead of %T",
           e->type,
           side->u.cast.operand->type);
+      Sema_reportRepeated(s, WARN_SIZEOF_ARRAY_DECAY, e->loc, e->loc, text.data, NULL, 0);
+      StringBuffer_done(&text);
     }
   }
 }
@@ -236,4 +240,83 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
     warnSizeofArrayDecay(s, operand);
   }
   return traitOfExpr(s, spelling, kwLoc, operand);
+}
+
+/// \param t The type that a `sizeof` measures.
+/// \return the size that Clang's getTypeSize() gives it: 0 for `void`, a function type and an array
+///   of variable length, which have no constant size.
+static uint64_t constantSize(QualType t) {
+  return QualType_hasConstantSize(t) && !QualType_isTooLarge(t) ? QualType_sizeOf(t) : 0;
+}
+
+/// \param e A `sizeof`.
+/// \return the type that it measures.
+static QualType measuredType(const Expr *e) {
+  return e->u.trait.isType ? e->u.trait.argType
+                           : Expr_ignoreParensAndSelections(e->u.trait.argExpr)->type;
+}
+
+void Sema_warnSizeofDivision(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+  if (lhs->kind != EXPR_SIZEOF || lhs->u.trait.isType || rhs->kind != EXPR_SIZEOF)
+    return;
+  const Expr *measured = Expr_ignoreParensAndSelections(lhs->u.trait.argExpr);
+  QualType left = measured->type, right = measuredType(rhs);
+  // As in Clang nothing is said of a type that depends on an error, as that of a selection does
+  // when what it goes by has one.
+  QualType divisor = rhs->u.trait.isType ? rhs->u.trait.argType : rhs->u.trait.argExpr->type;
+  if (Sema_typeHasError(lhs->u.trait.argExpr->type) || Sema_typeHasError(divisor))
+    return;
+  // Nor of a size that Clang may know and subc does not.
+  if (QualType_isSizeNotComputed(left) || QualType_isSizeNotComputed(right))
+    return;
+  TypeKind kind = QualType_kind(left);
+  DiagnosticInfo notes[2] = {{.kind = DIAG_KIND_NOTE}, {.kind = DIAG_KIND_NOTE}};
+  WarningID id;
+  StringBuffer text, declared, silence;
+  StringBuffer_init(&text);
+  StringBuffer_init(&declared);
+  StringBuffer_init(&silence);
+  if (kind == TY_POINTER && QualType_kind(right) != TY_POINTER) {
+    if (!QualType_isSameUnqualified(PointerType_pointee(left), right))
+      goto done;
+    id = WARN_SIZEOF_POINTER_DIV;
+    StringBuffer_append(&text, "'");
+    Expr_print(lhs, s->types, false, &text);
+    StringBuffer_append(&text, "' will return the size of the pointer, not the array itself");
+  } else if (kind == TY_ARRAY) {
+    QualType element = ArrayType_element(left);
+    TypeKind ek = QualType_kind(element);
+    if (ek == TY_ARRAY || ek == TY_CHAR || ek == TY_SCHAR || ek == TY_UCHAR ||
+        constantSize(element) == constantSize(right))
+      goto done;
+    id = WARN_SIZEOF_ARRAY_DIV;
+    Sema_format(
+        &text,
+        "expression does not compute the number of elements in this array; element type is %T, not "
+        "%T",
+        ArrayType_elementAsWritten(left),
+        right);
+    StringBuffer_append(&silence, "place parentheses around the '");
+    Expr_print(rhs, s->types, false, &silence);
+    StringBuffer_append(&silence, "' expression to silence this warning");
+  } else {
+    goto done;
+  }
+  unsigned count = 0;
+  if (measured->kind == EXPR_DECL_REF) {
+    const Decl *d = measured->u.declRef.decl;
+    StringBuffer_sprintf(
+        &declared, "%s '%s' declared here", kind == TY_ARRAY ? "array" : "pointer", Decl_name(d));
+    notes[count].message = declared.data;
+    notes[count++].primaryLoc = d->nameRange.start;
+  }
+  if (kind == TY_ARRAY) {
+    notes[count].message = silence.data;
+    notes[count++].primaryLoc = opLoc;
+  }
+  Sema_reportRepeated(s, id, opLoc, opLoc, text.data, notes, count);
+done:
+  StringBuffer_done(&silence);
+  StringBuffer_done(&declared);
+  StringBuffer_done(&text);
 }

@@ -159,9 +159,11 @@ void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state) {
     sm->warningStates_[i] = state;
 }
 
-void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report) {
+bool SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report) {
   assert(sm != NULL && "sm cannot be NULL");
+  bool reported = sm->systemHeaderWarnings_;
   sm->systemHeaderWarnings_ = report;
+  return reported;
 }
 
 void SourceMgr_setPedantic(SourceMgr *sm, bool warn, bool errors) {

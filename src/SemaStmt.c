@@ -10,8 +10,6 @@
 
 Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx) {
   Sema_closeUndeclared(s, open, NULL);
-  if (e)
-    e = Sema_unusedValue(s, e);
   if (!e)
     return NULL;
   Sema_checkCompletedExpr(s, e, ctx);
@@ -20,8 +18,18 @@ Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx) {
   return e;
 }
 
+Expr *Sema_finishUnusedExpr(Sema *s, UndeclaredMark open, Expr *e) {
+  SMLoc ctx = e ? e->loc : NULL;
+  if (e)
+    e = Sema_unusedValue(s, e);
+  if (e && !Sema_hasCorrected(s, open))
+    Sema_warnUnusedStmt(s, e);
+  return Sema_finishFullExpr(s, open, e, ctx);
+}
+
 bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e) {
   bool ok = true;
+  Sema_warnConditionForm(s, *e);
   if (!Expr_isUnchecked(*e)) {
     Expr *value = Sema_defaultConversion(s, *e);
     if (value && !Sema_isScalarType(value->type)) {
@@ -31,7 +39,7 @@ bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e) {
     } else if (value) {
       Sema_warnCondition(s, *e);
       if (QualType_kind(value->type) == TY_POINTER)
-        Sema_warnAlwaysNonNull(s, value, -1, kwLoc);
+        Sema_warnAlwaysNonNull(s, value, NULL_POINTER_NONE, false, kwLoc, true);
     }
     ok = value != NULL;
     *e = ok ? value : Sema_recoveryOver(s, e, 1);
@@ -98,6 +106,10 @@ Stmt *Sema_actOnReturn(Sema *s, SMRange range, UndeclaredMark open, Expr *value)
     AssignSite site = {ASSIGN_RETURNING, value->range.start, NULL, NULL};
     Expr *converted = Sema_checkAssignment(s, result, value, &site);
     value = converted ? converted : Sema_recoveryOver(s, &value, 1);
+    if (!Expr_isUnchecked(value)) {
+      Sema_checkReturnedAddress(s, value);
+      Sema_checkReturnedNull(s, range.start, value);
+    }
   }
   Stmt *ret = Stmt_create(s->cur, STMT_RETURN, range);
   ret->u.ret.value = Sema_finishFullExpr(s, open, value, range.start);

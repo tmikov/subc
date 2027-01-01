@@ -217,43 +217,62 @@ TYPE_SOURCES = {"ParenExpr": (0,), "ImplicitCastExpr": (0,), "UnaryOperator": (0
 BOUND_HOLDERS = {"TypedefDecl": "type", "UnaryExprOrTypeTraitExpr": "argtype"}
 # The value of an object that is not constant: no number is it, nor what is computed with it.
 NOT_CONSTANT = float("nan")
+INT_MAX = (1 << 31) - 1
 
 
 def folded_bounds(x, y):
-    """[(a bound as subc has it, the number that Clang has there)] for the bounds in which the text
-    x of a type of Clang's differs from subc's, y, none if the two are the same; None if they differ
-    in anything else."""
+    """[(a bound as subc has it, the number that Clang has there, whether it is not in the list of
+    parameters of a function)] for the bounds in which the text x of a type of Clang's differs from
+    subc's, y, none if the two are the same; None if they differ in anything else."""
     pattern, bounds, end = "", [], 0
     for m in BOUND_RE.finditer(y):
-        bounds.append(m.group(0)[1:-1])
-        pattern += rf"{re.escape(y[end:m.start()])}\[(?:(\d+)|{re.escape(bounds[-1])})\]"
+        bounds.append((m.group(0)[1:-1], not in_parameters(y[:m.start()])))
+        pattern += rf"{re.escape(y[end:m.start()])}\[(?:(\d+)|{re.escape(bounds[-1][0])})\]"
         end = m.end()
     m = re.fullmatch(pattern + re.escape(y[end:]), x)
-    return m and [(bound, int(n)) for bound, n in zip(bounds, m.groups()) if n is not None]
+    return m and [(bound, int(n), is_outside) for (bound, is_outside), n in zip(bounds, m.groups())
+                  if n is not None]
+
+
+def in_parameters(before):
+    """Whether what follows the start of the text of a type is in a list of parameters, by the
+    parentheses that are open: only that of a declarator is before a `*`."""
+    before, count = BOUND_RE.sub("", before), 1
+    while count:
+        before, count = re.subn(r"\([^()]*\)", "", before)
+    return re.search(r"\((?![*^])", before) is not None
 
 
 def value_of_bound(text, value_of_name):
     """The value of a bound, by its text in a type and what value_of_name(name) says of the objects
-    and enumerators in it, maybe NOT_CONSTANT, or None if these do not tell it: integers without a
-    suffix, names, `+`, `-`, `*` and `,` are read, which Python writes as C does."""
-    def value(node):
-        if isinstance(node, ast.Constant):
-            return node.value if type(node.value) is int else None  # pylint: disable=C0123
-        if isinstance(node, ast.Name):
-            return value_of_name(node.id)
-        if isinstance(node, ast.Tuple) and node.elts:
-            return value(node.elts[-1])
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
-            x, y = value(node.left), value(node.right)
-            return None if x is None or y is None else x + y if isinstance(node.op, ast.Add) \
-                else x - y if isinstance(node.op, ast.Sub) else x * y
-        return None
+    and enumerators in it, maybe NOT_CONSTANT, or None if these do not tell it.
 
+    It is computed by Python, so only what is the same in C is read: integers without a suffix,
+    names, `+`, `-`, `*` and `,`, which Python writes as C does, with each operand and each result
+    from 0 to INT_MAX, the values that every type of C from `int` on has, so that no promotion or
+    conversion changes one and nothing wraps around. A cast is not read, though `(T)-1` is one that
+    Python takes for a subtraction: value_of_name() knows no value of a type `T`."""
+    def value(node):
+        res = None
+        if isinstance(node, ast.Constant) and type(node.value) is int:  # pylint: disable=C0123
+            res = node.value
+        elif isinstance(node, ast.Name):
+            res = value_of_name(node.id)
+        elif isinstance(node, ast.Tuple) and node.elts:
+            res = value(node.elts[-1])
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+            x, y = value(node.left), value(node.right)
+            if x is not None and y is not None:
+                res = x + y if isinstance(node.op, ast.Add) else \
+                    x - y if isinstance(node.op, ast.Sub) else x * y
+        return None if res is not None and (res < 0 or res > INT_MAX) else res
+
+    if not text.isascii():
+        return None  # Python takes some letters for others in a name
     try:
-        res = value(ast.parse(text, mode="eval").body)
+        return value(ast.parse(text, mode="eval").body)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
-    return None if res is not None and res < 0 else res  # one that wrapped around
 
 
 # ---------------------------------------------------------------------------------------------

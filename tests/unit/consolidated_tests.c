@@ -63,6 +63,7 @@ extern int test_parse_expr_warn_main(void);
 extern int test_parse_expr_forms_main(void);
 extern int test_body_expr_main(void);
 extern int test_sema_attr_main(void);
+extern int test_sema_availability_main(void);
 extern int test_sema_knr_main(void);
 extern int test_parse_body_errors_main(void);
 extern int test_parse_stmt_main(void);
@@ -83,8 +84,17 @@ extern int test_sema_atomic_main(void);
 extern int test_sema_block_decl_main(void);
 extern int test_sema_switch_main(void);
 extern int test_sema_fallthrough_main(void);
+extern int test_flow_points_main(void);
 extern int test_sema_flow_main(void);
 extern int test_sema_flow_cond_main(void);
+extern int test_sema_call_warn_main(void);
+extern int test_sema_return_address_main(void);
+extern int test_sema_unused_main(void);
+extern int test_sema_stmt_warn_main(void);
+extern int test_sema_compare_warn_main(void);
+extern int test_sema_sequence_main(void);
+extern int test_sema_waiting_main(void);
+extern int test_sema_warned_value_main(void);
 extern int test_sema_jump_main(void);
 extern int test_sema_init_main(void);
 extern int test_sema_recovery_main(void);
@@ -176,6 +186,7 @@ static Test tests[] = {
     {"parse_expr_forms", test_parse_expr_forms_main},
     {"body_expr", test_body_expr_main},
     {"sema_attr", test_sema_attr_main},
+    {"sema_availability", test_sema_availability_main},
     {"sema_knr", test_sema_knr_main},
     {"parse_body_errors", test_parse_body_errors_main},
     {"parse_stmt", test_parse_stmt_main},
@@ -196,8 +207,17 @@ static Test tests[] = {
     {"sema_block_decl", test_sema_block_decl_main},
     {"sema_switch", test_sema_switch_main},
     {"sema_fallthrough", test_sema_fallthrough_main},
+    {"flow_points", test_flow_points_main},
     {"sema_flow", test_sema_flow_main},
     {"sema_flow_cond", test_sema_flow_cond_main},
+    {"sema_call_warn", test_sema_call_warn_main},
+    {"sema_return_address", test_sema_return_address_main},
+    {"sema_unused", test_sema_unused_main},
+    {"sema_stmt_warn", test_sema_stmt_warn_main},
+    {"sema_compare_warn", test_sema_compare_warn_main},
+    {"sema_sequence", test_sema_sequence_main},
+    {"sema_waiting", test_sema_waiting_main},
+    {"sema_warned_value", test_sema_warned_value_main},
     {"sema_jump", test_sema_jump_main},
     {"sema_init", test_sema_init_main},
     {"sema_recovery", test_sema_recovery_main},

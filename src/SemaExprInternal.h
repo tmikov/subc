@@ -5,9 +5,12 @@
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
 /// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
 /// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
-/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaSideEffects.c, SemaRecovery.c, SemaConst.c): the
-/// conversions of operands, the assignment conversion, the warnings about operators, called as the
-/// nodes are made, typo correction, and the folding they need; the builtin functions are in
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaCompareWarn.c, SemaCallWarn.c, SemaSequence.c,
+/// SemaReturnAddress.c, SemaUnused.c, SemaUse.c, SemaWaiting.c, SemaSideEffects.c, SemaRecovery.c,
+/// SemaConstCheck.c, SemaConstStatic.c, SemaConstObjectSize.c): the conversions of operands, the
+/// assignment conversion, the uses of what is declared, the warnings about operators, calls,
+/// returned addresses and values that nothing uses, given as the nodes are made or kept until the
+/// body ends, typo correction, and the folding they need; the builtin functions are in
 /// SemaBuiltinInternal.h. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
@@ -57,6 +60,14 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind);
 /// \return the converted expression, or NULL (for NULL, or after the error).
 Expr *Sema_defaultConversion(Sema *s, Expr *e);
 
+/// Sema_defaultConversion() of an expression whose type alone is of interest: nothing is said about
+/// what the read of an lvalue does when it runs.
+///
+/// \param s The state.
+/// \param e An expression, or NULL.
+/// \return the converted expression, or NULL.
+Expr *Sema_unreadConversion(Sema *s, Expr *e);
+
 /// Convert the value of an expression that nothing uses, as Clang's IgnoredValueConversions() does
 /// in C: a function designator decays, an lvalue is read (one of an incomplete enumeration type
 /// becomes `void`), its type must be complete; any other value stays as it is.
@@ -74,6 +85,13 @@ Expr *Sema_unusedValue(Sema *s, Expr *e);
 /// \param e An expression, or NULL.
 /// \return the converted expression, or NULL.
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e);
+
+/// The integer promotions of Sema_usualUnaryConversion().
+///
+/// \param s The state.
+/// \param e What Sema_defaultConversion() or Sema_unreadConversion() gave.
+/// \return the converted expression, or NULL for NULL.
+Expr *Sema_promoteOperand(Sema *s, Expr *e);
 
 /// The usual arithmetic conversions of two operands converted by Sema_usualUnaryConversion()
 /// (C11 6.3.1.8): each converted to the common type, but a real floating operand whose other
@@ -133,6 +151,13 @@ NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e);
 /// \param e An expression (must not be NULL).
 /// \return whether it is a null pointer constant (see Sema_nullPointerKind()).
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e);
+
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return whether it is a null pointer constant, or may be one for Clang, as subc does not compute
+///   a part of it (see Sema_mayBeIntegerConstantExpr()). A warning about what is none is not for
+///   one of those.
+bool Sema_mayBeNullPointerConstant(Sema *s, const Expr *e);
 
 /// \param t A type.
 /// \return whether it is a scalar type: arithmetic, a pointer or a block pointer.
@@ -250,6 +275,11 @@ AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, Cas
 ///   qualifiers, as in Clang; or NULL after an error.
 Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site);
 
+/// \param e An expression whose type is known.
+/// \return whether it may be assigned to (Clang's isModifiableLvalue(); see
+///   Sema_checkModifiableLvalue(), which says what is wrong if not).
+bool Sema_isModifiableLvalue(const Expr *e);
+
 /// Check that \p e may be assigned to, as Clang's CheckForModifiableLvalue() does for `=`, the
 /// compound assignments, `++` and `--`: a function is `non-object type 'T' is not assignable`, a
 /// value `expression is not assignable` (a cast of an lvalue `assignment to cast is illegal,
@@ -297,8 +327,7 @@ void Sema_reportWithNotes(
 
 /// \param s The state.
 /// \return whether the warnings about what operators do when they run are asked for where the
-/// parser
-///   is: it is evaluated there, or may be when it is built again (see SemaContext.h).
+///   parser is: what it parses is evaluated, or may be when it is built again (see SemaContext.h).
 ///   Sema_warnWhenRun() alone may give them.
 bool Sema_mayRun(const Sema *s);
 
@@ -309,18 +338,36 @@ bool Sema_mayRun(const Sema *s);
 ///   in every association of `_Generic` and operand of `__builtin_choose_expr`, selected or not.
 bool Sema_isUse(const Sema *s);
 
-/// A reference to an object or a function where the parser is, once it is known which one of an
-/// overload set it is (Clang's DiagnoseUseOfDecl() and MarkAnyDeclReferenced()): it is used
-/// (Decl::used) if Sema_isUse(), or once the operand it is in turns out to run; in an inline
-/// function with external linkage, one with internal linkage is `static function 'g' is used in an
-/// inline function with external linkage`, with the notes `use 'static' to give inline function 'f'
-/// internal linkage` and `'g' declared here`, evaluated or not (SemaUse.c). Nothing for a
-/// declaration of another kind.
+/// The use of a declaration that an expression, or an initializer without a designator, names
+/// (Clang's DiagnoseUseOfDecl() and MarkAnyDeclReferenced()): the warning or the error about one
+/// that is deprecated or unavailable (see Sema_checkAvailability()), then Sema_useChosen()
+/// (SemaUse.c).
+///
+/// \param s The state.
+/// \param d The declaration, of any kind.
+/// \param loc Where it is named.
+void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
+
+/// Sema_useDecl() for the member of an overload set whose address is taken: Clang does not look at
+/// its attributes then, as it does in a call. An object or a function is used (Decl::used) if
+/// Sema_isUse(), or once the operand it is in turns out to run; in an inline function with external
+/// linkage, one with internal linkage is `static function 'g' is used in an inline function with
+/// external linkage`, with the notes `use 'static' to give inline function 'f' internal linkage`
+/// and `'g' declared here`, evaluated or not (SemaUse.c).
 ///
 /// \param s The state.
 /// \param d The declaration.
 /// \param loc Where it is named.
-void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
+void Sema_useChosen(Sema *s, Decl *d, SMLoc loc);
+
+/// Sema_useDecl() for what the correction of a typo names. Clang tries a correction with its
+/// diagnostics off, so that nothing is said of a deprecated one, unless its use waits for a
+/// declaration; an unavailable one is then none (see Sema_isCorrectionRefused(); SemaUse.c).
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param loc Where the typo is.
+void Sema_useCorrected(Sema *s, Decl *d, SMLoc loc);
 
 /// Keep a use for when the operand the parser is in is built again (SemaWaiting.c):
 /// Sema_useAgain() is called for it then.
@@ -329,6 +376,25 @@ void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
 /// \param d The declaration.
 /// \param loc Where it is named.
 void Sema_pushUse(Sema *s, Decl *d, SMLoc loc);
+
+/// Give a warning at once, and once more each time the operand the parser is in is built again,
+/// evaluated or not: Clang gives it when it builds the expression (SemaWaiting.c).
+///
+/// \param s The state.
+/// \param id The warning.
+/// \param loc Where it is.
+/// \param againLoc Where it is when it is given again.
+/// \param message Its text.
+/// \param notes Its notes; may be NULL if there are none.
+/// \param count Their number.
+void Sema_reportRepeated(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    SMLoc againLoc,
+    const char *message,
+    const DiagnosticInfo *notes,
+    unsigned count);
 
 /// What Sema_useDecl() does of a reference, when the operand it is in is built again.
 ///
@@ -360,6 +426,12 @@ bool Sema_isBuiltinAlone(Sema *s, const Decl *d);
 /// \param ap The arguments.
 void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
 
+/// Sema_formatText() for the arguments that follow (Sema.c).
+///
+/// \param out Receives the text.
+/// \param format The format.
+void Sema_format(StringBuffer *out, const char *format, ...);
+
 /// Give a warning about what \p e does when it runs (Clang's DiagRuntimeBehavior() and
 /// DiagIfReachable()), or about an unused value. In a function body it waits for
 /// Sema_flushWaiting(), with the notes given to it by Sema_noteWaiting(); outside of one it is
@@ -374,6 +446,24 @@ void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
 /// \param id The warning.
 /// \param format The format, as for Sema_error().
 void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...);
+
+/// Sema_warnWhenRun() for a warning about two expressions, which is of use only if control comes to
+/// both.
+///
+/// \param s The state.
+/// \param e One of them (must not be NULL).
+/// \param other The other one, perhaps the same (must not be NULL).
+/// \param loc Where the warning is.
+/// \param id The warning.
+/// \param format The format, as for Sema_error().
+void Sema_warnWhenBothRun(
+    Sema *s,
+    const Expr *e,
+    const Expr *other,
+    SMLoc loc,
+    WarningID id,
+    const char *format,
+    ...);
 
 /// Give a note to the warning last given to Sema_warnWhenRun(): it is reported after it, when it
 /// is.
@@ -427,6 +517,20 @@ void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times);
 ///   (SemaExprConv.c).
 const Expr *Sema_selectedExpr(const Expr *e);
 
+/// Clang's IgnoreParenImpCasts(): it looks through more than Expr_ignoreParenImpCasts().
+///
+/// \param e An expression.
+/// \return \p e with its parentheses, `__extension__`, selections (see Sema_selectedExpr()) and
+///   implicit conversions looked through (SemaExprConv.c).
+const Expr *Sema_ignoreParenImpCasts(const Expr *e);
+
+/// Clang's IgnoreParenCasts().
+///
+/// \param e An expression.
+/// \return \p e with what Sema_ignoreParenImpCasts() looks through and its written casts looked
+///   through (SemaExprConv.c).
+const Expr *Sema_ignoreParenCasts(const Expr *e);
+
 /// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
 /// subscript reached through member accesses, `&` and `*` (and both operands of a conditional)
 /// whose index folds out of the bounds of an array of constant size (the index one past the end
@@ -438,27 +542,13 @@ const Expr *Sema_selectedExpr(const Expr *e);
 /// \param e The operand, or NULL.
 void Sema_checkArrayAccess(Sema *s, const Expr *e);
 
-/// Clang's DiagnoseAlwaysNonNullPointer(): an address (`&g`), a function or an array used as a
-/// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
-/// always evaluate to 'true'` with the note `prefix with the address-of operator to silence this
-/// warning`) or compared with a null pointer (`comparison of address of 'g' equal to a null
-/// pointer is always false`). Not in a macro's replacement list, nor in an argument of a macro if
-/// the context is in a replacement list, nor for a truth value without a value because of an error
-/// (see EXPR_FLAG_VALUE_UNKNOWN). The parentheses around a truth value are looked through.
-///
-/// \param s The state.
-/// \param e The pointer.
-/// \param compared -1 for a truth value; for a comparison, 1 for `==`, 0 for `!=`.
-/// \param ctx Where the context of the conversion is, or NULL.
-void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx);
-
 /// Clang's checks of a complete expression (its CheckCompletedExpr()), unless it is not evaluated:
 /// the indexes out of bounds (see Sema_checkArrayAccess()), then each implicit conversion that
 /// changes a constant's value (a floating literal to an integer, an integer constant to a
 /// narrower type or to a floating type, a constant assigned to a bit-field), between
 /// enumeration types, and of an address to a truth value; the selected association of `_Generic`
 /// and the chosen operand of `__builtin_choose_expr` only, not the operands of `sizeof` and
-/// `_Alignof`.
+/// `_Alignof`. Then the modifications that are not sequenced (see Sema_checkSequence()).
 ///
 /// \param s The state.
 /// \param e The expression, or NULL.
@@ -480,12 +570,33 @@ void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, 
 /// of the semantic list), unless it is not evaluated: the implicit conversions of each
 /// expression, as Sema_checkCompletedExpr() checks them (without the indexes out of bounds), in
 /// Clang's order, the last element first (an element of a GNU range once for each of its
-/// elements), then the overflows (see Sema_checkIntOverflowInit()) (SemaExprConv.c).
+/// elements), then the modifications that are not sequenced (see Sema_checkSequenceInit()) and the
+/// overflows (see Sema_checkIntOverflowInit()) (SemaExprConv.c).
 ///
 /// \param s The state.
 /// \param init The tree.
-/// \param ctx Where its context is (its `{`).
-void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx);
+/// \param list The list as written.
+void Sema_checkCompletedInit(Sema *s, const Init *init, const InitList *list);
+
+/// Clang's SequenceChecker: warn of each object that a full expression modifies twice, or modifies
+/// and uses, with no sequence point between (C11 6.5p2), once: `multiple unsequenced modifications
+/// to 'i'` or `unsequenced modification and access to 'i'`, at the modification. The warnings are
+/// given if both places run (Sema_warnWhenBothRun()). The value of the first operand of `&&`, `||`
+/// and `?:` says which other operands are looked at; if it is a constant that subc does not know,
+/// nothing is said that depends on it. Nothing is said of an expression with an error, and one
+/// without EXPR_FLAG_MODIFIES is not looked at (SemaSequence.c).
+///
+/// \param s The state.
+/// \param e The expression, or NULL.
+void Sema_checkSequence(Sema *s, const Expr *e);
+
+/// Sema_checkSequence() of an initializer that is a brace-enclosed list: its elements are not
+/// sequenced, and one of a GNU range is there for each of its elements (SemaSequence.c).
+///
+/// \param s The state.
+/// \param init The tree.
+/// \param list The list as written.
+void Sema_checkSequenceInit(Sema *s, const Init *init, const InitList *list);
 
 /// An initializer: its assignment conversion (see Sema_checkAssignment()), then the checks of a
 /// complete expression (see Sema_checkCompletedExpr()).
@@ -765,10 +876,21 @@ static inline SMRange Sema_spanning(const Expr *a, const Expr *b) {
   return r;
 }
 
+/// \param t An enumeration type.
+/// \return whether it has a name for linkage: a tag, or a typedef name. Clang does not warn of the
+///   mix of an enumeration without one with another (SemaExprConv.c).
+bool Sema_enumHasName(QualType t);
+
 /// \param e An expression (must not be NULL).
 /// \return where Clang's diagnostics about it as an operand point (its getExprLoc()): Expr::loc,
-///   but for a conditional operator its start rather than its `?`.
+///   but for a conditional operator its start rather than its `?`, and for a subscript the start of
+///   the array or pointer, also if that is what is written in the brackets.
 static inline SMLoc Sema_exprLoc(const Expr *e) {
+  while (e->kind == EXPR_SUBSCRIPT) {
+    e = e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs;
+    if (e->kind == EXPR_IMPLICIT_CAST)
+      return e->range.start;
+  }
   return e->kind == EXPR_CONDITIONAL ? e->range.start : e->loc;
 }
 
@@ -859,11 +981,22 @@ Sema_resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count
 ///   the address of a builtin function.
 Expr *Sema_referToChosen(Sema *s, const Expr *from, Decl *chosen);
 
+/// Sema_makeDeclRef() without the use of what it names (SemaExprRef.c).
+///
 /// \param s The state.
 /// \param d A declaration of an object, a function or a parameter.
 /// \param range Where it is named.
 /// \return the reference: EXPR_OVERLOAD_REF for a function whose name is an overload set of more
-///   than one function, else EXPR_DECL_REF (SemaExprRef.c).
+///   than one function, else EXPR_DECL_REF.
+Expr *Sema_createDeclRef(Sema *s, Decl *d, SMRange range);
+
+/// Refer to a declaration by its name, which uses it (see Sema_useDecl()); a member of an overload
+/// set is used once it is chosen (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param d A declaration of an object, a function or a parameter.
+/// \param range Where it is named.
+/// \return the reference, as Sema_createDeclRef() makes it.
 Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range);
 
 /// Report the diagnostics of undeclared identifiers Sema_endDeferTypos() kept for the end of the
@@ -906,6 +1039,28 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand);
 
+/// Append a message the program has written as Clang's diagnostics print a string argument (its
+/// EscapeStringForDiagnostic()): printable characters, white space and printable UTF-8 as they
+/// are; another code point as `<U+0007>`; a byte that is not UTF-8 as `<FF>` (SemaStaticAssert.c).
+///
+/// \param text The message.
+/// \param out Receives the text.
+void Sema_appendEscaped(StringRef text, StringBuffer *out);
+
+/// \param e An expression (must not be NULL).
+/// \return whether it is the name of a builtin function, in parentheses or selected perhaps, that
+///   can only be called (SemaExprRef.c).
+bool Sema_isUncalledBuiltin(const Expr *e);
+
+/// Check that an expression is not the name of a builtin function, in parentheses or selected
+/// perhaps, that can only be called: `builtin functions must be directly called`, at its start
+/// (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param e The expression, which is not what is called (must not be NULL).
+/// \return false after the error.
+bool Sema_checkNotBuiltinName(Sema *s, const Expr *e);
+
 /// Check the operand of `sizeof`, `_Alignof` or `__typeof__`, whose value is not used: a
 /// reference to an overload set is the error of Sema_reportUnresolvedOverload(), a builtin
 /// function `builtin functions must be directly called`, both at its start (SemaExprRef.c).
@@ -925,13 +1080,23 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e);
 void Sema_reportUnresolvedOverload(Sema *s, const Expr *e, SMLoc loc);
 
 /// Evaluate \p e quietly as an integer constant expression (Clang's isIntegerConstantExpr()),
-/// as Sema_checkConstant() would, without a diagnostic (SemaConst.c).
+/// as Sema_checkConstant() would, without a diagnostic (SemaConstCheck.c).
 ///
 /// \param s The state.
 /// \param e An expression of integer type.
 /// \param out Receives its value when it is one (may be NULL).
 /// \return whether it is an integer constant expression with a value.
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out);
+
+/// Tell whether Clang may take \p e for an integer constant expression: subc does too, or whether
+/// it is one depends on a part that subc does not compute, whatever the value of the whole is (`1
+/// || strlen("abc")`). A warning about what is no such expression is not for one of those
+/// (SemaConstCheck.c).
+///
+/// \param s The state.
+/// \param e An expression.
+/// \return whether it is one, or may be.
+bool Sema_mayBeIntegerConstantExpr(Sema *s, const Expr *e);
 
 /// Clang's DiagnoseBinOpPrecedence() for the warnings on by default: a comparison as an operand
 /// of `&`, `^` or `|` (`& has lower precedence than ==; == will be evaluated first`, with two
@@ -955,6 +1120,99 @@ void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const
 /// \param lhs The left operand.
 /// \param rhs The right operand.
 void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs);
+
+/// The range of the values of an integer type or of a constant, as Clang's IntRange measures it.
+typedef struct IntRange {
+  /// The number of bits, with that of the sign if there is one.
+  unsigned width;
+  /// Whether no value is negative.
+  bool nonNegative;
+} IntRange;
+
+/// \param s The state.
+/// \param t An integer type, canonical (an enumeration's integer type is taken).
+/// \return its range (SemaExprConv.c).
+IntRange Sema_typeRange(Sema *s, QualType t);
+
+/// \param v A value.
+/// \param isSigned Whether it is signed.
+/// \return its range (Clang's GetValueRange(); SemaExprConv.c).
+IntRange Sema_valueRange(Int128 v, bool isSigned);
+
+/// The values an expression may have as Clang's GetExprRange() finds them, for any that its
+/// operands may have: more than its type has for some (`1 << n` is as wide as `int` and not
+/// negative). Without recursion; it does not look into the operands of a comparison, `&&`, `||` or
+/// `!`, so that no node is looked at for two comparisons around it (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param e An expression of integer type.
+/// \param approximate Whether the result of `+`, `-` and `*` is taken to be no wider than their
+///   operands, which is likely, but not certain.
+/// \param enough An assignment to an object of a type of no more bits than this has the range of
+///   the type, and is not looked into: for the conversion of the value of each assignment in a
+///   chain, which asks only whether there are more.
+/// \return their range.
+IntRange Sema_exprRange(Sema *s, const Expr *e, bool approximate, unsigned enough);
+
+/// Clang's Expr::isSameComparisonOperand(): whether two operands read one object. They are a name,
+/// members of one or elements, under the same implicit conversions, or an enumeration constant.
+/// Without recursion; the walk is over both in step, ends with the smaller one, and does not look
+/// into an operator, so not into another comparison (SemaCompareWarn.c).
+///
+/// \param a An expression.
+/// \param b Another one.
+/// \return whether they are the same.
+bool Sema_isSameOperand(const Expr *a, const Expr *b);
+
+/// Clang's diagnoseTautologicalComparison(): an operand compared with itself (`self-comparison
+/// always evaluates to true`), two arrays (`array comparison always evaluates to false`), neither
+/// if an operand starts in a macro expansion, and a string literal compared with anything but a
+/// null pointer constant (`result of comparison against a string literal is unspecified`). Not for
+/// floating operands, nor where nothing is evaluated (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param op The comparison.
+/// \param opLoc Where it is.
+/// \param lhs The left operand, converted by Sema_defaultConversion() alone.
+/// \param rhs The right operand, likewise.
+void Sema_warnTautologicalCompare(
+    Sema *s,
+    ExprOp op,
+    SMLoc opLoc,
+    const Expr *lhs,
+    const Expr *rhs);
+
+/// Clang's `comparison of different enumeration types ('enum E' and 'enum F')`: at once, also in an
+/// operand that is not evaluated. Not if one of them has no name (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param opLoc The comparison.
+/// \param lt The type of the left operand, before the usual arithmetic conversions.
+/// \param rt That of the right one.
+void Sema_warnEnumCompare(Sema *s, SMLoc opLoc, QualType lt, QualType rt);
+
+/// Clang's CheckFloatComparison(): a value converted from a floating type compared with a literal
+/// that this type cannot represent: `floating-point comparison is always false; constant cannot be
+/// represented exactly in type 'float'`. At once, also in an operand that is not evaluated
+/// (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param op EXPR_OP_EQ or EXPR_OP_NE.
+/// \param opLoc Where it is.
+/// \param lhs The left operand, converted by the usual arithmetic conversions.
+/// \param rhs The right operand, likewise.
+void Sema_warnFloatCompare(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+
+/// Clang's CheckTautologicalComparison() for its warnings on by default: an integer compared with a
+/// constant that its type does not have (`result of comparison of constant 300 with expression of
+/// type 'unsigned char' is always false`), and what is known to be 0 or 1 with one that decides the
+/// result (`b > 1`; for another type than `_Bool`, `... with boolean expression is always ...`).
+/// The latter not for an enumeration constant or one from a macro, unless that names a truth value.
+/// Nothing if the other side may be a constant that subc does not know (SemaCompareWarn.c).
+///
+/// \param s The state.
+/// \param e A comparison.
+void Sema_checkConstantCompare(Sema *s, const Expr *e);
 
 /// Clang's warning for `&&` or `||` whose left operand is an integer (not `_Bool`) and whose
 /// right operand folds to a value other than 0 and 1: `use of logical '&&' with constant
@@ -994,31 +1252,19 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 /// whose value is known, `converting the result of '<<' to a boolean always evaluates to true`
 /// (`false`), and a conditional whose second and third operands are integer literals not both 0
 /// or 1, none of them 0: `converting the result of '?:' with integer constants to a boolean
-/// always evaluates to 'true'`. Parentheses and implicit conversions are looked through, a cast
-/// is not. Nothing is said of a condition without a value because of an error (see
+/// always evaluates to 'true'`. Parentheses and implicit conversions around the condition are
+/// looked through, a cast is not; those of the operands are not either: a literal, or `-` and one,
+/// is one only alone. Nothing is said of a condition without a value because of an error (see
 /// EXPR_FLAG_VALUE_UNKNOWN).
 ///
 /// \param s The state.
 /// \param cond The condition, before its conversion.
 void Sema_warnCondition(Sema *s, const Expr *cond);
 
-/// Clang's DiagnoseUnusedExprResult() for the left operand of a comma, whose value is unused: a
-/// comparison is `relational comparison result unused` (`equality`, `inequality`) at its
-/// operator; anything else that has no effect is `left operand of comma operator has no
-/// effect`, at the operator (or the `(` of a cast, the keyword of `sizeof`, the literal) of the
-/// part whose value is unused, looked for through parentheses, implicit conversions,
-/// `__extension__`, the right operand of a comma and the third operand of a conditional. Not
-/// in the operand of `sizeof` or `_Alignof`, which is not evaluated, nor for an expression
-/// written in the replacement list of a macro.
-///
-/// \param s The state.
-/// \param lhs The left operand.
-void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
-
 /// Clang's DiagnoseBadShiftValues() for its warning on by default in every context: a `<<`
-/// whose operands both fold (see Sema_foldConstant()), the right one to a count below the width of
-/// the left one's type, the left one to a value that is signed and not negative, whose result
-/// loses bits beyond the sign bit: `signed shift result (0x200000000) requires 35 bits to
+/// whose operands both fold (see Sema_foldForWarning()), the right one to a count below the
+/// width of the left one's type, the left one to a value that is signed and not negative, whose
+/// result loses bits beyond the sign bit: `signed shift result (0x200000000) requires 35 bits to
 /// represent, but 'int' only has 32 bits`. Its other warnings are given only where Clang's
 /// runtime warnings are (not in the constant expressions of declarations), or are off by
 /// default.
@@ -1029,6 +1275,24 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
 /// \param rhs The promoted right operand.
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 
+/// Clang's CheckForNullPointerDereference(), for an lvalue that is read or assigned to: `*` of a
+/// null pointer constant, casts looked through, `indirection of non-volatile null pointer will be
+/// deleted, not trap`, which waits (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param e The lvalue.
+void Sema_warnNullDereference(Sema *s, const Expr *e);
+
+/// Clang's DiagnoseDivisionSizeofPointerOrArray(): the `sizeof` of an array divided by that of
+/// something of another size than its elements, or the `sizeof` of a pointer divided by that of
+/// what it points to (SemaExprTrait.c).
+///
+/// \param s The state.
+/// \param opLoc The `/`.
+/// \param lhs The left operand, converted.
+/// \param rhs The right operand, converted.
+void Sema_warnSizeofDivision(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+
 /// Clang's warning for an unevaluated operand (of `sizeof`, `_Alignof`, the controlling expression
 /// of `_Generic`) that has side effects, without the possible ones (calls): `expression with side
 /// effects has no effect in an unevaluated context` (SemaExprWarn.c).
@@ -1038,11 +1302,97 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// \param loc Where the warning goes.
 void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
 
+/// Report a warning with notes at the same location, all dropped together
+/// (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param id The warning.
+/// \param loc Where.
+/// \param message The warning's text.
+/// \param note1 The first note's text, or NULL.
+/// \param note2 The second note's text, or NULL.
+void Sema_warnWithNotes(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    const char *message,
+    const char *note1,
+    const char *note2);
+
 /// \param s The state.
 /// \param loc A location.
 /// \return whether \p loc is in a macro expansion (Clang's SourceLocation::isMacroID();
 ///   SemaExprWarn.c).
 bool Sema_isInMacro(Sema *s, SMLoc loc);
+
+/// The most macro expansions in each other that a warning looks for the origin of a token through.
+/// With a statement at every depth of a deep nest, the steps would grow as the square of the depth.
+#define SEMA_MAX_EXPANSION_DEPTH 100
+
+/// SourceMgr_getExpansionLoc() in a bounded number of steps (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param loc A token.
+/// \return where the outermost macro it comes from is invoked, or \p loc if there is none; NULL if
+///   it is in more than SEMA_MAX_EXPANSION_DEPTH expansions.
+SMLoc Sema_getExpansionLoc(const Sema *s, SMLoc loc);
+
+/// \param s The state.
+/// \param loc A location.
+/// \return whether \p loc comes from the replacement list of a macro, not from one of its arguments
+///   (Clang's isMacroBodyExpansion(); SemaExprWarn.c).
+bool Sema_isInMacroBody(Sema *s, SMLoc loc);
+
+/// \param s The state.
+/// \param loc A location, or NULL.
+/// \return whether \p loc is in a macro expansion and was written in a system header, where Clang
+///   says nothing about most conversions and unused values (its isInSystemMacro()): not so an
+///   argument the user gave a macro of such a header. What `##` made was written where the `##` is
+///   (SemaExprWarn.c).
+bool Sema_isInSystemMacro(Sema *s, SMLoc loc);
+
+// ---------------------------------------------------------------------------------------------
+// Unused values (SemaUnused.c)
+
+/// \param e A node whose children are complete.
+/// \return whether an unused value of it draws no warning (see EXPR_FLAG_UNUSED_QUIET).
+bool Sema_isUnusedQuiet(const Expr *e);
+
+/// Clang's DiagnoseUnusedExprResult() for the left operand of a comma, whose value is unused, if it
+/// has no effect (EXPR_FLAG_UNUSED_QUIET). The part of it that is unused, looked for through
+/// parentheses, implicit conversions, `__extension__`, `_Generic`, `__builtin_choose_expr`, the
+/// right operand of a comma and the third one of a conditional, says which warning and where: at
+/// its operator, the `(` of a cast, the name of a member, the `]` of a subscript, else its start.
+/// - A comparison, if it is the whole operand: `equality comparison result unused` (`inequality`,
+///   `relational`), with the note `use '=' to turn this equality comparison into an assignment`
+///   (`use '|=' to turn this inequality comparison into an or-assignment`) if its left operand is
+///   an lvalue.
+/// - A call, maybe under a cast to its own type, of what has the attribute `warn_unused_result`,
+///   or returns a type that has it: `ignoring return value of function declared with
+///   'warn_unused_result' attribute`; else of what is `pure` or `const`: `... declared with pure
+///   attribute`.
+/// - A cast to `void *`: `expression result unused; should this cast be to 'void'?`.
+/// - A `volatile` lvalue that is not read: `expression result unused; assign into a variable to
+///   force a volatile load`.
+/// - Anything else: `left operand of comma operator has no effect`. This one waits for the end of
+///   the body, and is given only if control comes to the operand; the others are given at once.
+///
+/// Nothing is said in the operand of `sizeof` or `_Alignof`, which is not evaluated, nor of what is
+/// written in the replacement list of a macro or in a system header, but for `warn_unused_result`.
+///
+/// \param s The state.
+/// \param lhs The left operand, its value converted (see Sema_unusedValue()).
+/// \param isCorrected Whether a name in the operands of the comma was corrected (see
+///   Sema_hasCorrected()). Clang corrects it later and does not check the comma then: nothing is
+///   said, but where it builds the operand of a `sizeof` a second time (see SemaContext.h).
+void Sema_warnUnusedLeft(Sema *s, const Expr *lhs, bool isCorrected);
+
+/// The same for an expression that is a statement, or the first or third clause of a `for`. The
+/// last text is `expression result unused`.
+///
+/// \param s The state.
+/// \param e The expression, its value converted (see Sema_unusedValue()).
+void Sema_warnUnusedStmt(Sema *s, const Expr *e);
 
 /// What counts as a side effect: the two ways to ask Clang's HasSideEffects().
 typedef enum SideEffects {
@@ -1069,11 +1419,12 @@ typedef enum SideEffects {
 /// \return whether there is one.
 bool Sema_hasSideEffects(Sema *s, TreeRef root, SideEffects which);
 
-/// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
-/// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails
-/// (an operand that is not a constant, a division by zero), meets undefined behaviour (an
-/// overflow, a conversion out of range), or depends on a value this host cannot compute. A
-/// shift count out of range folds, as in Clang.
+/// Fold \p e to an integer where a constant is required, as Clang's EvaluateAsInt() does in a
+/// constant expression: without a diagnostic, evaluated as Sema_checkConstant() evaluates it,
+/// failing if the evaluation fails (an operand that is not a constant, a division by zero), meets
+/// undefined behaviour (an overflow, a conversion out of range), or depends on a value this host
+/// cannot compute. A shift count out of range folds, as in Clang. A warning about the value of an
+/// expression has Sema_foldForWarning().
 ///
 /// \param s The state.
 /// \param e An expression.
@@ -1081,14 +1432,76 @@ bool Sema_hasSideEffects(Sema *s, TreeRef root, SideEffects which);
 /// \return whether \p e folded.
 bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
-/// Sema_foldConstant() where Clang allows undefined behaviour (its SE_AllowSideEffects): an
-/// overflow has the value that wraps. For the warnings about an index and about a value converted.
+/// Sema_foldConstant() where Clang allows undefined behaviour: an overflow has the value that
+/// wraps. For the constant of a `case`.
 ///
 /// \param s The state.
 /// \param e An expression.
 /// \param out Receives the value, an integer.
 /// \return whether \p e folded.
 bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out);
+
+/// What an evaluation for a warning passes over, as Clang's SideEffectsKind (its third kind, only
+/// undefined behaviour, is used by no check of Sema).
+typedef enum FoldAllow {
+  /// SE_NoSideEffects: a side effect or undefined behaviour leaves no value.
+  FOLD_STRICT,
+  /// SE_AllowSideEffects: both are passed over: `(f(), 3)` is 3, `2147483647 + 1` what it wraps to.
+  FOLD_SIDE_EFFECTS,
+} FoldAllow;
+
+/// Clang's EvaluateAsInt() outside of a constant expression, for a warning: without a diagnostic,
+/// failing if \p e has no value, or depends on one this host cannot compute. A
+/// `__builtin_constant_p` of what is not constant has none, but 0 if its operand may have side
+/// effects. What is found is kept for the evaluations for warnings after it (SemaConstMemo.c), so
+/// that asking for the operands of each operator of a chain costs linear time.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives the value, an integer.
+/// \return whether \p e folded.
+bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
+
+/// Clang's EvaluateAsRValue() and EvaluateAsFloat() there: as Sema_foldForWarning(), but for any
+/// arithmetic value.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives the value, no address.
+/// \return whether \p e has a value.
+bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out);
+
+/// Clang's EvaluateAsBooleanCondition() there: what Sema_foldTruth() finds, for a warning that asks
+/// for the operands of each operator in a tree.
+///
+/// \param s The state.
+/// \param e An expression of scalar type.
+/// \param truth Receives whether it is true.
+/// \return whether that is known; if not, Sema_hasUnknownValue() with FOLD_SIDE_EFFECTS says
+///   whether it is for Clang.
+bool Sema_truthForWarning(Sema *s, const Expr *e, bool *truth);
+
+/// \param call A call.
+/// \return whether it is one of a function that Clang computes and subc does not, as
+///   `strlen("abc")` or `__builtin_bitreverse8(1)`, and none of its arguments is never a constant
+///   (EXPR_FLAG_NEVER_CONSTANT): Clang may have a value of it (SemaConstObjectSize.c).
+bool Sema_isFoldedByClang(const Expr *call);
+
+/// Tell the two reasons apart for which the two above fail: Clang has no value of \p e either, or
+/// it may have one that subc does not know. A warning about what is no constant is for the first
+/// alone. In the second the value of \p e, or with FOLD_STRICT whether it has one, depends on a
+/// call to a function that Clang folds and subc does not, on a value of a floating format that this
+/// host lacks, or on an error. What is found is kept for the other evaluations for warnings and
+/// taken from them, so that this costs linear time too.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \return whether \p e may have a value that is not known; false if it has a known one. With
+///   FOLD_STRICT it is true of `(i, __builtin_bitreverse8(1))` too, which has none.
+bool Sema_hasUnknownValue(Sema *s, const Expr *e, FoldAllow allow);
 
 /// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
@@ -1124,9 +1537,9 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
 
 /// Evaluate \p e as a condition, as Clang's EvaluateAsBooleanCondition() does for a warning:
 /// without a diagnostic, an lvalue as the value of its object, and with side effects ignored (see
-/// Evaluation::ignoreSideEffects): `(i++, p)` has the value of `p`, and `i && 0` is 0. Clang does
-/// not ignore them in the operators of an integer type in a conditional operator whose condition
-/// is a call of `__builtin_constant_p`; this does.
+/// Evaluation::ignoreSideEffects): `(i++, p)` has the value of `p`, and `i && 0` is 0. They are not
+/// ignored in the operators in a conditional operator whose condition is a call of
+/// `__builtin_constant_p` (see Evaluation::foldsOnly).
 ///
 /// \param s The state.
 /// \param e An expression.
@@ -1148,5 +1561,121 @@ bool Sema_foldsToFalse(Sema *s, const Expr *e);
 /// \param out Receives the value, an integer.
 /// \return whether it has one; not an address converted to an integer.
 bool Sema_foldIgnoringEffects(Sema *s, const Expr *e, ConstValue *out);
+
+// ---------------------------------------------------------------------------------------------
+// Pointers that must not be null, and those that are not (SemaCallWarn.c)
+
+/// Clang's DiagnoseAlwaysNonNullPointer(): a pointer that is never null used as a truth value, or
+/// compared with a null pointer. The value of a call of a function with `returns_nonnull` is
+/// `nonnull function call 'f()' will evaluate to 'true' on first encounter`, or `comparison of
+/// nonnull function call 'f()' equal to a null pointer is 'false' on first encounter`, with the
+/// note `declared 'returns_nonnull' here`; so is a parameter with `nonnull`, its own or that of its
+/// function (`nonnull parameter 'p' ...`), unless it was changed before (see
+/// Sema_noteModifiedParam()). An address (`&g`), a function or an array is `address of 'g' will
+/// always evaluate to 'true'`, `address of function 'f' will always evaluate to 'true'`,
+/// `comparison of address of 'g' equal to a null pointer is always false`; for a function with the
+/// notes `prefix with the address-of operator to silence this warning` and, if the value of a call
+/// without arguments could have been meant, `suffix with parentheses to turn this into a function
+/// call`. Not in a macro's replacement list, nor in an argument of a macro if the context is in a
+/// replacement list, nor for a truth value without a value because of an error (see
+/// EXPR_FLAG_VALUE_UNKNOWN). The parentheses around a truth value are looked through.
+///
+/// \param s The state.
+/// \param e The pointer.
+/// \param null What it is compared with; NULL_POINTER_NONE for a truth value.
+/// \param isEqual For a comparison, whether it is `==`, not `!=`.
+/// \param ctx Where the context is: of a comparison the null pointer.
+/// \param again Whether to give the warning again where the operand it is in is built again: not if
+///   the conversion is checked again there with the whole expression.
+void Sema_warnAlwaysNonNull(
+    Sema *s,
+    const Expr *e,
+    NullPointerKind null,
+    bool isEqual,
+    SMLoc ctx,
+    bool again);
+
+/// Note that a parameter may have another value than the one of the call from here on (Clang's
+/// RecordModifiableNonNullParam()): evaluated or not, reached or not.
+///
+/// \param e The left operand of a simple assignment, or the operand of `&`: a parameter counts
+///   without parentheses alone.
+void Sema_noteModifiedParam(const Expr *e);
+
+/// Clang's CheckStaticArrayArgument(): an argument of a parameter `T p[static N]` that is a null
+/// pointer constant, `null passed to a callee that requires a non-null argument`, or an array with
+/// fewer elements, `array argument is too small; contains 2 elements, callee requires at least 3`
+/// (of another type with a smaller size: `is of size 8, callee requires at least 12`), with the
+/// note `callee declares array parameter as static here`; at once.
+///
+/// \param s The state.
+/// \param param The parameter.
+/// \param arg The argument, converted.
+/// \param loc Where the warning is: the start of the call.
+void Sema_checkStaticArrayArgument(Sema *s, const Decl *param, const Expr *arg, SMLoc loc);
+
+/// Clang's DiagnoseSentinelCalls(): the arguments of a call of something with the attribute
+/// `sentinel` lack the null pointer it asks for: `missing sentinel in function call` after the
+/// argument that is there, or `not enough variable arguments in 'f' declaration to fit a sentinel`
+/// at the `(`, with the note `function has been explicitly marked sentinel here`; at once.
+///
+/// \param s The state.
+/// \param callee What the call names: a function, or an object or a parameter that points to one.
+/// \param calleeLoc The start of the called expression.
+/// \param lparenLoc The `(`.
+/// \param args The arguments as written, before their conversions.
+/// \param count Their number.
+void Sema_checkSentinel(
+    Sema *s,
+    const Decl *callee,
+    SMLoc calleeLoc,
+    SMLoc lparenLoc,
+    Expr *const *args,
+    unsigned count);
+
+/// Clang's CheckNonNullArguments(): each argument that is a null pointer where the attribute
+/// `nonnull` of what is called, or of the parameter of the function called, forbids it is `null
+/// passed to a callee that requires a non-null argument`, if control comes to it: at the argument,
+/// or at the `)` if `nonnull` is for every pointer.
+///
+/// \param s The state.
+/// \param callee What the call names, as for Sema_checkSentinel().
+/// \param args The arguments, converted.
+/// \param count Their number.
+/// \param rparenLoc The `)`.
+void Sema_checkNonNullArguments(
+    Sema *s,
+    const Decl *callee,
+    Expr *const *args,
+    unsigned count,
+    SMLoc rparenLoc);
+
+/// A null pointer returned from a function with `returns_nonnull`: `null returned from function
+/// that requires a non-null return value` at the `return`; at once.
+///
+/// \param s The state, in a function body.
+/// \param loc The `return`.
+/// \param value The value, converted.
+void Sema_checkReturnedNull(Sema *s, SMLoc loc, const Expr *value);
+
+// ---------------------------------------------------------------------------------------------
+// The addresses of local objects that a function returns (SemaReturnAddress.c)
+
+/// Find the addresses of local objects that the initializer of a constant object leads to, for the
+/// `return`s that read the object, and keep them in Decl::u.var.addresses. The work is linear in
+/// the initializer.
+///
+/// \param s The state.
+/// \param decl The object: with automatic storage duration, of a constant type, its initializer
+///   set.
+void Sema_findInitAddresses(Sema *s, Decl *decl);
+
+/// Clang's warning `address of stack memory associated with local variable 'x' returned`, for each
+/// such address that the value of a `return` leads to, with a note for each constant object whose
+/// initializer is on the way. The work is linear in the expression and in what is reported.
+///
+/// \param s The state.
+/// \param value The value, converted to the type of the function's result.
+void Sema_checkReturnedAddress(Sema *s, const Expr *value);
 
 #endif // SEMAEXPRINTERNAL_H

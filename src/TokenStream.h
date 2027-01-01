@@ -106,6 +106,8 @@ enum CTokenFlag {
   /// character constant whose character does not fit, and every bad escape sequence but `\x`
   /// without digits, an octal one out of range and an unknown one.
   CTOKEN_FLAG_UNUSABLE = 8,
+  /// The token is right after a macro that expands to nothing (see TOKEN_FLAG_AFTER_EMPTY_MACRO).
+  CTOKEN_FLAG_AFTER_EMPTY_MACRO = 16,
 };
 
 /// A C token.

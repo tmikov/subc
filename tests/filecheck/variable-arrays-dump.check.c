@@ -153,3 +153,12 @@ void a08(int n) {
 // CHECK-NEXT: {{^}}    decl{{$}}
 // CHECK-NEXT: {{^}}      var x 'volatile typeof (*(e(2) , p))' (aka 'const volatile int[e(1)]') none definition {{[0-9]+}}:35{{$}}
 // CHECK-NEXT: {{^}}        typeof (*(e(2) , p)){{$}}
+// A bound that is a constant for Clang and not computed is there as any other.
+void a09(int n) { int v[__builtin_bitreverse8(1)][n]; }
+// CHECK-NEXT: {{^}}function a09 'void (int)' external definition {{[0-9]+}}:6{{$}}
+// CHECK-NEXT: {{^}}  param n 'int'{{$}}
+// CHECK-NEXT: {{^}}  compound{{$}}
+// CHECK-NEXT: {{^}}    decl{{$}}
+// CHECK-NEXT: {{^}}      var v 'int[__builtin_bitreverse8(1)][n]' none definition {{[0-9]+}}:23{{$}}
+// CHECK-NEXT: {{^}}        bound __builtin_bitreverse8(1){{$}}
+// CHECK-NEXT: {{^}}        bound n{{$}}

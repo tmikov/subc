@@ -1,10 +1,10 @@
 /// \file SemaConstCheck.c
 /// Constant expressions where declarations need them, with Clang 18's diagnostics: the integer
-/// constant expressions of each declaration context (Sema_checkConstant()) and their GNU folding,
-/// the folding that Clang's warnings need (Sema_foldConstant()), the integer constant expressions
-/// that sema's own rules need (Sema_isIntegerConstantExpr()) and the overflows in evaluated
-/// expressions (Sema_checkIntOverflow()). The static initializers are SemaConstStatic.c's, the
-/// evaluation itself is SemaConst.c's.
+/// constant expressions of each declaration context (Sema_checkConstant()) and their GNU folding
+/// (Sema_foldConstant()), the values that Clang's warnings go by (Sema_foldForWarning()), the
+/// integer constant expressions that sema's own rules need (Sema_isIntegerConstantExpr()) and the
+/// overflows in evaluated expressions (Sema_checkIntOverflow()). The static initializers are
+/// SemaConstStatic.c's, the evaluation itself is SemaConst.c's.
 
 #include "SemaConstInternal.h"
 
@@ -126,6 +126,22 @@ void SemaConst_reportOverflows(Sema *s) {
   StringBuffer_done(&value);
 }
 
+/// Report an expression of another type than an integer type where a constant one is needed. The
+/// name of a builtin that must be called and that of a set of overloads have no type for Clang.
+///
+/// \param s The state.
+/// \param e The expression.
+static void reportNotIntegerConstant(Sema *s, const Expr *e) {
+  static const char kFormat[] = "integer constant expression must have integer type, not %s";
+  if (Sema_overloadPlaceholder(e))
+    SourceMgr_reportError(s->sm, e->range.start, kFormat, "'<overloaded function type>'");
+  else if (Sema_isUncalledBuiltin(e))
+    SourceMgr_reportError(s->sm, e->range.start, kFormat, "'<builtin fn type>'");
+  else
+    Sema_error(
+        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
+}
+
 /// Report an expression of another type than an integer type where \p ctx needs one.
 ///
 /// \param s The state.
@@ -141,8 +157,7 @@ static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
   case CONST_BIT_WIDTH:
   case CONST_CASE:
   case CONST_STATIC_ASSERT:
-    Sema_error(
-        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
+    reportNotIntegerConstant(s, e);
     break;
   case CONST_ALIGNMENT:
     SourceMgr_reportError(s->sm, e->range.start, "'aligned' attribute requires integer constant");
@@ -336,7 +351,7 @@ static void evaluateIgnoringEffects(Sema *s, const Expr *e, NodeResult *r) {
   // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
   Evaluation ev;
   SemaConst_start(&ev, s);
-  ev.ignoreSideEffects = true;
+  ev.ignoreSideEffects = ev.forWarning = true;
   SemaConst_evaluate(&ev, e, r);
   s->evalOverflows_.used = 0;
 }
@@ -371,40 +386,168 @@ bool Sema_foldIgnoringEffects(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
-bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
-  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT) || Expr_hasFlag(e, EXPR_FLAG_NOT_ICE))
+/// \param e An expression.
+/// \return whether a look at a few nodes shows that it has no value even if side effects are passed
+///   over, as for most expressions: a read of an object, a call, an operator over one of them.
+///   Those are then not walked.
+static bool isPlainlyUnknown(const Expr *e) {
+  const unsigned never = EXPR_FLAG_NEVER_CONSTANT;
+  if (!Expr_hasFlag(e, never))
     return false;
+  // Down through what needs the value of the operand that is never a constant.
+  for (unsigned i = 0; i < 8; ++i) {
+    const Expr *operand;
+    switch (e->kind) {
+    case EXPR_PAREN:
+      operand = e->u.paren.sub;
+      break;
+    case EXPR_CAST:
+    case EXPR_IMPLICIT_CAST:
+      operand = e->u.cast.operand;
+      break;
+    case EXPR_MEMBER:
+      operand = e->u.member.base;
+      break;
+    case EXPR_UNARY:
+      operand = e->u.unary.operand;
+      break;
+    case EXPR_BINARY:
+      if (e->u.binary.op == EXPR_OP_COMMA || e->u.binary.op == EXPR_OP_LAND ||
+          e->u.binary.op == EXPR_OP_LOR)
+        return false;
+      operand = Expr_hasFlag(e->u.binary.lhs, never) ? e->u.binary.lhs : e->u.binary.rhs;
+      break;
+    case EXPR_CALL:
+      // A side effect in an argument may be passed over.
+      return !SemaConst_isCallNotComputed(e);
+    case EXPR_ASSIGN:
+      return true;
+    default:
+      return false;
+    }
+    // It is the node itself that is never a constant: a read, `++`.
+    if (!Expr_hasFlag(operand, never))
+      return true;
+    e = operand;
+  }
+  return false;
+}
+
+/// What an evaluation for a warning finds.
+typedef enum WarnedValue {
+  /// No value, for Clang either.
+  WARNED_NONE,
+  /// Clang may have a value, which subc does not know (see Sema_hasUnknownValue()).
+  WARNED_UNKNOWN,
+  /// A value.
+  WARNED_KNOWN,
+} WarnedValue;
+
+/// Evaluate an expression for a warning.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives a known value.
+/// \return what is found.
+static WarnedValue warnedValue(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return WARNED_UNKNOWN;
+  if (isPlainlyUnknown(e))
+    return WARNED_NONE;
+  if (Expr_hasFlag(e, EXPR_FLAG_NO_WARNED_VALUE))
+    return Expr_hasFlag(e, EXPR_FLAG_NOT_COMPUTED) ? WARNED_UNKNOWN : WARNED_NONE;
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
+  ev.ignoreSideEffects = ev.forWarning = ev.keeps = true;
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
-  if (r.ice != ICE_YES || !r.hasValue || !QualType_isIntegerType(e->type))
+  if (!r.hasValue)
+    return r.notComputed ? WARNED_UNKNOWN : WARNED_NONE;
+  // Clang's hasUnacceptableSideEffect(), once the whole is evaluated.
+  if (allow == FOLD_STRICT && ev.state.undefined)
+    return WARNED_NONE;
+  if (allow == FOLD_STRICT && ev.sideEffects)
+    return ev.passedNotComputed ? WARNED_UNKNOWN : WARNED_NONE;
+  if (!ConstValue_isKnown(&r.value))
+    return WARNED_UNKNOWN;
+  assert((!ev.state.failed || ev.sideEffects) && "what failed was passed over");
+  *out = r.value;
+  return WARNED_KNOWN;
+}
+
+/// Sema_foldForWarning() and Sema_evaluateForWarning().
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allow What is passed over.
+/// \param out Receives the value.
+/// \return whether \p e has a value that is known.
+static bool knownValue(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
+  return !(allow == FOLD_STRICT && Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT)) &&
+      warnedValue(s, e, allow, out) == WARNED_KNOWN;
+}
+
+bool Sema_foldForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
+  return QualType_isIntegerType(QualType_valueType(e->type)) && knownValue(s, e, allow, out) &&
+      out->kind == CONST_VALUE_INT;
+}
+
+bool Sema_evaluateForWarning(Sema *s, const Expr *e, FoldAllow allow, ConstValue *out) {
+  return knownValue(s, e, allow, out) && out->kind != CONST_VALUE_ADDRESS;
+}
+
+bool Sema_truthForWarning(Sema *s, const Expr *e, bool *truth) {
+  NodeResult r;
+  if (warnedValue(s, e, FOLD_SIDE_EFFECTS, &r.value) != WARNED_KNOWN)
+    return false;
+  // As in Sema_foldTruth().
+  if (r.value.kind == CONST_VALUE_ADDRESS && !ConstAddress_isGlobal(&r.value.u.a))
+    return false;
+  r.hasValue = true;
+  return SemaConst_truth(&r, truth);
+}
+
+bool Sema_hasUnknownValue(Sema *s, const Expr *e, FoldAllow allow) {
+  ConstValue v;
+  return warnedValue(s, e, allow, &v) == WARNED_UNKNOWN;
+}
+
+/// Evaluate an expression as an integer constant expression, without a diagnostic, and keep what is
+/// found.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param r Receives its result; not written if a flag of \p e says that it is none.
+/// \return whether it is one, or may be.
+static bool evaluateIce(Sema *s, const Expr *e, NodeResult *r) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_NOT_ICE) ||
+      !QualType_isIntegerType(e->type))
+    return false;
+  Evaluation ev;
+  SemaConst_start(&ev, s);
+  ev.keeps = true;
+  SemaConst_evaluate(&ev, e, r);
+  s->evalOverflows_.used = 0;
+  return r->ice == ICE_YES || r->ice == ICE_NOT_COMPUTED;
+}
+
+bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
+  NodeResult r;
+  if (!evaluateIce(s, e, &r) || r.ice != ICE_YES || !r.hasValue)
     return false;
   if (out)
     *out = r.value;
   return true;
 }
 
-/// \param e An expression.
-/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
-///   nor a cast or an implicit conversion, `__extension__`, or a `_Generic` or
-///   `__builtin_choose_expr`, which are what they select (Clang's IgnoreParenCasts()).
-static const Expr *ignoreParenCasts(const Expr *e) {
-  for (;;) {
-    if (e->kind == EXPR_PAREN)
-      e = e->u.paren.sub;
-    else if (e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST)
-      e = e->u.cast.operand;
-    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
-      e = e->u.unary.operand;
-    else if (e->kind == EXPR_GENERIC)
-      e = e->u.generic.assocs[e->u.generic.selected].expr;
-    else if (e->kind == EXPR_CHOOSE)
-      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    else
-      return e;
-  }
+bool Sema_mayBeIntegerConstantExpr(Sema *s, const Expr *e) {
+  NodeResult r;
+  // One that goes by a `__builtin_constant_p` which may be 1 is not known there.
+  return evaluateIce(s, e, &r) ||
+      (!Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_NOT_ICE) &&
+       Sema_hasUnknownValue(s, e, FOLD_STRICT));
 }
 
 /// Find the children of an expression that Clang's CheckForIntOverflow() looks into: the arguments
@@ -444,13 +587,13 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
     work.used -= sizeof(const Expr *);
     const Expr *cur;
     memcpy(&cur, work.data + work.used, sizeof(cur));
-    cur = ignoreParenCasts(cur);
+    cur = Sema_ignoreParenCasts(cur);
     // An assignment is a binary operator for Clang.
     if (cur->kind == EXPR_BINARY || cur->kind == EXPR_UNARY || cur->kind == EXPR_ASSIGN) {
       Evaluation ev;
       NodeResult r;
       SemaConst_start(&ev, s);
-      ev.goesOn = ev.ignoreSideEffects = true;
+      ev.goesOn = ev.ignoreSideEffects = ev.forWarning = true;
       SemaConst_evaluate(&ev, cur, &r);
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;

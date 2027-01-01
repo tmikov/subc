@@ -28,10 +28,10 @@ Expr *Sema_referToChosen(Sema *s, const Expr *from, Decl *chosen) {
     around[count++] = set;
     set = set->kind == EXPR_PAREN ? set->u.paren.sub : set->u.unary.operand;
   }
-  Expr *e = Sema_makeDeclRef(s, chosen, set->range);
+  Expr *e = Sema_createDeclRef(s, chosen, set->range);
   e->kind = EXPR_DECL_REF;
   Sema_finishExpr(e);
-  Sema_useDecl(s, chosen, set->range.start);
+  Sema_useChosen(s, chosen, set->range.start);
   while (count-- > 0) {
     const Expr *outer = around[count];
     e = outer->kind == EXPR_PAREN ? Sema_actOnParen(s, e, outer->range)

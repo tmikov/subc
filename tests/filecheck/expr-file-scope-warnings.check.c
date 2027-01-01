@@ -311,9 +311,10 @@ int m05 = sizeof(struct { _Static_assert(1 ? 1 : 1 % 0, ""); int m; });
 int m06 = __builtin_offsetof(struct T, h) + (1 ? 1 : 1 / 0);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:56: warning: division by zero is undefined{{$}}
 int m07[2] = {[0 ... 1] = sizeof(int[1 ? 2 : 1 / 0]) + (i = 2147483647 + 8)};
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:59: warning: multiple unsequenced modifications to 'i'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:72: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:27: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:72: warning: overflow in expression; result is -2147483641 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:27: error: initializer element is not a compile-time constant{{$}}
 int m08[2] = {[0 ... 1] = sizeof(int[(i, i / 0)])};
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: warning: division by zero is undefined{{$}}
@@ -321,4 +322,16 @@ int m08[2] = {[0 ... 1] = sizeof(int[(i, i / 0)])};
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:27: error: initializer element is not a compile-time constant{{$}}
 void *m09 = (enum { M09 = 1 ? 1 : 1 / 0 } *)0;
 void *m10 = (struct { int m : 1 ? 2 : 1 << 33; } *)0;
+
+// A subscript is pointed at where its array or pointer is written, also in the brackets.
+enum E1 { E10 } e1[2]; enum E2 { E20 } e2; struct { enum E1 e[2]; } es;
+int n01 = (e2 = e1[1], 1), n02 = (e2 = 1[e1], 1), n03 = (e2 = 1[es.e], 1), n04 = (e2 = 1[(e1)], 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: warning: implicit conversion from enumeration type 'enum E1' to different enumeration type 'enum E2'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:42: warning: implicit conversion from enumeration type 'enum E1' to different enumeration type 'enum E2'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:45: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:65: warning: implicit conversion from enumeration type 'enum E1' to different enumeration type 'enum E2'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:70: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:90: warning: implicit conversion from enumeration type 'enum E1' to different enumeration type 'enum E2'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:95: error: initializer element is not a compile-time constant{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

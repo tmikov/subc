@@ -13,7 +13,7 @@
 ///
 /// What was not reported but waits to be (see Sema_warnWhenRun()) is recorded as an item, which
 /// only its owner can read (DiagRecorder_addItem()): a replay leaves the items out, and gives them
-/// to whoever asks for them later (DiagRecorder_replayItems()).
+/// to whoever asks for them later (DiagRecorder_replayItems()), those of one owner at a time.
 
 #include "BumpAlloc.h"
 #include "GrowableBuffer.h"
@@ -23,6 +23,18 @@
 
 /// A sequence of recorded diagnostics (see DiagRecorder_end()).
 typedef struct DiagRecord DiagRecord;
+
+/// Whose an item of a record is.
+typedef enum DiagItemKind {
+  /// A warning about what a function does when it runs (SemaWaiting.c).
+  DIAG_ITEM_WARNING,
+  /// The use of a deprecated or unavailable declaration that waits for the declaration it is in
+  /// (SemaAvailability.c).
+  DIAG_ITEM_USE,
+  /// The use of a declaration, or a warning, that is there again if the operand it is in is built
+  /// again (SemaWaiting.c).
+  DIAG_ITEM_AGAIN,
+} DiagItemKind;
 
 /// What an item of a record is given to (see DiagRecorder_replayItems()).
 ///
@@ -79,9 +91,10 @@ static inline bool DiagRecorder_isOpen(const DiagRecorder *r) {
 /// no record is open.
 ///
 /// \param r The recorder.
+/// \param kind Whose it is.
 /// \param item What it means is its owner's affair (must not be NULL). It must stay valid as long
 ///   as the record is used.
-void DiagRecorder_addItem(DiagRecorder *r, const void *item);
+void DiagRecorder_addItem(DiagRecorder *r, DiagItemKind kind, const void *item);
 
 /// Close the innermost open record; the one around it, if any, records it as part of itself.
 ///
@@ -90,8 +103,9 @@ void DiagRecorder_addItem(DiagRecorder *r, const void *item);
 const DiagRecord *DiagRecorder_end(DiagRecorder *r);
 
 /// \param record A record.
-/// \return whether there is an item in it, or in a record replayed in it.
-bool DiagRecord_hasItems(const DiagRecord *record);
+/// \param kind A kind of items.
+/// \return whether there is an item of the kind in it, or in a record replayed in it.
+bool DiagRecord_hasItems(const DiagRecord *record, DiagItemKind kind);
 
 /// Report the diagnostics of a record again, but not its items, in order, \p times times over
 /// (stopping early when the SourceMgr is silenced after a fatal error). The innermost open record,
@@ -102,31 +116,38 @@ bool DiagRecord_hasItems(const DiagRecord *record);
 /// \param times How many times.
 void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t times);
 
-/// Give the items of a record to \p handler, in order, \p times times over (stopping early when the
-/// SourceMgr is silenced after a fatal error).
+/// Give the items of a kind in a record to \p handler, in order, \p times times over (stopping
+/// early when the SourceMgr is silenced after a fatal error).
 ///
 /// \param r The recorder.
 /// \param record The record (must not be NULL).
+/// \param kind The kind of the items.
 /// \param times How many times.
-/// \param handler Called with each item; it must not record anything.
+/// \param handler Called with each item; what it records goes to the innermost open
+///   record, never to this one.
 /// \param context Its context.
 void DiagRecorder_replayItems(
     DiagRecorder *r,
     const DiagRecord *record,
+    DiagItemKind kind,
     uint64_t times,
     DiagItemHandler handler,
     void *context);
 
-/// Give each item of a record to \p handler once, in order, however many times over and at how many
-/// places the record holds it (stopping early when the SourceMgr is silenced after a fatal error).
+/// Give each item of a kind in a record to \p handler once, in order, however many times over and
+/// at how many places the record holds it (stopping early when the SourceMgr is silenced after a
+/// fatal error).
 ///
 /// \param r The recorder.
 /// \param record The record (must not be NULL).
-/// \param handler Called with each item; it must not record anything.
+/// \param kind The kind of the items.
+/// \param handler Called with each item; what it records goes to the innermost open
+///   record, never to this one.
 /// \param context Its context.
 void DiagRecorder_visitItems(
     DiagRecorder *r,
     const DiagRecord *record,
+    DiagItemKind kind,
     DiagItemHandler handler,
     void *context);
 

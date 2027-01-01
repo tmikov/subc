@@ -98,11 +98,12 @@
 /// - `function` and `decl`, of `cleanup`: the name and the number of its function; of several the
 ///   first one is called.
 ///
-/// Those of a tag are what its definition has in the end, each once, with `value` for `aligned` and
-/// no `argument`; only its definition shows them. `transparent_union` is one of a union's, also if
-/// a typedef of the union has it. Those an earlier declaration has are not repeated on a later one.
-/// `_Noreturn` is the key above, `noreturn` a part of the type. An attribute subc drops from a
-/// parameter, a member or a typedef name is not there.
+/// Those of a tag are what its definition has in the end, each once, with `value` for `aligned`;
+/// only its definition shows them. But `deprecated` and `unavailable` are those written on the
+/// declaration, whether it is the definition or not, as for any other one. `transparent_union` is
+/// one of a union's, also if a typedef of the union has it. Those an earlier declaration has are
+/// not repeated on a later one. `_Noreturn` is the key above, `noreturn` a part of the type. An
+/// attribute subc drops from a parameter, a member or a typedef name is not there.
 ///
 /// ## Bounds
 ///
@@ -178,7 +179,9 @@
 /// - `CompoundLiteralExpr`: the initializer. An argument that initializes a transparent union is,
 ///   as in Clang, a `CompoundLiteralExpr` with an `InitListExpr`, here a `prvalue`;
 /// - `UnresolvedLookupExpr`: a set of overloaded functions of which none was chosen, the operand of
-///   a `__builtin_choose_expr` that is not: `name`;
+///   a `__builtin_choose_expr` that is not, or an argument of a `__sync_*` builtin after those it
+///   takes: `name`. The parentheses, the `&` and the `__extension__` around it have the type
+///   `<overloaded function type>`, and are an `lvalue` but for `&`;
 /// - `RecoveryExpr`: never, as there is no text after an error.
 ///
 /// ## Initializers

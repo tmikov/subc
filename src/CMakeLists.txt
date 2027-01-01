@@ -66,14 +66,17 @@ add_library(c99core STATIC
     Scope.c
     Sema.c
     SemaAttr.c
+    SemaAttrCall.c
     SemaAttrCheck.c
     SemaAttrEntity.c
     SemaAttrStmt.c
     SemaAttrTag.c
+    SemaAvailability.c
     SemaBlockDecl.c
     SemaBuiltin.c
     SemaBuiltinTable.c
     SemaBuiltinAtomic.c
+    SemaCallWarn.c
     SemaConst.c
     SemaConstAddress.c
     SemaConstRead.c
@@ -82,6 +85,8 @@ add_library(c99core STATIC
     SemaConstCheck.c
     SemaConstStatic.c
     SemaConstInit.c
+    SemaConstMemo.c
+    SemaConstObjectSize.c
     SemaConstType.c
     SemaConvert.c
     SemaExpr.c
@@ -97,6 +102,7 @@ add_library(c99core STATIC
     SemaSideEffects.c
     SemaField.c
     SemaFallthrough.c
+    FlowPoints.c
     SemaFlow.c
     SemaFlowCond.c
     SemaFunction.c
@@ -110,16 +116,21 @@ add_library(c99core STATIC
     SemaEnum.c
     SemaStaticAssert.c
     SemaStmt.c
+    SemaStmtWarn.c
+    SemaCompareWarn.c
     SemaSwitch.c
     SemaLabel.c
     SemaJump.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c
+    SemaSequence.c
     SemaRedecl.c
     SemaRedeclFunction.c
+    SemaReturnAddress.c
     SemaTypo.c
     SemaUse.c
+    SemaUnused.c
     SemaWaiting.c
     SemaType.c
     Expr.c

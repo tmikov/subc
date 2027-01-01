@@ -114,6 +114,9 @@ typedef enum BuiltinId {
   BUILTIN_STRNCMP,
   /// `int __builtin_memcmp(const void *, const void *, size_t)`.
   BUILTIN_MEMCMP,
+  /// `size_t __builtin_object_size(const void *, int)`, `__builtin_dynamic_object_size`: the bytes
+  /// from an address to the end of its object.
+  BUILTIN_OBJECT_SIZE,
   /// `void __builtin_va_start(va_list, ...)`, `__builtin_stdarg_start`.
   BUILTIN_VA_START,
   /// The number of ids.
@@ -170,6 +173,11 @@ bool Sema_isLibraryBuiltin(const Decl *d);
 bool Sema_builtinMustBeCalled(const Decl *d);
 
 /// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin of the table that evaluates none of its arguments (attribute
+///   `u`): `__builtin_constant_p`, `__builtin_object_size` (SemaBuiltinTable.c).
+bool Sema_isUnevaluatedBuiltin(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
 /// \return whether it is a builtin of the table whose type Clang checks apart (attribute `t`),
 ///   rather than against the type its type string gives (SemaBuiltinTable.c).
 bool Sema_builtinChecksItsType(const Decl *d);
@@ -212,6 +220,16 @@ bool Sema_isTypecheckedBuiltin(const Decl *d);
 ///   `__c11_atomic_*` and `__atomic_*` on an object, whose type is checked apart; not `__sync_*`,
 ///   the fences, the builtins of flags nor the lock-free ones (SemaBuiltinAtomic.c).
 bool Sema_isAtomicOperation(const Decl *builtin);
+
+/// The order of the operands in Clang's AtomicExpr, which its walks go by: the address, the memory
+/// order, the first value, the order after a failure, the second value, whether a comparison may
+/// fail without a cause; `__c11_atomic_init` has no memory order (SemaBuiltinAtomic.c).
+///
+/// \param count The number of arguments of a call to an atomic operation (see
+///   Sema_isAtomicOperation()).
+/// \param place A place in that order, less than \p count.
+/// \return the index of the argument there.
+unsigned Sema_atomicOperandAt(unsigned count, unsigned place);
 
 /// Check a call to a builtin whose type is checked apart (see Sema_isTypecheckedBuiltin()) as
 /// Clang does, with its diagnostics, and give the type of its result: of `__atomic_*`,

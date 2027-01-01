@@ -335,6 +335,95 @@ static const FlowRow kRows[] = {
     {"{ int i = 0; L: if (i) return 1; i = 1; goto L; @0; }", "D", END_DEAD},
     {"{ __attribute__((nomerge)) die(); @0; }", "D", END_DEAD},
 };
+
+/// A constant for Clang whose value subc does not know (it is not 0).
+#define U "__builtin_bitreverse8(1)"
+
+/// Conditions that are such a constant. Control takes one of the two ways out of them, and what is
+/// behind the one or the other counts as dead: Clang warns of some of it. What is behind both is
+/// reached.
+static const FlowRow kUnknownRows[] = {
+    {"{ if (" U ") @0; else @1; @2; }", "DDR", END_ALL},
+    {"{ if (!" U ") @0; else @1; @2; }", "DDR", END_ALL},
+    {"{ if (" U ") return 1; @0; }", "D", END_DEAD},
+    {"{ if (" U ") ; else return 1; @0; }", "D", END_DEAD},
+    {"{ if (" U ") return 1; else return 2; @0; }", "D", END_DEAD},
+    {"{ if (" U ") die(); else dn(); @0; }", "D", END_DEAD},
+    {"{ if (" U ") { if (n) return 1; } @0; }", "R", END_SOME},
+    {"{ if (" U ") { if (n) return 1; return 2; } @0; }", "D", END_DEAD},
+    {"{ if (" U ") { if (!" U ") ; else @0; @1; } @2; }", "DDR", END_ALL},
+    {"{ if (" U ") n = 1; else n = 2; if (m) return 1; @0; }", "R", END_SOME},
+    {"{ if (n) { if (" U ") return 1; @0; } @1; }", "DR", END_SOME},
+    {"{ if (" U ") ; if (" U ") return 1; @0; }", "D", END_DEAD},
+    {"{ return 1; if (" U ") @0; @1; }", "DD", END_DEAD},
+    {"{ if (dii(1), " U ") @0; @1; }", "DD", END_DEAD},
+    // An operand that decides, whatever the other one is.
+    {"{ if (" U " && 0) @0; else @1; @2; }", "DRR", END_ALL},
+    {"{ if (0 && " U ") @0; else @1; @2; }", "DRR", END_ALL},
+    {"{ if (" U " || 1) @0; else @1; @2; }", "RDR", END_ALL},
+    {"{ if (1 || " U ") @0; else @1; @2; }", "RDR", END_ALL},
+    {"{ if (1 && " U ") @0; else @1; @2; }", "DDR", END_ALL},
+    {"{ if (0 || " U ") @0; else @1; @2; }", "DDR", END_ALL},
+    // With a value of the run: one of the two ways is there for certain.
+    {"{ if (" U " && n) @0; else @1; @2; }", "DRR", END_ALL},
+    {"{ if (" U " || n) @0; else @1; @2; }", "RDR", END_ALL},
+    {"{ if (n && " U ") @0; else @1; @2; }", "DRR", END_ALL},
+    {"{ if (n || " U ") @0; else @1; @2; }", "RDR", END_ALL},
+    {"{ if (" U " && n) return 1; @0; }", "R", END_SOME},
+    {"{ if (" U " || n) return 1; @0; }", "D", END_DEAD},
+    {"{ if (" U ") { if (" U " && n) return 1; } @0; }", "R", END_SOME},
+    {"{ if (n && (" U " || dii(1))) @0; else @1; @2; }", "DRR", END_SOME},
+    {"{ if ((" U " && n) || !n) return 1; @0; }", "R", END_SOME},
+    {"{ if (n && (" U " || m)) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if ((" U " || n) && m) @0; else @1; @2; }", "RRR", END_ALL},
+    // One operand decides, and the whole is one of another operator: a way leads to where the walk is.
+    {"{ if ((" U " && 0) || n) return 1; @0; }", "R", END_SOME},
+    {"{ if ((" U " || 1) && n) return 1; @0; }", "R", END_SOME},
+    {"{ if ((" U " && 0) || n) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if ((" U " && 0) && n) @0; else @1; @2; }", "DRR", END_ALL},
+    {"{ if ((" U " || 1) || n) @0; else @1; @2; }", "RDR", END_ALL},
+    {"{ if ((" U " && 0) || (" U " || 1)) @0; else @1; @2; }", "RDR", END_ALL},
+    {"{ if (n && (" U " && 0)) @0; else @1; @2; }", "DRR", END_ALL},
+    {"{ if (((" U " && 0) || (" U " && 0)) || n) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if ((((" U " && 0) || 0) || m) && n) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if ((((" U " || 1) && 1) && m) || n) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if ((" U " && ((" U " && 0) || n)) || m) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if (!((" U " && 0) || n)) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if (((" U " && 0) || n) ? m : n) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if ((((" U " && 0) || n), m)) @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ if (" U ") { if ((" U " && 0) || n) return 1; } @0; }", "R", END_SOME},
+    {"{ n = ((" U " && 0) || n) ? (@0) : (@1); @2; }", "RRR", END_ALL},
+    {"{ (void)(((" U " && 0) || (@0)) && (@1)); @2; }", "RRR", END_ALL},
+    {"{ while ((" U " && 0) || n) { @0; } @1; }", "RR", END_ALL},
+    {"{ while ((" U " || 1) && n) { @0; } @1; }", "RR", END_ALL},
+    {"{ do { @0; } while ((" U " && 0) || n); @1; }", "RR", END_ALL},
+    {"{ for (; (" U " || 1) && n; @0) { @1; } @2; }", "RRR", END_ALL},
+    {"{ if (" U " && dii(1)) @0; else @1; @2; }", "DDD", END_DEAD},
+    {"{ if (" U " && (@0)) @1; @2; }", "DDR", END_ALL},
+    {"{ (void)(" U " && (@0)); @1; }", "DR", END_ALL},
+    {"{ (void)(" U " || (@0)); @1; }", "DR", END_ALL},
+    {"{ (void)(1 && (0 || " U ")); @0; }", "R", END_ALL},
+    {"{ (void)(" U " && dii(1)); @0; }", "D", END_DEAD},
+    // A `*` or `&` is false if the constant is 0.
+    {"{ if (n & " U ") @0; else @1; @2; }", "DDR", END_ALL},
+    {"{ if (" U " * n) @0; else @1; @2; }", "DDR", END_ALL},
+    {"{ if (n + " U ") @0; else @1; @2; }", "RRR", END_ALL},
+    {"{ n = " U " ? (@0) : (@1); @2; }", "DDR", END_ALL},
+    {"{ n = " U " ?: (@0); @1; }", "DR", END_ALL},
+    {"{ n = " U " ? dii(1) : 2; @0; }", "D", END_DEAD},
+    {"{ n = " U " ? dii(1) : dii(2); @0; }", "D", END_DEAD},
+    {"{ n = (" U " ? n : m) ? (@0) : (@1); @2; }", "DDR", END_ALL},
+    {"{ __builtin_assume(" U "); @0; }", "D", END_DEAD},
+    // A round of a loop may be the only one, or the last thing that is done.
+    {"{ while (" U ") { @0; } @1; }", "DD", END_DEAD},
+    {"{ do { @0; } while (" U "); @1; }", "RD", END_DEAD},
+    {"{ for (; " U "; @0) { @1; } @2; }", "DDD", END_DEAD},
+    {"{ while (n) { if (" U ") break; @0; } @1; }", "DR", END_ALL},
+    {"{ while (1) { if (" U ") break; @0; } @1; }", "DD", END_DEAD},
+    {"{ L: if (" U ") goto L; @0; }", "D", END_DEAD},
+    {"{ switch (n) { case 1: if (" U ") return 1; @0; default: @1; } @2; }", "DRR", END_SOME},
+    {"{ if (" U ") { L: @0; return 1; } goto L; }", "D", END_DEAD},
+};
 // clang-format on
 
 /// The rows of the table being tested.
@@ -476,6 +565,12 @@ static void testRows(void) {
   TEST_PASS();
 }
 
+/// Conditions that are constants whose value is not known.
+static void testUnknownConstants(void) {
+  checkRows(kUnknownRows, sizeof(kUnknownRows) / sizeof(kUnknownRows[0]), false);
+  TEST_PASS();
+}
+
 /// With every `case` reached, wherever its `switch` stands and whatever it selects by.
 static void testCasesLive(void) {
   static const FlowRow kLive[] = {
@@ -537,7 +632,10 @@ static void testStatements(void) {
       "void i(int n) { switch (n) { n = 1; case 1: n = 2; break; default: n = 3; } int i; }",
       &r,
       readStmtMarks);
-  ParserFixture_expectDiags(&f, "");
+  ParserFixture_expectDiags(
+      &f,
+      "warning 1:200 for loop has empty body / note 1:200 put the semicolon on a separate line to "
+      "silence this warning");
   printf("  %s\n", r.text.data);
   TEST_ASSERT(
       strcmp(r.text.data, "RRRRRDDD RRRRDRRRD RRDDRRRRD RRDDRRRRRR ") == 0,
@@ -647,7 +745,7 @@ static void repeat(StringBuffer *out, const char *text, int count) {
 /// \param part What is repeated, a format for its number.
 /// \param count How many times.
 /// \param tail What it ends with.
-/// \param warnings The number of warnings.
+/// \param warnings The number of warnings and notes.
 static void checkMany(
     const char *what,
     const char *head,
@@ -701,7 +799,8 @@ static void testMany(void) {
       100000,
       "} n = n << 40; }",
       1);
-  checkMany("100,000 `if`s in each other", head, "if (n) ", 100000, last, 1);
+  // The other warning, with a note: the innermost one has an empty body.
+  checkMany("100,000 `if`s in each other", head, "if (n) ", 100000, last, 3);
   checkMany("100,000 `else if`s", head, "if (n) ; else ", 100000, last, 1);
   checkMany("100,000 loops in each other", head, "while (n) ", 100000, last, 1);
   checkMany(
@@ -710,6 +809,25 @@ static void testMany(void) {
       "n && ",
       100000,
       "m) n = n << 40; }",
+      1);
+  // The ways out of a condition that is not known are followed apart.
+  checkMany("50,000 unknown `if`s", head, "if (" U ") m = 1;\n", 50000, last, 1);
+  checkMany("50,000 unknown `if`s in each other", head, "if (" U ") ", 50000, last, 3);
+  checkMany("50,000 unknown `else if`s", head, "if (" U ") ; else ", 50000, last, 1);
+  checkMany("50,000 unknown loops in each other", head, "while (" U ") ", 50000, last, 0);
+  checkMany(
+      "50,000 unknown terms of `&&`",
+      "void f(int n, int m) { if (",
+      U " && ",
+      50000,
+      "m) ; n = n << 40; }",
+      3);
+  checkMany(
+      "50,000 unknown `?:`s in each other",
+      "void f(int n, int m) { n = ",
+      U " ? m : ",
+      50000,
+      "m; n = n << 40; }",
       1);
   checkMany(
       "100,000 terms of a sum", "void f(int n, int m) { n = ", "n + ", 100000, "(n << 40); }", 1);
@@ -744,6 +862,7 @@ static void testMany(void) {
 
 int test_sema_flow_main(void) {
   testRows();
+  testUnknownConstants();
   testCasesLive();
   testStatements();
   testWaiting();

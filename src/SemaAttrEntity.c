@@ -26,10 +26,7 @@ static const char *nameOfOwner(const AttrOwner *owner) {
   return ident ? ident->name->str.data : "";
 }
 
-/// \param type A type.
-/// \return the function type it is, or that it points to; {NULL, 0} for any other type (Clang's
-///   Decl::getFunctionType()).
-static QualType functionTypeOf(QualType type) {
+QualType Sema_functionTypeOf(QualType type) {
   if (QualType_kind(type) == TY_POINTER)
     type = PointerType_pointee(type);
   else if (QualType_kind(type) == TY_BLOCK_POINTER)
@@ -47,7 +44,7 @@ static QualType functionTypeOf(QualType type) {
 /// \param type The type of the object, before its initializer completes it.
 /// \return the function, or NULL after an error.
 static Decl *cleanupFunction(Sema *s, const Attr *a, QualType type) {
-  const Expr *e = a->arg.expr;
+  const Expr *e = Attr_firstArg(a)->expr;
   // The parser has reported it.
   if (!e)
     return NULL;
@@ -107,7 +104,7 @@ static Decl *cleanupFunction(Sema *s, const Attr *a, QualType type) {
 /// \param a The `section` attribute.
 /// \return whether it is right.
 static bool checkMachOSection(Sema *s, const Attr *a) {
-  StringRef text = a->arg.string;
+  StringRef text = Attr_firstArg(a)->string;
   const char *comma = memchr(text.data, ',', text.length);
   size_t length = 0;
   if (comma) {
@@ -125,7 +122,7 @@ static bool checkMachOSection(Sema *s, const Attr *a) {
     return true;
   SourceMgr_reportError(
       s->sm,
-      a->arg.range.start,
+      Attr_firstArg(a)->range.start,
       "argument to 'section' attribute is not valid for this target: mach-o section specifier "
       "requires a %s",
       length ? "section whose length is between 1 and 16 characters"
@@ -174,7 +171,7 @@ typedef struct SectionUse {
 static void enterSection(Sema *s, const Attr *a, const Ident *ident, SMLoc loc, unsigned flags) {
   bool isNew;
   StringRefVoidTableEntry *entry =
-      StringRefVoidTable_insertKey(&s->sections_, a->arg.string, &isNew);
+      StringRefVoidTable_insertKey(&s->sections_, Attr_firstArg(a)->string, &isNew);
   if (isNew) {
     SectionUse *made = BumpAlloc_alloc(s->alloc, sizeof(*made));
     *made = (SectionUse){loc, ident->name->str.data, flags};
@@ -204,7 +201,7 @@ static bool actOnSection(Sema *s, const AttrOwner *owner, const Attr *a, DeclAtt
   if (TypeTable_target(s->types)->os != TARGET_SYS_LINUX && !checkMachOSection(s, a))
     return false;
   if (out->section) {
-    if (!StringRef_equals(out->section->arg.string, a->arg.string))
+    if (!StringRef_equals(Attr_firstArg(out->section)->string, Attr_firstArg(a)->string))
       warnSectionMismatch(s, out->section, a);
     return false;
   }
@@ -254,7 +251,7 @@ static bool actOnAlias(Sema *s, const AttrOwner *owner, const Attr *a, DeclAttrs
     return false;
   }
   if (isAlias)
-    markAliasTarget(s, a->arg.string);
+    markAliasTarget(s, Attr_firstArg(a)->string);
   if (!out->alias)
     out->alias = a;
   return true;
@@ -301,12 +298,12 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     static const char *const kModels[] = {
         "global-dynamic", "local-dynamic", "initial-exec", "local-exec"};
     for (size_t i = 0; i < sizeof(kModels) / sizeof(kModels[0]); ++i) {
-      if (StringRef_equals(a->arg.string, StringRef_fromCString(kModels[i])))
+      if (StringRef_equals(Attr_firstArg(a)->string, StringRef_fromCString(kModels[i])))
         return true;
     }
     SourceMgr_reportError(
         s->sm,
-        a->arg.range.start,
+        Attr_firstArg(a)->range.start,
         "tls_model must be \"global-dynamic\", \"local-dynamic\", \"initial-exec\" or "
         "\"local-exec\"");
     return false;
@@ -318,7 +315,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     out->isConst = true;
     return true;
   case ATTR_WARN_UNUSED_RESULT: {
-    QualType fn = functionTypeOf(*owner->type);
+    QualType fn = Sema_functionTypeOf(*owner->type);
     if (fn.type && QualType_kind(FunctionType_return(fn)) == TY_VOID) {
       Sema_warnIgnoredAttr(
           s, a, "attribute '%s' cannot be applied to functions without return value");
@@ -328,7 +325,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     return true;
   }
   case ATTR_POINTER_RESULT: {
-    QualType fn = functionTypeOf(*owner->type);
+    QualType fn = Sema_functionTypeOf(*owner->type);
     if (fn.type && QualType_kind(FunctionType_return(fn)) != TY_POINTER) {
       bool orReferences =
           !strcmp(a->info->name, "alloc_align") || !strcmp(a->info->name, "assume_aligned");
@@ -340,11 +337,26 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
               : "'%s' attribute only applies to return values that are pointers");
       return false;
     }
+    if (!strcmp(a->info->name, "alloc_size"))
+      out->allocSize = true;
     return true;
   }
+  case ATTR_RETURNS_NONNULL: {
+    QualType fn = Sema_functionTypeOf(*owner->type);
+    if (fn.type && !Sema_isNonNullType(FunctionType_return(fn))) {
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to return values that are pointers");
+      return false;
+    }
+    if (!out->returnsNonNullLoc)
+      out->returnsNonNullLoc = a->loc;
+    return true;
+  }
+  case ATTR_NONNULL:
+  case ATTR_SENTINEL:
+    return Sema_actOnCallAttr(s, owner, a, out);
   case ATTR_NOMERGE:
     if (owner->kind != DECL_FUNCTION &&
-        (QualType_kind(*owner->type) != TY_POINTER || !functionTypeOf(*owner->type).type)) {
+        (QualType_kind(*owner->type) != TY_POINTER || !Sema_functionTypeOf(*owner->type).type)) {
       SourceMgr_reportWarning(
           s->sm,
           a->loc,
@@ -531,6 +543,6 @@ void Sema_checkMergedSection(Sema *s, const Decl *d, const Decl *old) {
         "section attribute is specified on redeclared variable");
     Sema_noteEarlierDecl(s, old, false);
   }
-  if (earlier && !StringRef_equals(own->arg.string, earlier->arg.string))
+  if (earlier && !StringRef_equals(Attr_firstArg(own)->string, Attr_firstArg(earlier)->string))
     warnSectionMismatch(s, own, earlier);
 }

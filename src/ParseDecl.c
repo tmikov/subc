@@ -46,6 +46,16 @@ bool Parser_isTypeIdentifier(Parser *p, const CToken *tok) {
   return tok->kind == TOK_IDENT && Sema_lookupTypedef(p->sema_, tok->u.ident);
 }
 
+void Parser_useTypeName(Parser *p, const CToken *tok) {
+  if (tok->kind != TOK_IDENT || tok->range.start == p->usedTypeName_)
+    return;
+  const Decl *type = Sema_lookupTypedef(p->sema_, tok->u.ident);
+  if (!type)
+    return;
+  p->usedTypeName_ = tok->range.start;
+  Sema_checkAvailability(p->sema_, type, tok->range.start);
+}
+
 bool Parser_isTypeNameStart(Parser *p, const CToken *tok) {
   if (tok->kind == CTOK_KEYWORD)
     return isTypeKeyword(tok->u.ident->canonical);
@@ -207,7 +217,7 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
 /// \return the type; a NULL type after an error.
 static QualType finishTypeofExpr(Parser *p, Expr *e, SMLoc lparenLoc, size_t mark) {
   QualType t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
-  bool runs = t.type && QualType_isVariablyModified(t);
+  bool runs = t.type && QualType_isVariablyModified(t) && !QualType_areBoundsNotComputed(t);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
   return t;
 }
@@ -218,12 +228,21 @@ static QualType finishTypeofExpr(Parser *p, Expr *e, SMLoc lparenLoc, size_t mar
 /// \param ds The specifiers.
 /// \param e The expression, or NULL if nothing is left of it.
 /// \param type Its type, or a NULL type.
+/// \param lparenLoc The `(`.
 /// \param range The specifier.
-static void declSpecTypeof(Parser *p, DeclSpec *ds, const Expr *e, QualType type, SMRange range) {
+static void declSpecTypeof(
+    Parser *p,
+    DeclSpec *ds,
+    const Expr *e,
+    QualType type,
+    SMLoc lparenLoc,
+    SMRange range) {
   if (e && Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
     declSpecTypeWithError(p, ds, type, Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN), range);
   else
     Sema_declSpecType(p->sema_, ds, type.type ? TST_TYPEOF : TST_ERROR, type, range);
+  ds->usedLoc = lparenLoc;
+  ds->isTypeofExpr = true;
 }
 
 /// Parse `__typeof__ ( type-name )` or `__typeof__ ( expression )`, the current token being
@@ -257,7 +276,7 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
     Sema_leaveContext(p->sema_, around);
     t = finishTypeofExpr(p, e, lparenLoc, mark);
     range.end = p->prevEnd_;
-    declSpecTypeof(p, ds, e, t, range);
+    declSpecTypeof(p, ds, e, t, lparenLoc, range);
     return;
   }
   ParserBracket br;
@@ -283,13 +302,14 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
     Sema_leaveContext(p->sema_, around);
     t = finishTypeofExpr(p, e, br.openLoc, mark);
     range.end = p->prevEnd_;
-    declSpecTypeof(p, ds, e, t, range);
+    declSpecTypeof(p, ds, e, t, br.openLoc, range);
     return;
   }
   range.end = p->prevEnd_;
   if (ok)
     t = TypeTable_typeof(p->sema_->types, t);
   Sema_declSpecType(p->sema_, ds, ok ? TST_TYPEOF : TST_ERROR, t, range);
+  ds->usedLoc = range.start;
 }
 
 void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContext context) {
@@ -322,6 +342,9 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
       case KW_union:
       case KW_enum:
         Parser_parseTagSpecifier(p, ds, context);
+        // The name of a statement without the keyword was used before.
+        if (ds->usedLoc && ds->usedLoc == p->usedTypeName_)
+          ds->isUsedLater = true;
         continue;
       case KW___attribute__: {
         AttrList attrs;
@@ -344,6 +367,7 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
     Ident *id = tok->u.ident;
     Decl *td = Sema_lookupTypedef(p->sema_, id);
     if (td) {
+      Parser_useTypeName(p, tok);
       Parser_consume(p);
       Sema_declSpecType(p->sema_, ds, TST_TYPENAME, td->type, range);
       continue;

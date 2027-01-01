@@ -299,6 +299,13 @@ static void testConstantOverVla(CompatFixture *f) {
   expectComposite(tt, nn, arrayOf(f, vn, 3), arrayOf(f, vn, 3));
   expectComposite(tt, arrayOf(f, vn, 3), nn, arrayOf(f, vn, 3));
   expectComposite(tt, ptr(f, n2), ptr(f, arrayOf(f, vn, 3)), ptr(f, composite));
+  // A bound that is not computed is as one of variable length.
+  QualType open = TypeTable_array(tt, intT, ARRAY_BOUND_NOT_COMPUTED, 0, &e1);
+  expectComposite(tt, open, arrayOf(f, intT, 3), arrayOf(f, intT, 3));
+  expectComposite(tt, arrayOf(f, intT, 3), open, arrayOf(f, intT, 3));
+  expectComposite(tt, open, vn, vn);
+  expectComposite(tt, vn, open, open);
+  expectComposite(tt, arrayUnknown(f, intT), open, open);
   expectCompatible(arrayOf(f, vn, 2), arrayOf(f, vn, 3), false);
   expectCompatible(ptr(f, arrayOf(f, vn, 2)), ptr(f, arrayOf(f, i2, 3)), false);
 }
@@ -326,6 +333,7 @@ static void testPassedParam(CompatFixture *f) {
       {ptr(f, i3), ptr(f, i3)},
       {ptr(f, vn), ptr(f, star)},
       {ptr(f, star), ptr(f, star)},
+      {ptr(f, TypeTable_array(tt, intT, ARRAY_BOUND_NOT_COMPUTED, 0, &e)), ptr(f, star)},
       {ptr(f, named), ptr(f, star)},
       {ptr(f, arrayOf(f, vn, 2)), ptr(f, arrayOf(f, star, 2))},
       {ptr(f, n3), ptr(f, TypeTable_array(tt, i3, ARRAY_BOUND_STAR, 0, NULL))},

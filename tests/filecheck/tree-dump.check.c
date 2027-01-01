@@ -86,7 +86,7 @@ int weak(const char *, ...) __attribute__((format(printf, 1, 2)));
 int target __attribute__((visibility("hidden")));
 extern int other __attribute__((alias("target")));
 // CHECK-NEXT: 0|RecordDecl|name=Marked|file=t.c|decl=59|tag=struct|complete=1
-// CHECK-NEXT: 1|Attr|name=deprecated
+// CHECK-NEXT: 1|Attr|name=deprecated|argument=old
 // CHECK-NEXT: 1|Attr|name=unused
 // CHECK-NEXT: 1|Attr|name=may_alias
 // CHECK-NEXT: 1|Attr|name=warn_unused_result

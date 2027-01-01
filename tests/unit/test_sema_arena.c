@@ -4,6 +4,7 @@
 /// declaration.
 
 #include "ParserFixture.h"
+#include "ParserInternal.h"
 #include "SemaExpr.h"
 #include "test_common.h"
 
@@ -115,6 +116,38 @@ static void testTypes(void) {
   }
 }
 
+/// What an attribute keeps: itself, its arguments and their strings are not in the arena set, nor
+/// the expression of `aligned`; the other expressions are.
+static void testAttributes(void) {
+  ArenaFixture a;
+  initFixture(
+      &a,
+      "__attribute__((aligned(4 + 4), nonnull(1, 2), deprecated(\"m\", \"n\"), "
+      "annotate(\"a\", 1 + 2)))");
+  AttrList list;
+  AttrList_init(&list);
+  Parser_parseAttributes(&a.f.parser, &list, 0);
+  ParserFixture_expectDiags(&a.f, "");
+  size_t strings = 0, expressions = 0;
+  for (const Attr *attr = list.first; attr; attr = attr->next) {
+    TEST_ASSERT(!isInArena(&a, attr) && !isInArena(&a, attr->args), "kept with its arguments");
+    for (unsigned i = 0; i < attr->argCount; ++i) {
+      const AttrArg *arg = &attr->args[i];
+      if (arg->string.data) {
+        TEST_ASSERT(!isInArena(&a, arg->string.data), "a string is kept");
+        ++strings;
+      } else {
+        TEST_ASSERT(
+            isInArena(&a, arg->expr) == (attr->kind != ATTR_ALIGNED),
+            "an expression is not, but for that of `aligned`");
+        ++expressions;
+      }
+    }
+  }
+  TEST_ASSERT(strings == 3 && expressions == 4, "seven arguments");
+  doneFixture(&a);
+}
+
 /// The parser gives its arena back after each external declaration, and leaves sema the one it
 /// had; what the declarations keep can be read, the condition of `_Static_assert` too.
 static void testTranslationUnit(void) {
@@ -185,6 +218,7 @@ static void testBetweenDeclarations(void) {
 int test_sema_arena_main(void) {
   testExpression();
   testTypes();
+  testAttributes();
   testTranslationUnit();
   testBetweenDeclarations();
   return 0;

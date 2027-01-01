@@ -179,7 +179,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   Init *init = compoundInitializer(s, lparen, list, &t);
   if (!init)
     return NULL;
-  SMRange range = {lparen, list->rbrace};
+  SMRange range = {lparen, list->end};
   Expr *e = Expr_create(s->cur, EXPR_COMPOUND_LITERAL, t, range, lparen);
   // Of a function type only if its list is not checked.
   e->category = k == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;
@@ -397,7 +397,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
         marks = list->errorMarks;
         // Clang's checks of the complete initializer.
         if (!(marks & EXPR_FLAG_VALUE_UNKNOWN))
-          Sema_checkCompletedInit(s, result, list->lbrace);
+          Sema_checkCompletedInit(s, result, list);
       }
     }
   } else if (QualType_kind(decl->type) == TY_ARRAY) {
@@ -427,17 +427,19 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     result = Sema_exprInit(s, left, decl->type);
   }
   bool isConst = QualType_hasElementQual(decl->type, QUAL_CONST);
+  size_t guessedBefore = s->guessedConstantPs_;
   if (hasValue && decl->duration != STORAGE_AUTOMATIC)
     Sema_checkStaticInit(s, result, isConst);
-  else if (hasValue && isConst)
-    Sema_evaluateConstInit(s, result);
   decl->definition = DEF_FULL;
   decl->u.var.init = result;
   if (decl->duration == STORAGE_AUTOMATIC && !isConst)
     GrowableBuffer_append(&s->bodyInits_, &decl, sizeof(decl));
+  if (decl->duration == STORAGE_AUTOMATIC && isConst)
+    Sema_findInitAddresses(s, decl);
   Decl_recordDefinition(decl);
   if (hasValue)
     Sema_cacheConstantObject(s, decl);
   else if (!typeHasError)
     decl->u.var.constStatus = VAR_CONST_UNKNOWN;
+  decl->u.var.isGuessed = s->guessedConstantPs_ != guessedBefore;
 }

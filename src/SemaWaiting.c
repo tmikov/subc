@@ -15,6 +15,7 @@
 
 #include "SemaExprInternal.h"
 
+#include "SemaAvailability.h"
 #include "SemaFlow.h"
 #include "StringBuffer.h"
 
@@ -36,6 +37,8 @@ typedef struct WaitingWarning {
   /// What must be reached for the warning to be given; NULL if it is given whether it is or not,
   /// and so does not wait for the end of a body.
   const Expr *e;
+  /// What must be reached too; NULL if nothing.
+  const Expr *other;
   /// The warning.
   WarningID id;
   /// Where it is.
@@ -44,14 +47,41 @@ typedef struct WaitingWarning {
   const char *text;
   /// Its note; one with no text if it has none.
   WaitingNote note;
+  /// Whether it was reported when it arose, before its note was known.
+  bool isReported;
 } WaitingWarning;
+
+/// A diagnostic that is given again, and nothing else is done.
+typedef struct RepeatedReport {
+  /// The warning.
+  WarningID id;
+  /// Where it is then.
+  SMLoc loc;
+  /// Its text.
+  const char *text;
+  /// Its notes.
+  const DiagnosticInfo *notes;
+  /// Their number.
+  unsigned noteCount;
+} RepeatedReport;
+
+/// What happens again, in whatever context, when the operand it is in is built again: the use of an
+/// object or a function, or a warning that is given at once.
+typedef struct RepeatedItem {
+  /// What is used; NULL for a warning.
+  Decl *decl;
+  /// Where it is used.
+  SMLoc loc;
+  /// The warning; NULL for a use.
+  const RepeatedReport *report;
+} RepeatedItem;
 
 /// What an entry of Sema::waiting_ or Sema::again_ is.
 typedef enum WaitingKind {
   /// A warning.
   WAITING_WARNING,
   /// The warnings of a record of diagnostics a number of times over, which are one entry whatever
-  /// that number is.
+  /// that number is; in Sema::again_ the repeated items in it too.
   WAITING_RECORD,
   /// In Sema::again_ alone: the start of the bound of an array, or of the parameters of a function,
   /// whose entries follow, until the end of the type name.
@@ -59,8 +89,8 @@ typedef enum WaitingKind {
   /// In Sema::again_ alone: the checks of a bound as a completed expression, in the context of the
   /// type name.
   WAITING_CHECK,
-  /// In Sema::again_ alone: the use of an object or a function.
-  WAITING_USE,
+  /// In Sema::again_ alone: a use, or a warning given at once.
+  WAITING_REPEATED,
 } WaitingKind;
 
 /// An entry of Sema::waiting_ or Sema::again_.
@@ -81,17 +111,13 @@ typedef struct WaitingEntry {
   union {
     /// WAITING_WARNING.
     const WaitingWarning *warning;
-    /// WAITING_RECORD: the record, whose items are WaitingWarning.
+    /// WAITING_RECORD: the record; its items of the kind DIAG_ITEM_WARNING are WaitingWarning, of
+    /// the kind DIAG_ITEM_AGAIN RepeatedItem.
     const DiagRecord *record;
     /// WAITING_BOUND and WAITING_CHECK: the bound; NULL for parameters.
     const Expr *bound;
-    /// WAITING_USE.
-    struct {
-      /// What is used.
-      Decl *decl;
-      /// Where.
-      SMLoc loc;
-    } use;
+    /// WAITING_REPEATED.
+    RepeatedItem repeated;
   } u;
 } WaitingEntry;
 
@@ -152,6 +178,16 @@ bool Sema_isUse(const Sema *s) {
 // The warnings
 
 /// \param s The state.
+/// \param text A text.
+/// \return a copy in the arena set now.
+static const char *copyText(Sema *s, const char *text) {
+  size_t size = strlen(text) + 1;
+  char *copy = BumpAlloc_alloc(s->cur, size);
+  memcpy(copy, text, size);
+  return copy;
+}
+
+/// \param s The state.
 /// \param format A format, as for Sema_error().
 /// \param ap Its arguments.
 /// \return the text, in the arena set now.
@@ -159,8 +195,7 @@ static const char *keepText(Sema *s, const char *format, va_list ap) {
   StringBuffer text;
   StringBuffer_init(&text);
   Sema_formatText(&text, format, ap);
-  char *copy = BumpAlloc_alloc(s->cur, text.length + 1);
-  memcpy(copy, text.data, text.length + 1);
+  const char *copy = copyText(s, text.data);
   StringBuffer_done(&text);
   return copy;
 }
@@ -168,8 +203,8 @@ static const char *keepText(Sema *s, const char *format, va_list ap) {
 /// \param w A warning.
 /// \return whether Clang gives it in a constant expression too: that of an unused value.
 static bool isForConstants(const WaitingWarning *w) {
-  return w->id == WARN_UNUSED_VALUE || w->id == WARN_UNUSED_COMPARISON ||
-      w->id == WARN_UNUSED_VOLATILE_LVALUE;
+  return w->id == WARN_UNUSED_VALUE || w->id == WARN_UNUSED_RESULT ||
+      w->id == WARN_UNUSED_COMPARISON || w->id == WARN_UNUSED_VOLATILE_LVALUE;
 }
 
 /// Report a warning, and its note.
@@ -192,7 +227,8 @@ static void reportEntry(Sema *s, const WaitingEntry *entry) {
   if (entry->kind == WAITING_WARNING)
     report(entry->u.warning, s);
   else
-    DiagRecorder_replayItems(&s->recorder, entry->u.record, entry->count, report, s);
+    DiagRecorder_replayItems(
+        &s->recorder, entry->u.record, DIAG_ITEM_WARNING, entry->count, report, s);
 }
 
 /// Give the warnings of an entry to what gives them now: the queue of a function body, or
@@ -217,15 +253,28 @@ static void pushAgain(Sema *s, WaitingEntry entry) {
   GrowableBuffer_append(&s->again_, &entry, sizeof(entry));
 }
 
-void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...) {
+/// Give a warning that waits (see Sema_warnWhenBothRun()).
+///
+/// \param s The state.
+/// \param e What must be reached, or NULL.
+/// \param other What must be reached too, or NULL.
+/// \param loc Where the warning is.
+/// \param id The warning.
+/// \param format The format, as for Sema_error().
+/// \param ap Its arguments.
+static void warnWhen(
+    Sema *s,
+    const Expr *e,
+    const Expr *other,
+    SMLoc loc,
+    WarningID id,
+    const char *format,
+    va_list ap) {
   s->lastWaiting_ = NULL;
   if (SourceMgr_isSilenced(s->sm))
     return;
-  va_list ap;
-  va_start(ap, format);
   WaitingWarning *w = BumpAlloc_alloc(s->cur, sizeof(WaitingWarning));
-  *w = (WaitingWarning){e, id, loc, keepText(s, format, ap), {NULL, NULL}};
-  va_end(ap);
+  *w = (WaitingWarning){e, other, id, loc, keepText(s, format, ap), {NULL, NULL}, false};
   WaitingEntry entry = {WAITING_WARNING, EVAL_AGAIN_NEVER, false, false, 0, {.warning = w}};
   bool again = s->context.again >= EVAL_AGAIN_OPEN;
   bool now = s->context.kind == EVAL_EVALUATED ||
@@ -236,13 +285,72 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
   if (again)
     pushAgain(s, entry);
   if (waits || again) {
-    DiagRecorder_addItem(&s->recorder, w);
+    w->isReported = now && !waits;
+    DiagRecorder_addItem(&s->recorder, DIAG_ITEM_WARNING, w);
     s->lastWaiting_ = w;
   }
 }
 
+void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...) {
+  va_list ap;
+  va_start(ap, format);
+  warnWhen(s, e, NULL, loc, id, format, ap);
+  va_end(ap);
+}
+
+void Sema_warnWhenBothRun(
+    Sema *s,
+    const Expr *e,
+    const Expr *other,
+    SMLoc loc,
+    WarningID id,
+    const char *format,
+    ...) {
+  assert(e && other && "two expressions");
+  va_list ap;
+  va_start(ap, format);
+  warnWhen(s, e, other, loc, id, format, ap);
+  va_end(ap);
+}
+
+/// Keep what happens again if the operand the parser is in is built again.
+///
+/// \param s The state, in such an operand.
+/// \param repeated What it is.
+static void pushRepeated(Sema *s, RepeatedItem repeated) {
+  pushAgain(
+      s,
+      (WaitingEntry){WAITING_REPEATED, EVAL_AGAIN_NEVER, false, false, 0, {.repeated = repeated}});
+  if (DiagRecorder_isOpen(&s->recorder)) {
+    RepeatedItem *item = BumpAlloc_alloc(s->cur, sizeof(*item));
+    *item = repeated;
+    DiagRecorder_addItem(&s->recorder, DIAG_ITEM_AGAIN, item);
+  }
+}
+
 void Sema_pushUse(Sema *s, Decl *d, SMLoc loc) {
-  pushAgain(s, (WaitingEntry){WAITING_USE, EVAL_AGAIN_NEVER, false, false, 0, {.use = {d, loc}}});
+  pushRepeated(s, (RepeatedItem){d, loc, NULL});
+}
+
+void Sema_reportRepeated(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    SMLoc againLoc,
+    const char *message,
+    const DiagnosticInfo *notes,
+    unsigned count) {
+  Sema_reportWithNotes(s, id, loc, message, notes, count);
+  if (s->context.again == EVAL_AGAIN_NEVER || SourceMgr_isSilenced(s->sm))
+    return;
+  RepeatedReport *report = BumpAlloc_alloc(s->cur, sizeof(*report));
+  DiagnosticInfo *kept = count ? BumpAlloc_alloc(s->cur, count * sizeof(*kept)) : NULL;
+  for (unsigned i = 0; i < count; ++i) {
+    kept[i] = notes[i];
+    kept[i].message = copyText(s, notes[i].message);
+  }
+  *report = (RepeatedReport){id, againLoc, copyText(s, message), kept, count};
+  pushRepeated(s, (RepeatedItem){NULL, NULL, report});
 }
 
 void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
@@ -259,18 +367,21 @@ void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
   } else {
     assert(!s->lastWaiting_->note.text && "one note");
     s->lastWaiting_->note = (WaitingNote){loc, keepText(s, format, ap)};
+    if (s->lastWaiting_->isReported)
+      SourceMgr_reportNote(s->sm, loc, "%s", s->lastWaiting_->note.text);
   }
   va_end(ap);
 }
 
-/// \param w A warning that waits for the end of a body.
+/// \param e What must be reached for a warning to be given (WaitingWarning::e or
+///   WaitingWarning::other), or NULL.
 /// \param isReplaced WaitingEntry::isReplaced of its entry.
-/// \return the node whose mark decides whether it is given, as the walk has it: Clang looks through
-///   the parentheses too. NULL if none does: it is given.
-static const Expr *decidingNode(const WaitingWarning *w, bool isReplaced) {
-  if (!w->e)
+/// \return the node whose mark decides whether it is, as the walk has it: Clang looks through the
+///   parentheses too. NULL if none does: it counts as reached.
+static const Expr *decidingNode(const Expr *e, bool isReplaced) {
+  if (!e)
     return NULL;
-  const Expr *e = Expr_ignoreParensAndSelections(w->e);
+  e = Expr_ignoreParensAndSelections(e);
   bool isLiteral = e->kind == EXPR_INT_LITERAL || e->kind == EXPR_CHAR_LITERAL ||
       e->kind == EXPR_FLOAT_LITERAL || e->kind == EXPR_STRING_LITERAL;
   return isReplaced && !isLiteral ? NULL : e;
@@ -294,9 +405,13 @@ typedef struct WaitingJudge {
 /// \param context The WaitingJudge.
 static void enterMark(const void *item, void *context) {
   const WaitingJudge *judge = context;
-  const Expr *e = decidingNode(item, judge->isReplaced);
-  if (e)
-    UintptrVoidTable_insertKey(judge->marks, (uintptr_t)e, NULL);
+  const WaitingWarning *w = item;
+  const Expr *const both[] = {w->e, w->other};
+  for (int i = 0; i < 2; ++i) {
+    const Expr *e = decidingNode(both[i], judge->isReplaced);
+    if (e)
+      UintptrVoidTable_insertKey(judge->marks, (uintptr_t)e, NULL);
+  }
 }
 
 bool Sema_collectWaiting(Sema *s, UintptrVoidTable *marks) {
@@ -307,18 +422,26 @@ bool Sema_collectWaiting(Sema *s, UintptrVoidTable *marks) {
     if (entries[i].kind == WAITING_WARNING)
       enterMark(entries[i].u.warning, &judge);
     else
-      DiagRecorder_visitItems(&s->recorder, entries[i].u.record, enterMark, &judge);
+      DiagRecorder_visitItems(
+          &s->recorder, entries[i].u.record, DIAG_ITEM_WARNING, enterMark, &judge);
   }
   return !UintptrVoidTable_isEmpty(marks);
 }
 
 /// \param judge The marks.
-/// \param w A warning.
-/// \return whether it is given: not if control never comes to what it keeps.
-static bool isGiven(const WaitingJudge *judge, const WaitingWarning *w) {
-  const Expr *e = decidingNode(w, judge->isReplaced);
+/// \param e What must be reached, or NULL.
+/// \return whether control never comes to it.
+static bool isDead(const WaitingJudge *judge, const Expr *e) {
+  e = decidingNode(e, judge->isReplaced);
   const UintptrVoidTableEntry *entry = e ? UintptrVoidTable_find(judge->marks, (uintptr_t)e) : NULL;
-  return !entry || (uintptr_t)entry->value != FLOW_DEAD;
+  return entry && (uintptr_t)entry->value == FLOW_DEAD;
+}
+
+/// \param judge The marks.
+/// \param w A warning.
+/// \return whether it is given: not if control never comes to one of the expressions it keeps.
+static bool isGiven(const WaitingJudge *judge, const WaitingWarning *w) {
+  return !isDead(judge, w->e) && !isDead(judge, w->other);
 }
 
 /// Note in WaitingJudge::any whether a warning is given.
@@ -354,10 +477,10 @@ void Sema_flushWaiting(Sema *s, WaitingVerdict verdict, UintptrVoidTable *marks)
       reportIfGiven(entry->u.warning, &judge);
     } else {
       // The elements of a range may be any number, all of them dead.
-      DiagRecorder_visitItems(&s->recorder, entry->u.record, judgeItem, &judge);
+      DiagRecorder_visitItems(&s->recorder, entry->u.record, DIAG_ITEM_WARNING, judgeItem, &judge);
       if (judge.any)
         DiagRecorder_replayItems(
-            &s->recorder, entry->u.record, entry->count, reportIfGiven, &judge);
+            &s->recorder, entry->u.record, DIAG_ITEM_WARNING, entry->count, reportIfGiven, &judge);
     }
   }
   s->waiting_.used = 0;
@@ -368,12 +491,15 @@ void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times) {
   if (!diags || !times)
     return;
   DiagRecorder_replay(&s->recorder, diags, times);
-  if (!DiagRecord_hasItems(diags))
+  if (DiagRecord_hasItems(diags, DIAG_ITEM_USE))
+    Sema_replayDeclUses(s, diags, times);
+  bool hasWarnings = DiagRecord_hasItems(diags, DIAG_ITEM_WARNING);
+  if (!hasWarnings && !DiagRecord_hasItems(diags, DIAG_ITEM_AGAIN))
     return;
   WaitingEntry entry = {WAITING_RECORD, EVAL_AGAIN_NEVER, false, false, times, {.record = diags}};
   if (s->context.again >= EVAL_AGAIN_OPEN)
     pushAgain(s, entry);
-  else
+  else if (hasWarnings)
     give(s, entry);
 }
 
@@ -415,12 +541,14 @@ void Sema_setBoundRuns(Sema *s, size_t bound) {
 /// \param entry An entry of Sema::again_ but a bound.
 /// \param as What EVAL_AGAIN_OPEN is.
 /// \return whether it still gives something. (The conversions of a bound are checked, but for its
-///   integer overflows, only where it is evaluated. A use gives a warning wherever it is.)
+///   integer overflows, only where it is evaluated. A repeated item gives a warning wherever it
+///   is.)
 static bool settle(WaitingEntry *entry, EvalAgain as) {
   if (entry->again == EVAL_AGAIN_OPEN)
     entry->again = as;
   return entry->again != EVAL_AGAIN_UNEVALUATED || entry->kind == WAITING_CHECK ||
-      entry->kind == WAITING_USE;
+      entry->kind == WAITING_REPEATED ||
+      (entry->kind == WAITING_RECORD && DiagRecord_hasItems(entry->u.record, DIAG_ITEM_AGAIN));
 }
 
 void Sema_finishTypeName(Sema *s, size_t mark) {
@@ -466,6 +594,28 @@ void Sema_finishTypeName(Sema *s, size_t mark) {
   GrowableBuffer_done(&all);
 }
 
+/// Where the repeated items of a record happen again.
+typedef struct AgainContext {
+  /// The state of sema.
+  Sema *s;
+  /// Whether what is built again there is evaluated.
+  bool evaluated;
+} AgainContext;
+
+/// Give what a repeated item gives again.
+///
+/// \param item The item (RepeatedItem).
+/// \param context The AgainContext.
+static void repeat(const void *item, void *context) {
+  const RepeatedItem *repeated = item;
+  const AgainContext *at = context;
+  const RepeatedReport *r = repeated->report;
+  if (r)
+    Sema_reportWithNotes(at->s, r->id, r->loc, r->text, r->notes, r->noteCount);
+  else
+    Sema_useAgain(at->s, repeated->decl, repeated->loc, at->evaluated);
+}
+
 /// Give what an operand gives when it is built again.
 ///
 /// \param s The state, in the context around the operand.
@@ -487,12 +637,18 @@ static void giveAgain(Sema *s, size_t mark) {
       Sema_checkCompletedExpr(s, entry.u.bound, entry.u.bound->range.start);
       Sema_checkIntOverflow(s, entry.u.bound);
       s->context = around;
-    } else if (entry.kind == WAITING_USE) {
-      Sema_useAgain(s, entry.u.use.decl, entry.u.use.loc, kind != EVAL_UNEVALUATED);
-    } else if (
-        kind == EVAL_EVALUATED ||
-        (entry.kind == WAITING_WARNING && isForConstants(entry.u.warning))) {
-      give(s, entry);
+    } else if (entry.kind == WAITING_REPEATED) {
+      AgainContext at = {s, kind != EVAL_UNEVALUATED};
+      repeat(&entry.u.repeated, &at);
+    } else if (entry.kind == WAITING_WARNING) {
+      if (kind == EVAL_EVALUATED || isForConstants(entry.u.warning))
+        give(s, entry);
+    } else {
+      AgainContext at = {s, kind != EVAL_UNEVALUATED};
+      DiagRecorder_replayItems(
+          &s->recorder, entry.u.record, DIAG_ITEM_AGAIN, entry.count, repeat, &at);
+      if (kind == EVAL_EVALUATED && DiagRecord_hasItems(entry.u.record, DIAG_ITEM_WARNING))
+        give(s, entry);
     }
   }
   // Also what the checks of the bounds gave, in a context of their own.

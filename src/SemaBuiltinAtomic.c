@@ -14,6 +14,7 @@
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -242,6 +243,19 @@ bool Sema_isAtomicOperation(const Decl *builtin) {
   const AtomicOp *op;
   CustomFamily family = familyOf(Decl_name(builtin), &op);
   return op && (family == FAMILY_C11 || family == FAMILY_ATOMIC);
+}
+
+unsigned Sema_atomicOperandAt(unsigned count, unsigned place) {
+  // The number of arguments tells the forms apart. With two of them, the second one is the memory
+  // order of a load, or the value of `__c11_atomic_init`.
+  static const unsigned char kOrders[][6] = {
+      [3] = {0, 2, 1},
+      [4] = {0, 3, 1, 2},
+      [5] = {0, 3, 1, 4, 2},
+      [6] = {0, 4, 1, 5, 2, 3},
+  };
+  assert(place < count && count < COUNT_OF(kOrders));
+  return count < 3 ? place : kOrders[count][place];
 }
 
 /// Check the number of arguments as Clang does: `too few arguments to function call, expected
@@ -628,8 +642,9 @@ checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCal
 
 /// `__sync_*`, as Clang's SemaBuiltinAtomicOverloaded() checks them: the address, of an integer or
 /// a pointer that is not const (`address argument to atomic builtin cannot be const-qualified`),
-/// then the number of arguments, which may be more, and each value in turn. `nand` has Clang's
-/// warning that GCC changed its meaning, at the `)`.
+/// then the number of arguments, and each value in turn. More arguments may follow (GCC's list of
+/// the variables that the barrier is about): they stay as written, not converted, so a name among
+/// them is not read. `nand` has Clang's warning that GCC changed its meaning, at the `)`.
 ///
 /// \param s The state.
 /// \param op Its operation.
@@ -674,11 +689,6 @@ static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
     if (!convertArg(s, &args[i], value))
       return false;
   }
-  for (unsigned i = 1 + values; i < call->count; ++i) {
-    args[i] = Sema_defaultConversion(s, args[i]);
-    if (!args[i])
-      return false;
-  }
   call->callTo = sizedSyncBuiltin(s, op, value, call->calleeRange);
   call->result = resultType(s, op, value);
   return true;
@@ -687,7 +697,8 @@ static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
 /// `__builtin_launder`, as Clang's SemaBuiltinLaunder() checks it: its argument, an array or a
 /// function decayed, must be a pointer to a complete object type (`non-pointer argument to
 /// '__builtin_launder' is not allowed`, `function pointer ...`, `void pointer ...`, `incomplete
-/// type 'T' where a complete type is required`, at the callee); it is the type of the result.
+/// type 'T' where a complete type is required`, at the callee); it is the type of the result. A set
+/// of overloads is reported, then no pointer.
 ///
 /// \param s The state.
 /// \param call The call.
@@ -695,9 +706,12 @@ static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
 static bool checkLaunder(Sema *s, TypecheckedCall *call) {
   if (!checkArgCount(s, call, 1, false))
     return false;
+  bool isResolved = Sema_checkUnevaluatedOperand(s, call->args[0]);
   QualType type = call->args[0]->type;
   TypeKind k = QualType_kind(type);
-  if (k == TY_ARRAY)
+  if (!isResolved)
+    type = Sema_builtinType(s, TY_VOID);
+  else if (k == TY_ARRAY)
     type = Sema_pointerTo(s, ArrayType_element(type));
   else if (k == TY_FUNCTION)
     type = Sema_pointerTo(s, type);

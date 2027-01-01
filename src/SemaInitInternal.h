@@ -9,6 +9,7 @@
 /// include it.
 
 #include "Init.h"
+#include "SemaAvailability.h"
 #include "SemaExprInternal.h"
 #include "StringRefVoidTable.h"
 
@@ -167,6 +168,8 @@ typedef struct InitChecker {
   /// Whether an error was reported (Clang's hadError): the checks after one are left out where
   /// Clang leaves them out.
   bool hadError;
+  /// Whether an item initializes an unavailable member, which is an error.
+  bool usesUnavailable;
   /// Whether the error of SEMA_INIT_MAX_DEPTH was reported.
   bool tooDeep;
   /// The structured list of the whole list (Clang's FullyStructuredList).
@@ -188,6 +191,19 @@ typedef struct InitChecker {
 /// \return whether it is a flexible array member.
 static inline bool RecordMember_isFlexibleArray(const RecordMember *m) {
   return QualType_kind(m->type) == TY_ARRAY && ArrayType_bound(m->type) == ARRAY_BOUND_UNKNOWN;
+}
+
+/// The use of a member that an item initializes, by its place or by a designator.
+///
+/// \param c The checker.
+/// \param m The member.
+/// \param loc Where: the start of the value, or the name in the designator.
+static inline void InitChecker_useMember(InitChecker *c, const RecordMember *m, SMLoc loc) {
+  if (!m->decl)
+    return;
+  Sema_useDecl(c->s, m->decl, loc);
+  if (m->decl->unavailable && Sema_isUnavailableRefused(c->s))
+    c->usesUnavailable = true;
 }
 
 /// \param item An item.

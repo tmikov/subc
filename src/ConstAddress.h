@@ -35,6 +35,10 @@ typedef enum ConstBaseKind {
   CONST_BASE_STRING,
   /// The object of a compound literal: ConstAddress::base.literal.
   CONST_BASE_COMPOUND_LITERAL,
+  /// A member of an object nothing is known of (`p->a`): ConstAddress::base.member. Only within the
+  /// first argument of `__builtin_object_size`, which asks for the size of the member; the address
+  /// is no constant.
+  CONST_BASE_MEMBER,
 } ConstBaseKind;
 
 /// The object of a compound literal (C11 6.5.2.5), as an address designates it. Each occurrence of
@@ -60,8 +64,9 @@ typedef struct ConstCompoundLiteral {
   /// DesignatedInitUpdateExpr); NULL if there is none.
   SMLoc updateLoc;
   /// What the evaluation of its initializer reported, which a read of the object reports (Clang's
-  /// evaluator evaluates the whole initializer), and whether it has values for a warning; NULL if
-  /// there is nothing. The initializer of a static one is constant: only the latter may differ.
+  /// evaluator evaluates the whole initializer), and whether it has values in each mode; NULL if
+  /// there is nothing and the values are the same in all. The initializer of a static one is
+  /// constant: only its values in the other modes may differ.
   const struct ConstInitProblem *problem;
 } ConstCompoundLiteral;
 
@@ -91,7 +96,8 @@ typedef struct ConstAddress {
   /// What the base is; selects the member of \c base.
   ConstBaseKind baseKind;
   /// The base: its first declaration for an object or a function (the identity of the entity),
-  /// the string literal node (EXPR_STRING_LITERAL), or the compound literal's object.
+  /// the string literal node (EXPR_STRING_LITERAL), the compound literal's object, or the member
+  /// access.
   union {
     /// CONST_BASE_DECL: the first declaration of the object or function.
     const struct Decl *decl;
@@ -99,10 +105,13 @@ typedef struct ConstAddress {
     const struct Expr *string;
     /// CONST_BASE_COMPOUND_LITERAL: the object.
     const ConstCompoundLiteral *literal;
+    /// CONST_BASE_MEMBER: the member access (EXPR_MEMBER).
+    const struct Expr *member;
   } base;
   /// The type of the base object: of a declaration, the type of the declaration the reference
   /// named (complete if any declaration completed it); of a string literal, its array type; of
-  /// a compound literal, its object's type. A NULL type for CONST_BASE_NONE.
+  /// a compound literal, its object's type; of a member access, its type. A NULL type for
+  /// CONST_BASE_NONE.
   QualType baseType;
   /// The offset in bytes from the base, wrapping at 64 bits as Clang's does; for
   /// CONST_BASE_NONE the value of the pointer.
@@ -123,6 +132,10 @@ typedef struct ConstAddress {
   /// Whether it is of an element of an array that is a member of a value, not of an object (`s->b`,
   /// taken as `s.b`, has it): what is read through it is the object's, but it is no constant.
   bool isOfValue;
+  /// For a value of a structure, union or array type, which is the address of the object it was
+  /// read from, and what is in it: 1 and the mode in which it was read (ConstMode). What is in it
+  /// is read as it was then, whatever has been passed over since. 0 for any other address.
+  unsigned char readMode;
   /// Whether the subobject the path designates is an array element. (Every entry of a path in C
   /// designates a most derived object, as Clang calls it: C has no base classes.)
   bool mostDerivedIsArrayElement;

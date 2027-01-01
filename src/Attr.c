@@ -144,6 +144,11 @@ const Attr *AttrList_find(const AttrList *list, AttrKind kind) {
   return NULL;
 }
 
+const AttrArg *Attr_firstArg(const Attr *a) {
+  static const AttrArg kNone = {.ident = NULL};
+  return a->argCount ? a->args : &kNone;
+}
+
 bool Attr_hasNoReturn(const Attr *a) {
   while (a && (a->kind != ATTR_NORETURN || a->argCount))
     a = a->next;

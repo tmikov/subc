@@ -5,8 +5,10 @@
 /// narrower type or to a floating type that cannot hold it, a constant to a bit-field), between
 /// enumeration types, and of an address or a function to a truth value (its
 /// CheckImplicitConversion() and AnalyzeImplicitConversions()); constant indexes out of an array's
-/// bounds (its CheckArrayAccess()). None in an operand that is not evaluated.
+/// bounds (its CheckArrayAccess()). None in an operand that is not evaluated. The walk also gives
+/// each comparison it comes to to Sema_checkConstantCompare() (SemaCompareWarn.c).
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
@@ -36,9 +38,7 @@ static const Expr *parenOperand(const Expr *e) {
   return Sema_selectedExpr(e);
 }
 
-/// \param e An expression.
-/// \return \p e with its parentheses (see parenOperand()) and implicit conversions looked through.
-static const Expr *ignoreParenImpCasts(const Expr *e) {
+const Expr *Sema_ignoreParenImpCasts(const Expr *e) {
   for (;;) {
     const Expr *sub = e->kind == EXPR_IMPLICIT_CAST ? e->u.cast.operand : parenOperand(e);
     if (!sub)
@@ -47,10 +47,7 @@ static const Expr *ignoreParenImpCasts(const Expr *e) {
   }
 }
 
-/// \param e An expression.
-/// \return \p e with its parentheses (see parenOperand()) and casts, written or implicit, looked
-///   through.
-static const Expr *ignoreParenCasts(const Expr *e) {
+const Expr *Sema_ignoreParenCasts(const Expr *e) {
   for (;;) {
     const Expr *sub =
         e->kind == EXPR_IMPLICIT_CAST || e->kind == EXPR_CAST ? e->u.cast.operand : parenOperand(e);
@@ -94,7 +91,7 @@ static bool isTrailingMember(const Expr *e) {
 /// \return the declaration Clang's note names: of an object, or of a member; NULL for none.
 static const Decl *arrayDecl(const Expr *e) {
   while (e->kind == EXPR_SUBSCRIPT)
-    e = ignoreParenCasts(e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs);
+    e = Sema_ignoreParenCasts(e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs);
   if (e->kind == EXPR_DECL_REF)
     return e->u.declRef.decl;
   if (e->kind == EXPR_MEMBER && e->u.member.record.type)
@@ -102,14 +99,27 @@ static const Decl *arrayDecl(const Expr *e) {
   return NULL;
 }
 
-/// Clang's CheckArrayAccess() of a subscript: an index that folds (see Sema_foldWrapped()) out
+/// \param s The state.
+/// \param sub A subscript.
+/// \param index Its index, without parentheses and conversions.
+/// \return whether its `]` was written in a system header and the index in the same file, where
+///   Clang says nothing of an index past the end: also where a macro of the header is used, but not
+///   if the index is an argument of it.
+static bool isSystemSubscript(const Sema *s, const Expr *sub, const Expr *index) {
+  SMLoc bracket = SourceMgr_getSpellingLoc(s->sm, sub->range.end - 1);
+  return SourceMgr_isInSystemHeader(s->sm, bracket) &&
+      SourceMgr_findBufferContainingLoc(s->sm, bracket) ==
+      SourceMgr_findBufferContainingLoc(s->sm, SourceMgr_getSpellingLoc(s->sm, index->range.start));
+}
+
+/// Clang's CheckArrayAccess() of a subscript: an index that folds (see Sema_foldForWarning()) out
 /// of the bounds of an array of constant size, not a structure's last member: `array index 5 is
 /// past the end of the array (that has type 'int[4]')` (the index one past the end allowed under
 /// `&`) or `array index -1 is before the beginning of the array`, at the array, with the note
 /// `array 'a' declared here` at its declaration.
 /// If the array is cast to a pointer to another type, the bound is in elements of that one, and the
 /// first text ends in `'int[4]', cast to 'char *')`. The index of an array of no elements is not
-/// checked.
+/// checked, nor that past the end in a system header (isSystemSubscript()), nor an atomic object.
 ///
 /// \param s The state.
 /// \param sub The subscript.
@@ -125,13 +135,16 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   // Elements with an error in it have no size.
   if (QualType_hasError(effective))
     return;
-  base = ignoreParenCasts(base);
+  base = Sema_ignoreParenCasts(base);
   QualType at = base->type;
   if (QualType_kind(at) != TY_ARRAY || ArrayType_bound(at) != ARRAY_BOUND_CONSTANT ||
       QualType_isVariableArray(at) || !ArrayType_size(at) || isTrailingMember(base))
     return;
+  // Clang evaluates it without its implicit conversions, so that an atomic object has no value.
+  const Expr *written = Sema_ignoreParenImpCasts(index);
   ConstValue v;
-  if (!Sema_foldWrapped(s, index, &v))
+  if (QualType_kind(written->type) == TY_ATOMIC ||
+      !Sema_foldForWarning(s, index, FOLD_SIDE_EFFECTS, &v))
     return;
   Int128 i = ConstValue_int(&v);
   bool isSigned = TypeTable_isSignedInteger(s->types, v.type);
@@ -164,7 +177,8 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     Int128 bound = Int128_fromU64(size);
     int c = Int128_ucmp(i, bound);
     bool inBounds = c < 0 || (c == 0 && allowOnePastEnd);
-    if (!inBounds)
+    bool warns = !inBounds && !isSystemSubscript(s, sub, written);
+    if (warns)
       Sema_warnWhenRun(
           s,
           base,
@@ -175,7 +189,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
           withoutNames(at),
           cast.data);
     StringBuffer_done(&cast);
-    if (inBounds)
+    if (!warns)
       return;
   } else {
     Sema_warnWhenRun(
@@ -203,7 +217,7 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
     int allowOnePastEnd = 0;
     bool more = true;
     while (more) {
-      e = ignoreParenImpCasts(e);
+      e = Sema_ignoreParenImpCasts(e);
       switch (e->kind) {
       case EXPR_SUBSCRIPT:
         checkSubscript(s, e, allowOnePastEnd > 0);
@@ -253,118 +267,9 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Addresses as truth values
-
-/// \param s The state.
-/// \param loc A location.
-/// \return whether \p loc comes from the replacement list of a macro.
-static bool inMacroBody(Sema *s, SMLoc loc) {
-  SourceExpansionInfo info;
-  return SourceMgr_getExpansionInfo(s->sm, loc, &info) && !info.isArgument;
-}
-
-/// \param s The state.
-/// \param ctx Where the context of a conversion is, or NULL.
-/// \return whether it was written in a macro of a system header, where Clang says nothing about
-///   most conversions, not even of an argument of the macro (its isInSystemMacro()). What `##`
-///   made was written where the `##` is.
-static bool inSystemMacro(Sema *s, SMLoc ctx) {
-  SourceExpansionInfo info;
-  if (!ctx || !SourceMgr_getExpansionInfo(s->sm, ctx, &info))
-    return false;
-  SMLoc loc = SourceMgr_getSpellingLoc(s->sm, ctx);
-  SMLoc paste = SourceMgr_getOperatorLoc(s->sm, loc);
-  return SourceMgr_isInSystemHeader(s->sm, paste ? paste : loc);
-}
-
-void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
-  // Clang compares an array without a value for an error, but does not convert it to `_Bool`.
-  if (compared < 0 && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
-    return;
-  // What is converted to `_Bool` is what the parentheses hold.
-  if (compared < 0)
-    e = ignoreParenImpCasts(e);
-  // The context counts only for what is in a macro itself, an argument of it.
-  SourceExpansionInfo info;
-  if (SourceMgr_getExpansionInfo(s->sm, e->loc, &info) &&
-      (!info.isArgument || (ctx && inMacroBody(s, ctx))))
-    return;
-  while (e->kind == EXPR_IMPLICIT_CAST)
-    e = e->u.cast.operand;
-  bool addressOf = false;
-  const Expr *inner = Expr_ignoreParens(e);
-  if (inner->kind == EXPR_UNARY) {
-    if (inner->u.unary.op != EXPR_OP_ADDR)
-      return;
-    addressOf = true;
-    e = inner->u.unary.operand;
-  }
-  QualType t;
-  if (e->kind == EXPR_DECL_REF) {
-    const Decl *d = e->u.declRef.decl;
-    // The address of a weak one may be null.
-    if (Decl_isWeak(d))
-      return;
-    t = d->type;
-  } else if (e->kind == EXPR_MEMBER) {
-    const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
-    t = m->type;
-  } else {
-    return;
-  }
-  TypeKind k = QualType_kind(t);
-  bool isFunction = k == TY_FUNCTION, isArray = k == TY_ARRAY;
-  if ((addressOf && isFunction) || (!addressOf && !isFunction && !isArray))
-    return;
-  StringBuffer text, msg;
-  StringBuffer_init(&text);
-  StringBuffer_init(&msg);
-  Expr_print(e, s->types, false, &text);
-  const char *what = addressOf ? "address of" : isFunction ? "function" : "array";
-  WarningID id;
-  if (compared < 0) {
-    StringBuffer_appendSprintf(
-        &msg,
-        "address of%s '%s' will always evaluate to 'true'",
-        addressOf        ? ""
-            : isFunction ? " function"
-                         : " array",
-        text.data);
-    id = WARN_POINTER_BOOL_CONVERSION;
-  } else {
-    StringBuffer_appendSprintf(
-        &msg,
-        "comparison of %s '%s' %sequal to a null pointer is always %s",
-        what,
-        text.data,
-        compared ? "" : "not ",
-        compared ? "false" : "true");
-    id = WARN_TAUTOLOGICAL_POINTER_COMPARE;
-  }
-  DiagnosticInfo note = {
-      .kind = DIAG_KIND_NOTE,
-      .message = "prefix with the address-of operator to silence this warning",
-      .primaryLoc = e->loc};
-  Sema_reportWithNotes(s, id, e->loc, msg.data, &note, isFunction ? 1 : 0);
-  StringBuffer_done(&msg);
-  StringBuffer_done(&text);
-}
-
-// ---------------------------------------------------------------------------------------------
 // Conversions of constants
 
-/// The range of the values of an integer type or of a constant, as Clang's IntRange measures it.
-typedef struct IntRange {
-  /// The number of bits.
-  unsigned width;
-  /// Whether no value is negative.
-  bool nonNegative;
-} IntRange;
-
-/// \param s The state.
-/// \param t An integer type, canonical (an enumeration's integer type is taken).
-/// \return its range.
-static IntRange typeRange(Sema *s, QualType t) {
+IntRange Sema_typeRange(Sema *s, QualType t) {
   if (QualType_kind(t) == TY_ENUM && QualType_isComplete(t))
     t = canonicalUnqualified(EnumType_compatibleType(t));
   IntRange r = {
@@ -372,10 +277,7 @@ static IntRange typeRange(Sema *s, QualType t) {
   return r;
 }
 
-/// \param v A value.
-/// \param isSigned Whether it is signed.
-/// \return its range (Clang's GetValueRange()).
-static IntRange valueRange(Int128 v, bool isSigned) {
+IntRange Sema_valueRange(Int128 v, bool isSigned) {
   IntRange r;
   if (isSigned && Int128_isNegative(v)) {
     r.width = Int128_bitLength(Int128_not(v)) + 1;
@@ -432,11 +334,11 @@ static void checkFloatToInteger(Sema *s, const Expr *e, QualType t) {
   const Expr *inner = e;
   if (inner->kind == EXPR_UNARY &&
       (inner->u.unary.op == EXPR_OP_MINUS || inner->u.unary.op == EXPR_OP_PLUS))
-    inner = ignoreParenImpCasts(inner->u.unary.operand);
+    inner = Sema_ignoreParenImpCasts(inner->u.unary.operand);
   if (e->kind != EXPR_FLOAT_LITERAL && inner->kind != EXPR_FLOAT_LITERAL)
     return;
   ConstValue v;
-  if (!Sema_evaluateConstant(s, e, &v) || !ConstValue_isKnown(&v) || v.kind != CONST_VALUE_FLOAT)
+  if (!Sema_evaluateForWarning(s, e, FOLD_SIDE_EFFECTS, &v) || v.kind != CONST_VALUE_FLOAT)
     return;
   const ConstFloat *f = ConstValue_float(&v);
   unsigned precision = ConstFloat_precision(ConstValue_floatFormat(s->types, e->type));
@@ -493,11 +395,10 @@ static void checkIntegerToFloat(Sema *s, const Expr *e, QualType t) {
   unsigned precision = ConstFloat_precision(format);
   ConstValue v;
   // A warning about what the conversion does when it runs.
-  if (!Sema_mayRun(s) || !Sema_foldWrapped(s, e, &v))
+  if (!Sema_mayRun(s) || !Sema_isIntegerConstantExpr(s, e, &v) || !ConstValue_isKnown(&v))
     return;
   bool isSigned = TypeTable_isSignedInteger(s->types, e->type);
-  if (valueRange(ConstValue_int(&v), isSigned).width <= precision ||
-      !Sema_isIntegerConstantExpr(s, e, &v))
+  if (Sema_valueRange(ConstValue_int(&v), isSigned).width <= precision)
     return;
   ConstValue f, back;
   ConstDetail detail;
@@ -534,9 +435,7 @@ static QualType enumCoercedType(const Expr *e) {
   return e->type;
 }
 
-/// \param t An enumeration type.
-/// \return whether it has a name for linkage: a tag, or a typedef name.
-static bool enumHasName(QualType t) {
+bool Sema_enumHasName(QualType t) {
   return TagType_tag(t) || TagType_typedefName(t);
 }
 
@@ -547,12 +446,31 @@ static bool isCharType(QualType t) {
   return k == TY_CHAR || k == TY_SCHAR || k == TY_UCHAR;
 }
 
+/// Whether an integer value converted to another integer type is worth one of Clang's warnings that
+/// are off by default (`implicit conversion loses integer precision`, `implicit conversion changes
+/// signedness`): Clang says nothing else of it then.
+///
+/// \param s The state.
+/// \param e The value converted, its parentheses and implicit conversions looked through.
+/// \param tr The range of the type it is converted to, an enumeration type.
+/// \return whether it is.
+static bool hasOtherWarning(Sema *s, const Expr *e, IntRange tr) {
+  IntRange r = Sema_typeRange(s, canonicalUnqualified(e->type));
+  bool isEnum = QualType_kind(QualType_canonical(e->type)) == TY_ENUM;
+  if (r.width <= tr.width && isEnum)
+    return false;
+  r = Sema_exprRange(s, e, true, tr.width);
+  // The sign counts for an enumeration constant, which has an integer type.
+  return r.width > tr.width ||
+      (!isEnum && (tr.nonNegative ? !r.nonNegative : r.nonNegative && r.width == tr.width));
+}
+
 /// Clang's checks of an integer value converted to another integer type: a constant whose value
 /// changes (`implicit conversion from 'int' to 'char' changes value from 300 to 44`, also to a
 /// signed type of the same width from a non-negative value, unless it is written with a leading
 /// 0, nor to a character type directly in the braces of an initializer), and a value of
 /// an enumeration type converted to another (`implicit conversion from enumeration type 'enum E' to
-/// different enumeration type 'enum F'`).
+/// different enumeration type 'enum F'`), unless hasOtherWarning().
 ///
 /// \param s The state.
 /// \param e The value converted, its parentheses and implicit conversions looked through.
@@ -560,13 +478,13 @@ static bool isCharType(QualType t) {
 /// \param ctx Where the conversion's context is.
 static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx) {
   QualType source = canonicalUnqualified(e->type), target = canonicalUnqualified(t);
-  IntRange tr = typeRange(s, target);
+  IntRange tr = Sema_typeRange(s, target);
   ConstValue v;
   // A warning about what the conversion does when it runs.
-  if (Sema_mayRun(s) && Sema_foldWrapped(s, e, &v)) {
+  if (Sema_mayRun(s) && Sema_foldForWarning(s, e, FOLD_SIDE_EFFECTS, &v)) {
     Int128 value = ConstValue_int(&v);
     bool sourceSigned = TypeTable_isSignedInteger(s->types, source);
-    IntRange vr = valueRange(value, sourceSigned);
+    IntRange vr = Sema_valueRange(value, sourceSigned);
     bool warn = vr.width > tr.width;
     if (!warn && vr.width == tr.width && !tr.nonNegative && vr.nonNegative && sourceSigned) {
       // Not for a constant written with a leading 0: hexadecimal, octal or binary.
@@ -574,7 +492,7 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
           !(ctx && *ctx == '{' && isCharType(target));
     }
     if (warn) {
-      if (inSystemMacro(s, ctx))
+      if (Sema_isInSystemMacro(s, ctx))
         return;
       char a[INT128_DECIMAL_SIZE], b[INT128_DECIMAL_SIZE];
       Int128_toDecimal(value, sourceSigned, a);
@@ -586,12 +504,19 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
   }
   QualType st = enumCoercedType(e);
   if (QualType_kind(st) == TY_ENUM && QualType_kind(target) == TY_ENUM &&
-      !QualType_isSame(canonicalUnqualified(st), target) && enumHasName(st) &&
-      enumHasName(target) && !inSystemMacro(s, ctx)) {
+      !QualType_isSame(canonicalUnqualified(st), target) && Sema_enumHasName(st) &&
+      Sema_enumHasName(target) && !Sema_isInSystemMacro(s, ctx) && !hasOtherWarning(s, e, tr)) {
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_append(&msg, "implicit conversion from enumeration type ");
-    QualType_printQuoted(st, &msg);
+    if (e->kind == EXPR_ENUM_CONST) {
+      // Not as a type that is written: the name of a typedef has no `enum` before it.
+      StringBuffer_pushBack(&msg, '\'');
+      QualType_printDesugared(st, &msg);
+      StringBuffer_pushBack(&msg, '\'');
+    } else {
+      QualType_printQuoted(st, &msg);
+    }
     StringBuffer_append(&msg, " to different enumeration type ");
     QualType_printQuoted(QualType_unqualified(t), &msg);
     SourceMgr_reportWarning(s->sm, Sema_exprLoc(e), WARN_ENUM_CONVERSION, "%s", msg.data);
@@ -611,13 +536,13 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
     return;
   TypeKind sk = QualType_kind(source), tk = QualType_kind(target);
   if (tk == TY_BOOL && (sk == TY_POINTER || sk == TY_ARRAY || sk == TY_FUNCTION))
-    Sema_warnAlwaysNonNull(s, e, -1, ctx);
+    Sema_warnAlwaysNonNull(s, e, NULL_POINTER_NONE, false, ctx, false);
   // Clang's warnings on by default about a constant's value have none of a complex expression.
   if (sk == TY_COMPLEX)
     return;
   if (QualType_isRealFloatingType(source)) {
     // Clang says nothing for an enumeration.
-    if (QualType_isIntegerType(target) && tk != TY_ENUM && !inSystemMacro(s, ctx))
+    if (QualType_isIntegerType(target) && tk != TY_ENUM && !Sema_isInSystemMacro(s, ctx))
       checkFloatToInteger(s, e, t);
     return;
   }
@@ -644,14 +569,15 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   if (QualType_kind(bf->type) == TY_BOOL || bf->bitWidth <= 0)
     return false;
   // Of an atomic object, whose value is read by a conversion, Clang says nothing.
-  const Expr *original = ignoreParenImpCasts(value);
+  const Expr *original = Sema_ignoreParenImpCasts(value);
   ConstValue v;
-  if (!QualType_isIntegerType(original->type) || !Sema_foldWrapped(s, original, &v))
+  if (!QualType_isIntegerType(original->type) ||
+      !Sema_foldForWarning(s, original, FOLD_SIDE_EFFECTS, &v))
     return false;
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);
   unsigned fieldWidth = (unsigned)bf->bitWidth;
-  unsigned originalWidth = typeRange(s, canonicalUnqualified(original->type)).width;
+  unsigned originalWidth = Sema_typeRange(s, canonicalUnqualified(original->type)).width;
   if ((!valSigned || Int128_isNegative(val)) && original->kind == EXPR_UNARY &&
       (original->u.unary.op == EXPR_OP_MINUS || original->u.unary.op == EXPR_OP_NOT)) {
     // Clang's getSignificantBits(), which counts the sign bit and takes an unsigned value as if it
@@ -859,7 +785,7 @@ static bool isLogical(const Expr *e) {
 /// \param e The operand.
 /// \param ctx The operator.
 static void checkBoolLike(Sema *s, const Expr *e, SMLoc ctx) {
-  checkImplicitConversion(s, ignoreParenImpCasts(e), Sema_builtinType(s, TY_BOOL), ctx);
+  checkImplicitConversion(s, Sema_ignoreParenImpCasts(e), Sema_builtinType(s, TY_BOOL), ctx);
 }
 
 /// One step of Clang's AnalyzeImplicitConversions().
@@ -874,8 +800,18 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   }
   const Expr *orig = item.e;
   QualType t = item.to.type ? item.to : orig->type;
-  const Expr *e = ignoreParenImpCasts(orig);
+  const Expr *e = Sema_ignoreParenImpCasts(orig);
   SMLoc ctx = item.ctx;
+  // An operand of a conditional (Clang's CheckConditionalOperand()).
+  TypeKind kind = QualType_kind(e->type);
+  if (item.to.type && (kind == TY_STRUCT || kind == TY_UNION) && !QualType_isComplete(e->type)) {
+    Sema_errorIncomplete(
+        s,
+        Sema_exprLoc(e),
+        e->type,
+        "incomplete type %T where a complete type is required",
+        e->type);
+  }
   if (e->kind == EXPR_CONDITIONAL) {
     // Clang's CheckConditionalOperator(): the condition, then each operand converted to the
     // conditional's type. The condition of GNU `a ?: b` is its first operand too, checked once.
@@ -906,7 +842,7 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
     const RecordMember *bf =
         e->u.assign.op == EXPR_OP_ASSIGN ? Expr_sourceBitField(e->u.assign.lhs) : NULL;
     if (bf && checkBitFieldAssignment(s, bf, e->u.assign.rhs, e->loc)) {
-      push(st, ignoreParenImpCasts(e->u.assign.rhs), e->loc, (QualType){NULL, 0});
+      push(st, Sema_ignoreParenImpCasts(e->u.assign.rhs), e->loc, (QualType){NULL, 0});
       return;
     }
     push(st, e->u.assign.rhs, e->loc, (QualType){NULL, 0});
@@ -928,13 +864,15 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   case EXPR_BINARY: {
     bool land = e->u.binary.op == EXPR_OP_LAND;
     // A string literal operand of `&&` is the idiom `assert(x && "message")`.
-    bool lhs = !(land && ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL);
-    bool rhs = !(land && ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL);
+    bool lhs = !(land && Sema_ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL);
+    bool rhs = !(land && Sema_ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL);
     // Clang checks the operands of a comparison itself, in order; it puts those of the other
     // operators, subscripts and calls on its stack, and takes the last first.
     bool inOrder = ExprOp_isComparison(e->u.binary.op);
-    if (inOrder)
+    if (inOrder) {
+      Sema_checkConstantCompare(s, e);
       push(st, e->u.binary.rhs, ctx, (QualType){NULL, 0});
+    }
     if (lhs)
       push(st, e->u.binary.lhs, ctx, (QualType){NULL, 0});
     if (rhs && !inOrder)
@@ -951,11 +889,20 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
     push(st, e->u.subscript.lhs, ctx, (QualType){NULL, 0});
     push(st, e->u.subscript.rhs, ctx, (QualType){NULL, 0});
     break;
-  case EXPR_CALL:
+  case EXPR_CALL: {
+    // An atomic operation has its operands in another order than its arguments.
+    const Decl *builtin = Expr_builtinCallee(e);
+    bool isAtomic = builtin && Sema_isAtomicOperation(builtin);
+    unsigned count = e->u.call.argCount;
     push(st, e->u.call.callee, ctx, (QualType){NULL, 0});
-    for (unsigned i = 0; i < e->u.call.argCount; ++i)
-      push(st, e->u.call.args[i], ctx, (QualType){NULL, 0});
+    for (unsigned i = 0; i < count; ++i)
+      push(
+          st,
+          e->u.call.args[isAtomic ? Sema_atomicOperandAt(count, i) : i],
+          ctx,
+          (QualType){NULL, 0});
     break;
+  }
   case EXPR_MEMBER:
     push(st, e->u.member.base, ctx, (QualType){NULL, 0});
     break;
@@ -1007,6 +954,7 @@ void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
   push(&st, e, ctx, (QualType){NULL, 0});
   runStack(s, &st);
+  Sema_checkSequence(s, e);
 }
 
 void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc) {
@@ -1014,12 +962,13 @@ void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, 
     checkBitFieldAssignment(s, bf, value, loc);
 }
 
-void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx) {
+void Sema_checkCompletedInit(Sema *s, const Init *init, const InitList *list) {
   if (s->context.kind == EVAL_UNEVALUATED)
     return;
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
-  pushInit(&st, init, ctx, 1);
+  pushInit(&st, init, list->lbrace, 1);
   runStack(s, &st);
+  Sema_checkSequenceInit(s, init, list);
   Sema_checkIntOverflowInit(s, init);
 }
 

@@ -25,6 +25,8 @@ struct b7 { int m; }; union u7 { int m; }; enum e7 { E7 }; int b7(int); void f7(
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: note: struct 'b7' is hidden by a non-type declaration of 'b7' here{{$}}
 struct b8 { int m; }; union u8 { int m; }; enum e8 { E8 }; void f8(int b8) { b8; b8 + 1; b8(1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:92: error: called object type 'int' is not a function or function pointer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:78: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:85: warning: expression result unused{{$}}
 struct b9 { int m; }; union u9 { int m; }; enum e9 { E9 }; int u9; void f9(void) { u9 x9; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:84: error: must use 'union' tag to refer to type 'u9'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: note: union 'u9' is hidden by a non-type declaration of 'u9' here{{$}}
@@ -49,6 +51,7 @@ struct b15 { int m; }; union u15 { int m; }; enum e15 { E15 }; struct taggedd15 
 struct b16 { int m; }; union u16 { int m; }; enum e16 { E16 }; struct taggedd16 { int a16; } taggedd16; void f16(void) { taggd16; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:122: error: use of undeclared identifier 'taggd16'; did you mean 'taggedd16'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:94: note: 'taggedd16' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:122: warning: expression result unused{{$}}
 struct b17 { int m; }; union u17 { int m; }; enum e17 { E17 }; int g17(int) __attribute__((overloadable)); long g17(long) __attribute__((overloadable)); struct g17 { int m; }; void f17(void) { g17 x17; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:194: error: must use 'struct' tag to refer to type 'g17'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:113: note: struct 'g17' is hidden by a non-type declaration of 'g17' here{{$}}
@@ -59,19 +62,20 @@ struct b19 { int m; }; union u19 { int m; }; enum e19 { E19 }; enum { b19 }; voi
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:71: note: struct 'b19' is hidden by a non-type declaration of 'b19' here{{$}}
 struct taggedd1 { int a1; } taggedd1; void f1(void) { taggedx1 x1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: conflicting types for 'f1'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-56]]:65: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-59]]:65: note: previous definition is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: use of undeclared identifier 'taggedx1'; did you mean 'taggedd1'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:29: note: 'taggedd1' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:55: error: must use 'struct' tag to refer to type 'taggedd1'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:29: note: struct 'taggedd1' is hidden by a non-type declaration of 'taggedd1' here{{$}}
 struct taggedd2 { int a2; } taggedd2; void f2(void) { taggedx2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: conflicting types for 'f2'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-60]]:65: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-63]]:65: note: previous definition is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: use of undeclared identifier 'taggedx2'; did you mean 'taggedd2'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:29: note: 'taggedd2' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:55: warning: expression result unused{{$}}
 struct taggedd3 { int a3; }; int taggedd3(void); void f3(void) { taggedx3 * x3; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: error: conflicting types for 'f3'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-62]]:65: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-66]]:65: note: previous definition is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:66: error: use of undeclared identifier 'taggedx3'; did you mean 'taggedd3'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:34: note: 'taggedd3' declared here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:66: error: must use 'struct' tag to refer to type 'taggedd3'{{$}}

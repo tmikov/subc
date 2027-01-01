@@ -99,9 +99,13 @@ void f75(void) { number; numbr; numbr.a.b + numbr; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:38: error: member reference base type 'int' is not a structure or union{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:45: error: use of undeclared identifier 'numbr'; did you mean 'number'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-95]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:18: warning: expression result unused{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:26: warning: expression result unused{{$}}
 void f76(void) { if (numbr) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: use of undeclared identifier 'numbr'; did you mean 'number'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-98]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-100]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: if statement has empty body{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:29: note: put the semicolon on a separate line to silence this warning{{$}}
 void f77(void) { while (number) intt = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: use of undeclared identifier 'intt'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

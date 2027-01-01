@@ -29,6 +29,8 @@ typedef struct SpecialBuiltin {
 static const SpecialBuiltin kSpecial[] = {
     {"__builtin_constant_p", BUILTIN_CONSTANT_P},
     {"__builtin_classify_type", BUILTIN_CLASSIFY_TYPE},
+    {"__builtin_object_size", BUILTIN_OBJECT_SIZE},
+    {"__builtin_dynamic_object_size", BUILTIN_OBJECT_SIZE},
     {"__builtin_expect", BUILTIN_EXPECT},
     {"__builtin_expect_with_probability", BUILTIN_EXPECT},
     {"__builtin_strlen", BUILTIN_STRLEN},
@@ -535,7 +537,7 @@ Expr *Sema_actOnGeneric(
   if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
     const Expr *written = control;
-    control = Sema_defaultConversion(s, control);
+    control = Sema_unreadConversion(s, control);
     if (!control)
       return NULL;
     matched = control->type;

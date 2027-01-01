@@ -343,7 +343,8 @@ static void observe(void *context, const Decl *fn) {
 /// \param src What is in the body.
 /// \param row What the test expects (see Reading::row), or NULL.
 /// \param read What is done with the function.
-/// \param diags The diagnostics; NULL for any.
+/// \param diags The diagnostics, but for those about a value that nothing uses, as that of most of
+///   the expressions here; NULL for any.
 static void readBody(
     const char *src,
     const void *row,
@@ -354,6 +355,8 @@ static void readBody(
   StringBuffer_appendSprintf(&text, "%s%s%s\n}\n", kDecls, kFunction, src);
   ParserFixture *f = xmalloc(sizeof(ParserFixture));
   ParserFixture_init(f, "x86_64-linux-gnu", text.data);
+  SourceMgr_setWarningState(&f->pp.tsm.sm, WARN_UNUSED_VALUE, WARN_STATE_DISABLED);
+  SourceMgr_setWarningState(&f->pp.tsm.sm, WARN_UNUSED_COMPARISON, WARN_STATE_DISABLED);
   Reading r = {.f = f, .read = read, .row = row};
   Parser_setBodyObserver(&f->parser, observe, &r);
   ParserFixture_parse(f);

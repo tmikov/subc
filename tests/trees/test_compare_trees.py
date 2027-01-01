@@ -38,7 +38,8 @@ FAKE = os.path.join(HERE, "fake_tree_tools.py")
 UTILS = os.path.dirname(SCRIPT)
 CAPTURES = ("declarations", "initializers", "statements", "expressions", "members", "bounds",
             "files", "names", "types", "strings", "builtins", "atomics", "operands", "lists",
-            "attributes", "tags", "va_list", "apple", "vla_folded", "project", "project_new")
+            "attributes", "tags", "va_list", "apple", "vla_folded", "bound_values", "project",
+            "project_new")
 APPLE = "apple-21"
 ERROR = "stderr=names.c:1:1:_error:_no status=1"
 
@@ -153,7 +154,7 @@ def test_equal(c: Case) -> None:
 def test_equal_all(c: Case) -> None:
     for version in ("18", "23"):
         p = c.run(*CAPTURES[:-1], env={"FAKE_VERSION": version})
-        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 20 inputs")
+        expect(f"all captures, {version}", p, 0, f"clang-{version}: compared 21 inputs")
         p = c.run("va_list", "--target", "aarch64-linux-gnu", env={"FAKE_VERSION": version})
         expect(f"the capture for another target, {version}", p, 0, "rule va-list-reference 23\n")
     p = c.run("apple", "vla_folded", *MACOS, env={"FAKE_VERSION": APPLE})
@@ -1298,31 +1299,72 @@ def test_folded_as_measured(_: Case) -> None:
 def test_folded_values(_: Case) -> None:
     """The number of a bound that is folded is the value that subc's dump tells, or is counted."""
     rules = sys.modules["tree_rules"]
-    values = {"k": 3, "n": rules.NOT_CONSTANT}
+    last = (1 << 31) - 1
+    values = {"k": 3, "n": rules.NOT_CONSTANT, "last": last, "zero": 0, "less": -2, "\u017f": 7,
+              "s": 7, "big": last + 1}
     for text, number, wanted in (
             ("k", 3, True), ("k", 4, False), ("(1 , 2)", 2, True), ("(1 , 2)", 1, False),
             ("k + 2 * k", 9, True), ("(k + 2) * k", 15, True), ("k - 1 - 1", 1, True),
             ("k - 1 - 1", 3, False), ("n", 5, False), ("n + 1", 5, False), ("0x10", 16, True),
             ("other", 5, None), ("k + other", 5, None), ("k / 2", 1, None), ("3U", 3, None),
             ("sizeof(int[k])", 12, None), ("k - 4", 4294967295, None), ("1.5", 1, None),
-            ("*p", 3, None), ("k ? 1 : 2", 1, None), ("", 1, None)):
+            ("*p", 3, None), ("k ? 1 : 2", 1, None), ("", 1, None),
+            # The ends of the range, for an operand and for what is computed on the way.
+            ("last", last, True), ("last", 1, False), ("k - 3", 0, True), ("k - 3", 1, False),
+            ("last - 1 + 1", last, True), ("last - 1 + 1", 1, False), ("last + 1", 1 << 31, None),
+            ("last + 1 - 1", last, None), ("k - 4 + 5", 4, None), ("last * 2 - last", last, None),
+            ("big", last + 1, None), ("big - k", last - 2, None), ("4294967299 - k", 1, None),
+            ("less + k", 1, None), ("less * less", 4, None), ("(big , k)", 3, True),
+            ("(big , k)", 4, False), ("(k , big)", 3, None), ("(k , n)", 3, False),
+            ("(n , k)", 3, True), ("(n , k)", 4, False), ("n + other", 3, None),
+            # What is no expression of Python's, or another one there than in C.
+            ("(char)300", 44, None), ("(char)300", 300, None), ("(char)300 + k", 47, None),
+            ("(char)+300", 300, None), ("(char)(300)", 300, None), ("-7 / k + 4", 2, None),
+            ("-7 / k + 4", 1, None), ("7 / zero", 0, None), ("7 % zero", 0, None),
+            ("-7 % k + 4", 3, None), ("-7 % k + 4", 6, None), ("7 // k", 2, None),
+            ("1 << k", 8, None), ("1 << 40", 1 << 40, None), ("1 << 40", 256, None),
+            ("1 << -1", 0, None), ("last >> 33", 0, None), ("-k + 4", 1, None),
+            ("~k + 5", 1, None), ("!k + 1", 1, None), ("k < 4", 1, None), ("k == 3 == 1", 1, None),
+            ("k && 5", 1, None), ("k & 1", 1, None), ("k ^ 2", 1, None), ("k ** 2", 9, None),
+            ("sizeof(int) + k", 7, None), ("sizeof k", 4, None), ("sizeof -k", 4, None),
+            ("sizeof (k) - k", 1, None), ("010", 8, None), ("010", 10, None), ("3L", 3, None),
+            ("'a'", 97, None), ("3.7", 3, None), ("k + 1.0", 4, None), ("True", 1, None),
+            ("\u017f", 7, None), ("s", 7, True), ("s", 8, False)):
         value = rules.value_of_bound(text, values.get)
         check((None if value is None else value == number) is wanted, f"{number} for `{text}`",
               str(value))
     for x, y, wanted in (
-            ("int[3]", "int[k]", [("k", 3)]), ("int[k]", "int[k]", []), ("int", "int", []),
-            ("int[2][3]", "int[2][k]", [("k", 3)]), ("int[n][3]", "int[n][k]", [("k", 3)]),
-            ("int[12]", "int[sizeof(int[k])]", [("sizeof(int[k])", 12)]),
-            ("int (*)[3]", "int (*)[k]", [("k", 3)]), ("int[]", "int[k]", None),
+            ("int[3]", "int[k]", [("k", 3, True)]), ("int[k]", "int[k]", []), ("int", "int", []),
+            ("int[2][3]", "int[2][k]", [("k", 3, True)]),
+            ("int[n][3]", "int[n][k]", [("k", 3, True)]),
+            ("int[12]", "int[sizeof(int[k])]", [("sizeof(int[k])", 12, True)]),
+            ("void (int, int (*)[3])", "void (int, int (*)[k])", [("k", 3, False)]),
+            ("void (*)(int (*)[3])", "void (*)(int (*)[k])", [("k", 3, False)]),
+            ("int (*(*)(int))[3]", "int (*(*)(int))[k]", [("k", 3, True)]),
+            ("int (*(*)(int (*)[4]))[3]", "int (*(*)(int (*)[k]))[k]",
+             [("k", 4, False), ("k", 3, True)]),
+            ("int[(1 , k)][3]", "int[(1 , k)][k]", [("k", 3, True)]),
+            ("int (*(*)[3])[4]", "int (*(*)[k])[4]", [("k", 3, True)]),
+            ("void (int (*)[n + ')'], int (*)[3])", "void (int (*)[n + ')'], int (*)[k])",
+             [("k", 3, False)]),
+            ("int (*)[3]", "int (*)[k]", [("k", 3, True)]), ("int[]", "int[k]", None),
             ("int[3]", "long[k]", None), ("int[3][4]", "int[k]", None), ("int[3]", "int[4]", None),
             ("int[m]", "int[k]", None), ("int[k]", "int[3]", None), ("int *", "int[k]", None)):
         check(rules.folded_bounds(x, y) == wanted, f"{x} for {y}", str(rules.folded_bounds(x, y)))
+    # One bound is one number, but for those of the parameters of two functions.
+    comparison = compare_trees.Comparison(APPLE, compare_trees.Result())
+    for x, y, wanted in (
+            ("int[3][3]", "int[other][other]", [False]), ("int[3][4]", "int[other][other]", None),
+            ("void (void (int (*)[3]), int (*)[4])", "void (void (int (*)[k]), int (*)[k])",
+             [False])):
+        got = comparison.folded(*(rules.Type(text, text, None) for text in (x, y)))
+        check(got == wanted, f"what confirms {x} for {y}", str(got))
     clang, trees = texts("vla_folded", APPLE)
     lines = clang.encode().split(b"\n")
     what = "the value of a bound that is a number in Clang's"
     result = compare(lines, trees, APPLE)
-    check(result.not_in_subc[what] == 2, "a converted value, and a name with two declarations",
-          str(result.not_in_subc))
+    check(result.not_in_subc[what] == 3, "a converted value, a name with two declarations, and one "
+          "in the parameters of a function", str(result.not_in_subc))
     # Another declaration of the name makes it unclear, in the same function alone.
     for name, more in (("folded_unknown", 0), ("not_folded", 5)):
         changed = change_in(trees, "subc", name, "name=a\t", "name=k\t")
@@ -1331,7 +1373,60 @@ def test_folded_values(_: Case) -> None:
                          .encode().split(b"\n"), changed, APPLE)
         # In the last one that of `a`, two of the reference to it, of that as a pointer, of `a[1]`.
         check(isinstance(result, compare_trees.Result) and not result.differences and
-              result.not_in_subc[what] == 2 + more, f"another `k` in {name}", str(vars(result)))
+              result.not_in_subc[what] == 3 + more, f"another `k` in {name}", str(vars(result)))
+
+
+def test_bound_values(_: Case) -> None:
+    """What confirms the number of a bound, for each function of the capture `bound_values`: in the
+    text of LLVM's Clang the bound becomes the number it has in C, and another one."""
+    what = "the value of a bound that is a number in Clang's"
+    yes, unknown, never = "confirmed", "unknown", "never a number"
+    rows = (
+        ("int_object", 6, 3, yes), ("unsigned_object", 4, 3, yes), ("static_object", 3, 4, yes),
+        ("of_the_file", 3, 4, yes), ("enumerator", 7, 3, yes), ("comma", 2, 3, yes),
+        ("char_object", 44, 300, unknown), ("unsigned_char_object", 5, 261, unknown),
+        ("bool_object", 1, 5, unknown), ("floating_initializer", 3, 4, unknown),
+        ("long_object", 3, 4, unknown), ("initializer_in_braces", 44, 300, unknown),
+        ("enumeration_object", 6, 5, unknown),
+        ("wrapped_sum", 1, 4294967297, unknown), ("wrapped_product", 2, 4294967298, unknown),
+        ("wrapped_in_between", 4, 5, unknown), ("wide_enumerator", 2, 4294967298, unknown),
+        ("negative_enumerator", 1, 5, unknown),
+        ("volatile_object", 3, 4, unknown), ("no_initializer", 8, 3, unknown),
+        ("changing_object", 3, 4, never),
+        ("inner_block", 5, 3, unknown), ("after_a_block", 3, 5, unknown),
+        ("two_blocks", 6, 5, unknown), ("declared_again", 3, 4, unknown),
+        ("its_own_name", 3, 4, unknown), ("parameter", 3, 4, unknown),
+        ("type_of_parameter", 3, 4, unknown), ("type_of_pointer", 3, 4, unknown),
+        ("typedef_name", 5, 14, unknown),
+        ("cast", 47, 303, unknown), ("size", 7, 8, unknown), ("choice", 2, 3, unknown),
+        ("shift", 8, 3, unknown), ("division", 2, 1, unknown))
+    clang, trees = texts("bound_values")
+    base = compare(clang.encode().split(b"\n"), trees, APPLE)
+    check(not base.differences and not base.not_in_subc[what], "the capture has no number")
+    functions = re.findall(r"(?m)^0\tFunctionDecl\tname=(\w+)", trees)
+    check(functions == [name for name, *_ in rows], "each function has a row", str(functions))
+    # An initializer of another type than the object, though no node converts it.
+    char_objects = [change_in(text, side, "int_object", "const int", "const char")
+                    for text, side in ((clang, "clang"), (trees, "subc"))]
+    result = compare(change_in(char_objects[0], "clang", "int_object", "[k * 2]", "[6]").encode()
+                     .split(b"\n"), char_objects[1], APPLE)
+    check(char_objects[1] != trees and not result.differences and result.not_in_subc[what] == 1,
+          "an initializer that is not converted", str(vars(result)))
+    for name, right, wrong, expected in rows:
+        bound = re.search(rf"(?ms)^0\tFunctionDecl\tname={name}\t.*?\[([^\]\n]+)\]",
+                          trees).group(1)
+        for number in (right, wrong):
+            changed = change_in(clang, "clang", name, f"[{bound}]", f"[{number}]")
+            places = clang.count(f"[{bound}]") - changed.count(f"[{bound}]")
+            check(places > 0, f"{name}: the bound {bound} is there")
+            result = compare(changed.encode().split(b"\n"), trees, APPLE)
+            found = [f"{d.declaration}: {d.what}: {d.clang} | {d.subc}" for d in result.differences]
+            is_equal = expected == unknown or expected == yes and number == right
+            check(not found if is_equal else [f.split(":")[0] for f in found] == [name],
+                  f"{name}: {number} for `{bound}`, {expected}", "\n".join(found))
+            check(result.not_in_subc[what] == (places if expected == unknown else 0),
+                  f"{name}: {number} for `{bound}`, {expected}: what is counted",
+                  f"{result.not_in_subc[what]} of {places}")
 
 
 def test_nodes_near_rules(_: Case) -> None:

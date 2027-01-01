@@ -42,24 +42,27 @@ void f12(void) { taggd.b; }
 void f13(void) { Enumr; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'Enumr'; did you mean 'Enumer'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-38]]:81: note: 'Enumer' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: warning: expression result unused{{$}}
 void f14(void) { Enumr = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'Enumr'{{$}}
 void f15(void) { functon; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'functon'; did you mean 'function'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-43]]:95: note: 'function' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-44]]:95: note: 'function' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: warning: expression result unused{{$}}
 void f16(void) { functon(1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared function 'functon'; ISO C99 and later do not support implicit function declarations{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: note: did you mean 'function'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-47]]:95: note: 'function' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-49]]:95: note: 'function' declared here{{$}}
 void f17(void) { functon = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'functon'{{$}}
 void f18(void) { if (number) retrun 1; else numbr = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: use of undeclared identifier 'retrun'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:45: error: use of undeclared identifier 'numbr'; did you mean 'number'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-53]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-55]]:66: note: 'number' declared here{{$}}
 void f20(void) { if (number) numbr; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: use of undeclared identifier 'numbr'; did you mean 'number'?{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-56]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-58]]:66: note: 'number' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:30: warning: expression result unused{{$}}
 void f21(void) { breka; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'breka'{{$}}
 void f22(void) { els; }
@@ -82,6 +85,7 @@ void f29(void) { strct x; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'strct'; did you mean 'struct'?{{$}}
 void f30(void) { sizeoff number; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'sizeoff'; did you mean 'sizeof'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: expression result unused{{$}}
 void f31(void) { sizeoff(number); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared function 'sizeoff'; ISO C99 and later do not support implicit function declarations{{$}}
 void f32(void) { sizof(int); }

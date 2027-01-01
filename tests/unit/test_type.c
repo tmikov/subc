@@ -502,6 +502,45 @@ static void testTypedefSizeT(void) {
   }
 }
 
+/// A typedef with the attribute `warn_unused_result` is another one than that of the same name
+/// without it; what is declared with either stands for the same type.
+static void testWarnedTypedef(void) {
+  TypeFixture f;
+  TypeFixture_init(&f, "x86_64-linux-gnu");
+  QualType intT = builtin(&f, TY_INT);
+  QualType plain = TypeTable_typedef(&f.tt, name(&f, "T"), intT, 0);
+  QualType warned = TypeTable_warnedTypedef(&f.tt, name(&f, "T"), intT, 0);
+  TEST_ASSERT(!QualType_equals(plain, warned), "two typedefs");
+  TEST_ASSERT(QualType_isSame(plain, warned), "of the same type");
+  TEST_ASSERT(
+      QualType_equals(warned, TypeTable_warnedTypedef(&f.tt, name(&f, "T"), intT, 0)),
+      "one per name and type");
+  TEST_ASSERT(!QualType_warnsIfUnused(intT) && !QualType_warnsIfUnused(plain), "without it");
+  TEST_ASSERT(QualType_warnsIfUnused(warned), "with it");
+  TEST_ASSERT(QualType_warnsIfUnused(QualType_withQuals(warned, QUAL_CONST)), "qualified");
+  expectQuoted(warned, "'T' (aka 'int')");
+
+  // What stands for it has it too, but not what is made of it.
+  TEST_ASSERT(
+      QualType_warnsIfUnused(TypeTable_typedef(&f.tt, name(&f, "U"), warned, 0)),
+      "a typedef of the typedef");
+  TEST_ASSERT(
+      QualType_warnsIfUnused(TypeTable_typeof(&f.tt, TypeTable_typeof(&f.tt, warned))),
+      "`__typeof__(__typeof__(T))`");
+  TEST_ASSERT(!QualType_warnsIfUnused(TypeTable_typeof(&f.tt, plain)), "`__typeof__` without it");
+  TEST_ASSERT(!QualType_warnsIfUnused(TypeTable_pointer(&f.tt, warned)), "a pointer to it");
+  TEST_ASSERT(!QualType_warnsIfUnused(QualType_canonical(warned)), "the canonical type");
+
+  // It stays where the alignment of the typedef does not.
+  QualType volatileInt = QualType_withQuals(intT, QUAL_VOLATILE);
+  QualType array = TypeTable_warnedTypedef(
+      &f.tt, name(&f, "A"), TypeTable_array(&f.tt, volatileInt, ARRAY_BOUND_CONSTANT, 3, NULL), 16);
+  QualType constArray = TypeTable_declaredQualified(&f.tt, array, QUAL_CONST);
+  TEST_ASSERT(QualType_alignedAttr(array) == 16 && !QualType_alignedAttr(constArray), "`const A`");
+  TEST_ASSERT(QualType_warnsIfUnused(constArray), "`const A` has the attribute");
+  TypeFixture_done(&f);
+}
+
 /// A typedef with an `aligned` attribute: its own alignment, the underlying size, a canonical
 /// TY_ALIGNED type.
 static void testAlignedTypedef(void) {
@@ -1189,6 +1228,74 @@ static void testVariablyModified(void) {
   TypeFixture_done(&f);
 }
 
+/// Arrays whose bound is not computed: of variable length everywhere, and the types made of them
+/// say whether a bound that surely is no constant is in them too.
+static void testBoundNotComputed(void) {
+  TypeFixture f;
+  TypeFixture_init(&f, "x86_64-linux-gnu");
+  TypeTable *tt = &f.tt;
+  QualType intT = builtin(&f, TY_INT);
+  int e = 0, e2 = 0;
+  QualType open = TypeTable_array(tt, intT, ARRAY_BOUND_NOT_COMPUTED, 0, &e);
+  TEST_ASSERT(ArrayType_bound(open) == ARRAY_BOUND_NOT_COMPUTED, "the bound");
+  TEST_ASSERT(ArrayType_sizeExpr(open) == &e, "its expression");
+  TEST_ASSERT(!QualType_hasConstantSize(open) && QualType_isComplete(open), "no constant size");
+  TEST_ASSERT(
+      !QualType_isSame(open, TypeTable_array(tt, intT, ARRAY_BOUND_NOT_COMPUTED, 0, &e)),
+      "a type of its own");
+  QualType vla = TypeTable_array(tt, intT, ARRAY_BOUND_VARIABLE, 0, &e);
+  QualType star = TypeTable_array(tt, intT, ARRAY_BOUND_STAR, 0, NULL);
+  QualType fixed = TypeTable_array(tt, intT, ARRAY_BOUND_CONSTANT, 3, NULL);
+  const struct {
+    QualType leaf;
+    /// Whether nothing but bounds that are not computed makes it one of variable length.
+    bool notComputed;
+  } leaves[] = {
+      {open, true},
+      {TypeTable_typedef(tt, name(&f, "V"), open, 0), true},
+      {TypeTable_typedef(tt, name(&f, "A"), open, 16), true},
+      {QualType_withQuals(open, QUAL_CONST), true},
+      {TypeTable_array(tt, open, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), true},
+      {TypeTable_array(tt, fixed, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), true},
+      {vla, false},
+      {star, false},
+      {TypeTable_array(tt, open, ARRAY_BOUND_VARIABLE, 0, &e2), false},
+      {TypeTable_array(tt, vla, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), false},
+      {TypeTable_array(tt, star, ARRAY_BOUND_NOT_COMPUTED, 0, &e2), false},
+  };
+  for (size_t i = 0; i < sizeof(leaves) / sizeof(leaves[0]); ++i) {
+    QualType leaf = leaves[i].leaf;
+    bool notComputed = leaves[i].notComputed;
+    QualType outer = TypeTable_array(tt, leaf, ARRAY_BOUND_CONSTANT, 3, NULL);
+    const QualType arrays[] = {leaf, outer, QualType_canonical(outer)};
+    for (size_t k = 0; k < 3; ++k) {
+      TEST_ASSERT(QualType_isVariableArray(arrays[k]), "of variable length");
+      TEST_ASSERT(QualType_isVariablyModified(arrays[k]), "and variably modified");
+      TEST_ASSERT(QualType_isSizeNotComputed(arrays[k]) == notComputed, "its size");
+      TEST_ASSERT(QualType_areBoundsNotComputed(arrays[k]) == notComputed, "its bounds");
+    }
+    QualType p = TypeTable_pointer(tt, leaf);
+    const QualType others[] = {
+        p,
+        QualType_withQuals(p, QUAL_CONST),
+        TypeTable_array(tt, p, ARRAY_BOUND_CONSTANT, 3, NULL),
+        TypeTable_array(tt, leaf, ARRAY_BOUND_UNKNOWN, 0, NULL),
+        TypeTable_function(tt, p, NULL, 0, false, false),
+        TypeTable_atomic(tt, p)};
+    for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); ++k) {
+      TEST_ASSERT(QualType_isVariablyModified(others[k]), "variably modified");
+      TEST_ASSERT(!QualType_isSizeNotComputed(others[k]), "its size is that of no such array");
+      TEST_ASSERT(QualType_areBoundsNotComputed(others[k]) == notComputed, "the bounds in it");
+    }
+  }
+  const QualType plain[] = {intT, fixed, TypeTable_pointer(tt, fixed)};
+  for (size_t i = 0; i < sizeof(plain) / sizeof(plain[0]); ++i) {
+    TEST_ASSERT(!QualType_isSizeNotComputed(plain[i]), "a constant size");
+    TEST_ASSERT(!QualType_areBoundsNotComputed(plain[i]), "no such bound");
+  }
+  TypeFixture_done(&f);
+}
+
 /// Arrays whose bound has an error: each a type of its own, with its expression; and the types
 /// made of them, which all say so.
 static void testBoundError(void) {
@@ -1345,11 +1452,13 @@ int test_type_main(void) {
   testFunctionParams();
   testAlignedQualifiedParam();
   testTypedefSizeT();
+  testWarnedTypedef();
   testAlignedTypedef();
   testAlignedKept();
   testVla();
   testVlaNested();
   testVariablyModified();
+  testBoundNotComputed();
   testBoundError();
   testWithError();
   testRecords();

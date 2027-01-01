@@ -50,6 +50,7 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->prefixes_, 256);
   GrowableBuffer_init(&p->skipFrames_, 256);
   GrowableBuffer_init(&p->skipBrackets_, 256);
+  GrowableBuffer_init(&p->attrArgs_, 4 * sizeof(AttrArg));
   GrowableBuffer_init(&p->callArgs_, 16 * sizeof(Expr *));
   GrowableBuffer_init(&p->genericAssocs_, 4 * sizeof(GenericAssoc));
   GrowableBuffer_init(&p->offsetofParts_, 4 * sizeof(OffsetOfDesignator));
@@ -75,6 +76,7 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->prefixes_);
   GrowableBuffer_done(&p->skipFrames_);
   GrowableBuffer_done(&p->skipBrackets_);
+  GrowableBuffer_done(&p->attrArgs_);
   GrowableBuffer_done(&p->callArgs_);
   GrowableBuffer_done(&p->genericAssocs_);
   GrowableBuffer_done(&p->offsetofParts_);
@@ -206,22 +208,23 @@ static int openerOf(int kind) {
 }
 
 /// \param tok A token.
-/// \return the end of its text: for joined string literals, of the last one.
-static SMLoc endOf(const CToken *tok) {
+/// \return its text: for joined string literals, that of the last one.
+static SMRange lastPiece(const CToken *tok) {
   size_t pieces = tok->kind == TOK_STRING ? tok->u.string.pieceCount : 0;
-  return pieces ? tok->u.string.pieces[pieces - 1].end : tok->range.end;
+  return pieces ? tok->u.string.pieces[pieces - 1] : tok->range;
 }
 
 SMRange Parser_consume(Parser *p) {
   const CToken *tok = Parser_tok(p);
   SMRange range = tok->range;
-  SMLoc end = endOf(tok);
+  SMRange last = lastPiece(tok);
   if (tok->kind == TOK_EOF)
     return range;
   if (p->synthCount_) {
     if (--p->synthCount_)
       p->synth_ = p->synthNext_;
-    p->prevEnd_ = end;
+    p->prevStart_ = last.start;
+    p->prevEnd_ = last.end;
     return range;
   }
   int kind = consumeRaw(p)->kind;
@@ -231,7 +234,8 @@ SMRange Parser_consume(Parser *p) {
     if (TokenStream_depth(p->ts_, opener) < 0)
       TokenStream_setDepth(p->ts_, opener, 0);
   }
-  p->prevEnd_ = end;
+  p->prevStart_ = last.start;
+  p->prevEnd_ = last.end;
   return range;
 }
 

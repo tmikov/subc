@@ -1,0 +1,272 @@
+trees
+0	VarDecl	name=outer	file=bound_values.c	type=const int	decl=50
+1	IntegerLiteral	type=int	category=prvalue	value=3
+0	VarDecl	name=hidden	file=bound_values.c	type=const int	storage=static	decl=62
+1	IntegerLiteral	type=int	category=prvalue	value=9
+0	VarDecl	name=later	file=bound_values.c	type=const int	storage=extern	decl=63
+1	null
+0	EnumDecl	file=bound_values.c	type=enum (unnamed enum at bound_values.c:6:1)	decl=64	complete=1
+1	EnumConstantDecl	name=LESS	type=int	decl=65	value=-2
+0	EnumDecl	file=bound_values.c	type=enum (unnamed enum at bound_values.c:7:1)	decl=66	complete=1
+1	EnumConstantDecl	name=WIDE	type=unsigned int	decl=67	value=4294967295
+0	FunctionDecl	name=int_object	file=bound_values.c	type=void (void)	decl=68
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=1
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[k * 2]	decl=2
+4	null
+0	FunctionDecl	name=unsigned_object	file=bound_values.c	type=void (void)	decl=69
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=u	type=const unsigned int	decl=3
+4	IntegerLiteral	type=unsigned int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[u + 1]	decl=4
+4	null
+0	FunctionDecl	name=static_object	file=bound_values.c	type=void (void)	decl=70
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=s	type=const int	storage=static	decl=5
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[s]	decl=6
+4	null
+0	FunctionDecl	name=of_the_file	file=bound_values.c	type=void (void)	decl=71
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[outer]	decl=7
+4	null
+0	FunctionDecl	name=enumerator	file=bound_values.c	type=void (void)	decl=72
+1	CompoundStmt
+2	DeclStmt
+3	EnumDecl	type=enum (unnamed enum at bound_values.c:14:25)	decl=8	complete=1
+4	EnumConstantDecl	name=FOUR	type=int	decl=9	value=4
+2	DeclStmt
+3	VarDecl	name=a	type=int[outer + FOUR]	decl=10
+4	null
+0	FunctionDecl	name=comma	file=bound_values.c	type=void (void)	decl=73
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[(outer , 2)]	decl=11
+4	null
+0	FunctionDecl	name=char_object	file=bound_values.c	type=void (void)	decl=74
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=c	type=const char	decl=12
+4	ImplicitCastExpr	type=char	category=prvalue	cast=IntegralCast
+5	IntegerLiteral	type=int	category=prvalue	value=300
+2	DeclStmt
+3	VarDecl	name=a	type=int[c]	decl=13
+4	null
+0	FunctionDecl	name=unsigned_char_object	file=bound_values.c	type=void (void)	decl=75
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=c	type=const unsigned char	decl=14
+4	ImplicitCastExpr	type=unsigned char	category=prvalue	cast=IntegralCast
+5	IntegerLiteral	type=int	category=prvalue	value=260
+2	DeclStmt
+3	VarDecl	name=a	type=int[c + 1]	decl=15
+4	null
+0	FunctionDecl	name=bool_object	file=bound_values.c	type=void (void)	decl=76
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=b	type=const _Bool	decl=16
+4	ImplicitCastExpr	type=_Bool	category=prvalue	cast=IntegralToBoolean
+5	IntegerLiteral	type=int	category=prvalue	value=5
+2	DeclStmt
+3	VarDecl	name=a	type=int[b]	decl=17
+4	null
+0	FunctionDecl	name=floating_initializer	file=bound_values.c	type=void (void)	decl=77
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=18
+4	ImplicitCastExpr	type=int	category=prvalue	cast=FloatingToIntegral
+5	FloatingLiteral	type=double	category=prvalue	bits=400d99999999999a
+2	DeclStmt
+3	VarDecl	name=a	type=int[k]	decl=19
+4	null
+0	FunctionDecl	name=long_object	file=bound_values.c	type=void (void)	decl=78
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=l	type=const long	decl=20
+4	ImplicitCastExpr	type=long	category=prvalue	cast=IntegralCast
+5	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[l]	decl=21
+4	null
+0	FunctionDecl	name=initializer_in_braces	file=bound_values.c	type=void (void)	decl=79
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=c	type=const char	decl=22
+4	InitListExpr	type=char	category=prvalue
+5	ImplicitCastExpr	type=char	category=prvalue	cast=IntegralCast
+6	IntegerLiteral	type=int	category=prvalue	value=300
+2	DeclStmt
+3	VarDecl	name=a	type=int[c]	decl=23
+4	null
+0	FunctionDecl	name=enumeration_object	file=bound_values.c	type=void (void)	decl=80
+1	CompoundStmt
+2	DeclStmt
+3	EnumDecl	type=enum (unnamed enum at bound_values.c:24:39)	decl=24	complete=1
+4	EnumConstantDecl	name=SIX	type=int	decl=25	value=6
+3	VarDecl	name=e	type=const enum (unnamed enum at bound_values.c:24:39)	desugared=const enum (unnamed at bound_values.c:24:39)	decl=26
+4	ImplicitCastExpr	type=enum (unnamed enum at bound_values.c:24:39)	desugared=enum (unnamed at bound_values.c:24:39)	category=prvalue	cast=IntegralCast
+5	DeclRefExpr	type=int	category=prvalue	decl=25	declkind=EnumConstantDecl	name=SIX	decltype=int
+2	DeclStmt
+3	VarDecl	name=a	type=int[e]	decl=27
+4	null
+0	FunctionDecl	name=wrapped_sum	file=bound_values.c	type=void (void)	decl=81
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const unsigned int	decl=28
+4	IntegerLiteral	type=unsigned int	category=prvalue	value=4294967295
+2	DeclStmt
+3	VarDecl	name=a	type=int[k + 2]	decl=29
+4	null
+0	FunctionDecl	name=wrapped_product	file=bound_values.c	type=void (void)	decl=82
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const unsigned int	decl=30
+4	IntegerLiteral	type=unsigned int	category=prvalue	value=2147483649
+2	DeclStmt
+3	VarDecl	name=a	type=int[k * 2]	decl=31
+4	null
+0	FunctionDecl	name=wrapped_in_between	file=bound_values.c	type=void (void)	decl=83
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=u	type=const unsigned int	decl=32
+4	IntegerLiteral	type=unsigned int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[u - 4 + 5]	decl=33
+4	null
+0	FunctionDecl	name=wide_enumerator	file=bound_values.c	type=void (void)	decl=84
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=34
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[k + WIDE]	decl=35
+4	null
+0	FunctionDecl	name=negative_enumerator	file=bound_values.c	type=void (void)	decl=85
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=k	type=const int	decl=36
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[k + LESS]	decl=37
+4	null
+0	FunctionDecl	name=volatile_object	file=bound_values.c	type=void (void)	decl=86
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=v	type=const volatile int	decl=38
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[v]	decl=39
+4	null
+0	FunctionDecl	name=no_initializer	file=bound_values.c	type=void (void)	decl=87
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[later]	decl=40
+4	null
+0	FunctionDecl	name=changing_object	file=bound_values.c	type=void (void)	decl=88
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=n	type=int	decl=41
+4	IntegerLiteral	type=int	category=prvalue	value=3
+2	DeclStmt
+3	VarDecl	name=a	type=int[n]	decl=42
+4	null
+0	FunctionDecl	name=inner_block	file=bound_values.c	type=void (void)	decl=89
+1	CompoundStmt
+2	CompoundStmt
+3	DeclStmt
+4	VarDecl	name=outer	type=const int	decl=43
+5	IntegerLiteral	type=int	category=prvalue	value=5
+3	DeclStmt
+4	VarDecl	name=a	type=int[outer]	decl=44
+5	null
+0	FunctionDecl	name=after_a_block	file=bound_values.c	type=void (void)	decl=90
+1	CompoundStmt
+2	CompoundStmt
+3	DeclStmt
+4	VarDecl	name=outer	type=const int	decl=45
+5	IntegerLiteral	type=int	category=prvalue	value=5
+2	DeclStmt
+3	VarDecl	name=a	type=int[outer]	decl=46
+4	null
+0	FunctionDecl	name=two_blocks	file=bound_values.c	type=void (void)	decl=91
+1	CompoundStmt
+2	CompoundStmt
+3	DeclStmt
+4	VarDecl	name=k	type=const int	decl=47
+5	IntegerLiteral	type=int	category=prvalue	value=5
+2	CompoundStmt
+3	DeclStmt
+4	VarDecl	name=k	type=const int	decl=48
+5	IntegerLiteral	type=int	category=prvalue	value=6
+3	DeclStmt
+4	VarDecl	name=a	type=int[k]	decl=49
+5	null
+0	FunctionDecl	name=declared_again	file=bound_values.c	type=void (void)	decl=92
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=outer	type=const int	storage=extern	decl=50	previous=1
+4	null
+2	DeclStmt
+3	VarDecl	name=a	type=int[outer]	decl=51
+4	null
+0	FunctionDecl	name=its_own_name	file=bound_values.c	type=void (void)	decl=93
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=outer	type=int[outer]	decl=52
+4	null
+0	FunctionDecl	name=parameter	file=bound_values.c	type=void (int)	decl=94
+1	ParmVarDecl	name=outer	type=int	decl=95
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[outer]	decl=53
+4	null
+0	FunctionDecl	name=type_of_parameter	file=bound_values.c	type=void (int, int (*)[outer])	decl=96
+1	ParmVarDecl	name=outer	type=int	decl=97
+1	ParmVarDecl	type=int (*)[outer]	decl=98
+1	null
+0	FunctionDecl	name=type_of_pointer	file=bound_values.c	type=void (void)	decl=99
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=f	type=void (*)(int, int (*)[outer])	decl=54
+4	null
+0	FunctionDecl	name=typedef_name	file=bound_values.c	type=void (void)	decl=100
+1	CompoundStmt
+2	DeclStmt
+3	TypedefDecl	name=hidden	type=char	decl=55
+2	DeclStmt
+3	VarDecl	name=a	type=int[(hidden)+2 + outer]	decl=56
+4	null
+0	FunctionDecl	name=cast	file=bound_values.c	type=void (void)	decl=101
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[(char)300 + outer]	decl=57
+4	null
+0	FunctionDecl	name=size	file=bound_values.c	type=void (void)	decl=102
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[sizeof(int) + outer]	decl=58
+4	null
+0	FunctionDecl	name=choice	file=bound_values.c	type=void (void)	decl=103
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[outer ? 2 : outer]	decl=59
+4	null
+0	FunctionDecl	name=shift	file=bound_values.c	type=void (void)	decl=104
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[1 << outer]	decl=60
+4	null
+0	FunctionDecl	name=division	file=bound_values.c	type=void (void)	decl=105
+1	CompoundStmt
+2	DeclStmt
+3	VarDecl	name=a	type=int[-7 / outer + 4]	decl=61
+4	null
+end	functions=34	declarations=40	nodes=270

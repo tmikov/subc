@@ -268,7 +268,8 @@ typedef enum CastKind {
 enum {
   /// The value is known to be 0 or 1 (Clang's isKnownToHaveBooleanValue()): `_Bool`, `!`, a
   /// comparison, `&&`, `||`, or `&`, `^`, `|` and `?:` whose operands are, a comma or unary `+`
-  /// whose operand is, through parentheses and implicit conversions.
+  /// whose operand is, through parentheses, `__extension__`, what `_Generic` and
+  /// `__builtin_choose_expr` select, and implicit conversions.
   EXPR_FLAG_BOOLEAN = 1,
   /// Clang's isUnusedResultAWarning() is false for it: an unused value of the expression draws
   /// no warning (a comma whose right operand is a literal 0, the idiom that hides a value, or an
@@ -276,10 +277,11 @@ enum {
   EXPR_FLAG_UNUSED_QUIET = 2,
   /// A part of it that is always evaluated never has a constant value, as the evaluation of
   /// constant expressions decides it (an assignment, an increment, a call to a function that is
-  /// not a builtin, `__builtin_va_arg`, a read of an object that is not of a constant type or is
-  /// volatile, or of a parameter): it is neither an integer constant expression nor foldable,
-  /// which the evaluation then need not walk. The operands of `&&`, `||` and `?:` that the first
-  /// one selects are not looked at. Also an expression with EXPR_FLAG_VALUE_UNKNOWN.
+  /// not a builtin, but for one that Clang computes and subc does not, `__builtin_va_arg`, a read
+  /// of an object that is not of a constant type or is volatile, or of a parameter): it is neither
+  /// an integer constant expression nor foldable, which the evaluation then need not walk. The
+  /// operands of `&&`, `||` and `?:` that the first one selects are not looked at. Also an
+  /// expression with EXPR_FLAG_VALUE_UNKNOWN.
   EXPR_FLAG_NEVER_CONSTANT = 4,
   /// It is not an integer constant expression (C11 6.6p6, Clang's CheckICE()), which looks into
   /// every operand but those of `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`
@@ -288,16 +290,17 @@ enum {
   /// part of another type than an integer type (a floating literal cast directly
   /// to an integer type aside), a reference to an object, `&`, `*`, a subscript, a member
   /// access, a conversion other than between integers, or a call to a function that is not a
-  /// builtin. It may still fold (GNU folding); the evaluation of an integer constant expression
-  /// need not walk it.
+  /// builtin, but for one that Clang computes and subc does not. It may still fold (GNU folding);
+  /// the evaluation of an integer constant expression need not walk it.
   EXPR_FLAG_NOT_ICE = 8,
-  /// A quiet evaluation of it as a whole (Sema_foldConstant(), Sema_evaluateConstant(), for the
-  /// warnings) failed: it has no value as a constant, which the quiet evaluations of the trees
-  /// that hold it then need not compute again. Set by those evaluations, not when the node is
-  /// made: a memo, so that warnings that fold the operands of each operator of a chain cost
-  /// linear time. As a memo it is written through the `const Expr *` that the evaluations take
+  /// A quiet evaluation of it as a whole where a constant is required (Sema_foldConstant(),
+  /// Sema_evaluateConstant()) failed: it has no value as a constant, which the quiet evaluations
+  /// of the trees that hold it then need not compute again. Set by those evaluations, not when the
+  /// node is made: a memo, so that folding the operands of each operator of a chain costs linear
+  /// time. As a memo it is written through the `const Expr *` that the evaluations take
   /// (rememberFailure() in SemaConstCheck.c): the nodes are the arena's, never in read-only
-  /// storage, and the flag changes no meaning of the node.
+  /// storage, and the flag changes no meaning of the node. The evaluations for warnings, for which
+  /// it may have a value or none where here it has, have flags of their own.
   EXPR_FLAG_FOLD_FAILED = 16,
   /// Its type depends on an error (Clang's type-dependent expression): the operators over it are
   /// not checked (see Expr_isUnchecked()), but for a few that go by the type it shows, which is
@@ -311,6 +314,20 @@ enum {
   /// association of `_Generic` not selected). Alone it changes nothing of how the expression is
   /// checked and evaluated.
   EXPR_FLAG_HAS_ERROR = 128,
+  /// An evaluation for a warning (Sema_foldForWarning()) found no value in it, no side effect
+  /// passed over before it, whatever the warning allows. A memo of those evaluations, as
+  /// EXPR_FLAG_FOLD_FAILED is of the others (SemaConst_keep()).
+  EXPR_FLAG_NO_WARNED_VALUE = 256,
+  /// An evaluation has kept a result of it (see Sema::warnedValues_); the table is asked for no
+  /// other node.
+  EXPR_FLAG_HAS_KEPT_VALUE = 512,
+  /// With EXPR_FLAG_NO_WARNED_VALUE: it has none only because subc does not compute what Clang does
+  /// (see NodeResult::notComputed).
+  EXPR_FLAG_NOT_COMPUTED = 1024,
+  /// It, or a part of it, modifies an object that it names directly: `=`, a compound assignment,
+  /// `++` or `--` of an EXPR_DECL_REF, in parentheses perhaps. The part may be one that is never
+  /// evaluated. An expression without it needs no Sema_checkSequence().
+  EXPR_FLAG_MODIFIES = 2048,
   /// The three marks of an expression with an error.
   EXPR_ERROR_MARKS = EXPR_FLAG_UNCHECKED | EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR,
 };
@@ -385,7 +402,7 @@ typedef struct Expr {
   /// The value category.
   ValueCategory category;
   /// EXPR_FLAG_* bits.
-  unsigned char flags;
+  unsigned short flags;
   /// The type of the value, its typedef sugar kept for diagnostics.
   QualType type;
   /// The range of the whole expression in the source. That of an implicit conversion is the
@@ -782,7 +799,13 @@ const Expr *Expr_ignoreParens(const Expr *e);
 ///   (Clang's IgnoreParens()).
 const Expr *Expr_ignoreParensAndSelections(const Expr *e);
 
-/// Look through the parentheses and the implicit conversions around \p e.
+/// \param e An expression (must not be NULL).
+/// \return the first node under \p e, \p e included, that is not EXPR_IMPLICIT_CAST.
+const Expr *Expr_ignoreImpCasts(const Expr *e);
+
+/// Look through the parentheses and the implicit conversions around \p e, and through nothing else.
+/// Clang's IgnoreParenImpCasts() looks through `__extension__` and what `_Generic` and
+/// `__builtin_choose_expr` select too: that is Sema_ignoreParenImpCasts().
 ///
 /// \param e An expression (must not be NULL).
 /// \return the first node under \p e, \p e included, that is neither EXPR_PAREN nor

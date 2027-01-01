@@ -5,6 +5,7 @@
 
 inputs/anonymous-records.c
 inputs/atomics.c
+inputs/availability.c
 inputs/attributes.c
 inputs/bit-field-promotions.c
 inputs/bit-fields.c
@@ -16,6 +17,7 @@ inputs/composite-types.c
 inputs/compound-literals.c
 inputs/declarations.c
 inputs/elvis.c
+inputs/enum-attributes.c
 inputs/explicit-casts.c
 inputs/extensions.c
 inputs/implicit-casts.c

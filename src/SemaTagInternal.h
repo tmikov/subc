@@ -43,6 +43,8 @@ typedef struct TagFrame {
   /// For a structure or union, the first `transparent_union` after its keyword, checked again at
   /// its closing brace (see Sema_recheckTransparentUnion()); NULL for none.
   const Attr *keywordTransparent;
+  /// For an enumeration, where what the values of its constants use starts in Sema::uses_.
+  size_t usesStart;
 } TagFrame;
 
 /// A name among the members of the records being defined.
@@ -69,6 +71,15 @@ void Sema_pushTagFrame(Sema *s, const TagFrame *frame);
 ///
 /// \param s The state, with a definition being parsed.
 void Sema_popTagFrame(Sema *s);
+
+/// Append a tag as Clang quotes its declaration in a diagnostic: `'E'`, also for one without a name
+/// that the typedef `E` names, or for an anonymous one `'enum (unnamed at t.c:1:8)'`.
+///
+/// \param s The state.
+/// \param tag The declaration that defines it.
+/// \param isAnonymousMember Whether it is that of an anonymous member: `(anonymous at t.c:1:8)`.
+/// \param out Receives the text.
+void Sema_appendTagName(Sema *s, const Decl *tag, bool isAnonymousMember, StringBuffer *out);
 
 /// Give the declaration that defines a tag its children (Decl::u.tag.children), copied to the
 /// compilation's arena.

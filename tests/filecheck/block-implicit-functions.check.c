@@ -53,6 +53,7 @@ void f16(void) { g16; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'g16'{{$}}
 void f17(void) { g17(); g17; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared function 'g17'; ISO C99 and later do not support implicit function declarations{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: warning: expression result unused{{$}}
 void f18(void) { &g18; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: use of undeclared identifier 'g18'; did you mean 'f18'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:6: note: 'f18' declared here{{$}}
@@ -82,6 +83,7 @@ void f25(void) { g25(g25()); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared function 'g25'; ISO C99 and later do not support implicit function declarations{{$}}
 void f26(void) { sizeof(g26()); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: call to undeclared function 'g26'; ISO C99 and later do not support implicit function declarations{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: expression result unused{{$}}
 void f27(void) { printf("x"); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared library function 'printf' with type 'int (const char *, ...)'; ISO C99 and later do not support implicit function declarations{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: note: include the header <stdio.h> or explicitly provide a declaration for 'printf'{{$}}

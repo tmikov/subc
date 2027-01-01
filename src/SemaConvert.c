@@ -86,7 +86,13 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
 // ---------------------------------------------------------------------------------------------
 // The default conversions
 
-Expr *Sema_defaultConversion(Sema *s, Expr *e) {
+/// Sema_defaultConversion().
+///
+/// \param s The state.
+/// \param e An expression, or NULL.
+/// \param isRead Whether an lvalue is read, and not only its type looked at.
+/// \return the converted expression, or NULL.
+static Expr *defaultConversion(Sema *s, Expr *e, bool isRead) {
   if (!e || QualType_kind(e->type) == TY_UNKNOWN)
     return e;
   const Expr *ovl = Sema_overloadPlaceholder(e);
@@ -96,11 +102,8 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   }
   TypeKind k = QualType_kind(e->type);
   if (e->category == VALUE_FUNCTION) {
-    const Expr *ref = Expr_ignoreParensAndSelections(e);
-    if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
-      SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
+    if (!Sema_checkNotBuiltinName(s, e))
       return NULL;
-    }
     return Sema_implicitCast(s, e, Sema_pointerTo(s, e->type), CAST_FUNCTION_TO_POINTER_DECAY);
   }
   if (k == TY_ARRAY) {
@@ -116,8 +119,11 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   QualType value = QualType_valueType(e->type);
   if (k == TY_ATOMIC && QualType_kind(value) == TY_VOID)
     return Sema_implicitCast(s, e, value, CAST_TO_VOID);
-  if (e->category == VALUE_LVALUE && k != TY_VOID)
+  if (e->category == VALUE_LVALUE && k != TY_VOID) {
+    if (isRead)
+      Sema_warnNullDereference(s, e);
     e = Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+  }
   // An atomic value that was not read from an lvalue, `(ai = bad)`: as Clang, which has no
   // conversion for it, one that is not checked stays so.
   if (k == TY_ATOMIC && !Expr_isUnchecked(e))
@@ -125,12 +131,23 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
   return e;
 }
 
+Expr *Sema_defaultConversion(Sema *s, Expr *e) {
+  return defaultConversion(s, e, true);
+}
+
+Expr *Sema_unreadConversion(Sema *s, Expr *e) {
+  return defaultConversion(s, e, false);
+}
+
 Expr *Sema_readIfAtomic(Sema *s, Expr *e) {
   return QualType_kind(e->type) == TY_ATOMIC ? Sema_defaultConversion(s, e) : e;
 }
 
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
-  e = Sema_defaultConversion(s, e);
+  return Sema_promoteOperand(s, Sema_defaultConversion(s, e));
+}
+
+Expr *Sema_promoteOperand(Sema *s, Expr *e) {
   if (!e || !QualType_isIntegerType(e->type))
     return e;
   const RecordMember *bf = Expr_sourceBitField(e);
@@ -339,42 +356,51 @@ CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
   return CAST_NOOP;
 }
 
-NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
-  // As Clang's isNullPointerConstant(): parentheses, implicit conversions, the selected operand of
-  // `_Generic` and `__builtin_choose_expr`, a cast of an integer to an unqualified `void *`, and
-  // the source of the second operand of GNU `a ?: b` are looked through.
+/// \param e An expression.
+/// \return what Clang's isNullPointerConstant() looks at: parentheses, implicit conversions, the
+///   selected operand of `_Generic` and `__builtin_choose_expr`, a cast of an integer to an
+///   unqualified `void *`, and the source of the second operand of GNU `a ?: b` are looked through.
+static const Expr *nullPointerOperand(const Expr *e) {
   for (;;) {
-    if (e->kind == EXPR_PAREN) {
+    if (e->kind == EXPR_PAREN)
       e = e->u.paren.sub;
-    } else if (e->kind == EXPR_IMPLICIT_CAST) {
+    else if (e->kind == EXPR_IMPLICIT_CAST)
       e = e->u.cast.operand;
-    } else if (e->kind == EXPR_OPAQUE_VALUE) {
+    else if (e->kind == EXPR_OPAQUE_VALUE)
       e = e->u.opaque.source;
-    } else if (e->kind == EXPR_GENERIC) {
+    else if (e->kind == EXPR_GENERIC)
       e = e->u.generic.assocs[e->u.generic.selected].expr;
-    } else if (e->kind == EXPR_CHOOSE) {
+    else if (e->kind == EXPR_CHOOSE)
       e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    } else if (
+    else if (
         e->kind == EXPR_CAST && QualType_kind(e->type) == TY_POINTER &&
         QualType_kind(PointerType_pointee(e->type)) == TY_VOID &&
         QualType_quals(PointerType_pointee(e->type)) == 0 &&
-        QualType_isIntegerType(e->u.cast.operand->type)) {
+        QualType_isIntegerType(e->u.cast.operand->type))
       e = e->u.cast.operand;
-    } else {
-      break;
-    }
+    else
+      return e;
   }
-  if (!QualType_isIntegerType(e->type))
-    return NULL_POINTER_NONE;
+}
+
+NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
+  e = nullPointerOperand(e);
   ConstValue v;
-  if (!Sema_isIntegerConstantExpr(s, e, &v) || !ConstValue_isKnown(&v) ||
-      !Int128_isZero(ConstValue_int(&v)))
+  if (!QualType_isIntegerType(e->type) || !Sema_isIntegerConstantExpr(s, e, &v) ||
+      !ConstValue_isKnown(&v) || !Int128_isZero(ConstValue_int(&v)))
     return NULL_POINTER_NONE;
   return e->kind == EXPR_INT_LITERAL ? NULL_POINTER_ZERO_LITERAL : NULL_POINTER_ZERO_EXPRESSION;
 }
 
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e) {
   return Sema_nullPointerKind(s, e) != NULL_POINTER_NONE;
+}
+
+bool Sema_mayBeNullPointerConstant(Sema *s, const Expr *e) {
+  e = nullPointerOperand(e);
+  ConstValue v;
+  return QualType_isIntegerType(e->type) && Sema_mayBeIntegerConstantExpr(s, e) &&
+      (!Sema_foldForWarning(s, e, FOLD_STRICT, &v) || Int128_isZero(ConstValue_int(&v)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -444,6 +470,9 @@ Expr *Sema_unusedValue(Sema *s, Expr *e) {
   if (kind == TY_ENUM && !QualType_isComplete(e->type))
     return Sema_implicitCast(s, e, Sema_builtinType(s, TY_VOID), CAST_TO_VOID);
   Expr *value = Sema_defaultConversion(s, e);
+  // The name of a register array, whose address is an error, stays as it is in Clang.
+  if (!value && kind == TY_ARRAY)
+    return e;
   if (value && QualType_kind(value->type) != TY_VOID && !QualType_isComplete(value->type)) {
     Sema_errorIncomplete(
         s,

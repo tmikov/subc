@@ -74,7 +74,8 @@ static bool isBooleanValued(const Expr *e) {
     return Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_BOOLEAN);
   case EXPR_UNARY:
     return e->u.unary.op == EXPR_OP_LNOT ||
-        (e->u.unary.op == EXPR_OP_PLUS && Expr_hasFlag(e->u.unary.operand, EXPR_FLAG_BOOLEAN));
+        ((e->u.unary.op == EXPR_OP_PLUS || e->u.unary.op == EXPR_OP_EXTENSION) &&
+         Expr_hasFlag(e->u.unary.operand, EXPR_FLAG_BOOLEAN));
   case EXPR_BINARY:
     switch (e->u.binary.op) {
     case EXPR_OP_LAND:
@@ -103,68 +104,6 @@ static bool isBooleanValued(const Expr *e) {
   case EXPR_CHOOSE:
     return Expr_hasFlag(
         e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs, EXPR_FLAG_BOOLEAN);
-  default:
-    return false;
-  }
-}
-
-/// \param e A node whose children are complete.
-/// \return whether an unused value of it draws no warning (see EXPR_FLAG_UNUSED_QUIET).
-static bool isUnusedQuiet(const Expr *e) {
-  // Clang says nothing of a recovery expression, also of one whose type is known.
-  if (e->kind == EXPR_RECOVERY)
-    return true;
-  // A volatile object is read; a `volatile void` lvalue is not converted to a value, and Clang
-  // says so (see Sema_warnUnusedLeft()).
-  if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
-      !Sema_isVoidObject(e->type))
-    return true;
-  switch (e->kind) {
-  case EXPR_PAREN:
-    return Expr_hasFlag(e->u.paren.sub, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_IMPLICIT_CAST:
-    return Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_CAST:
-    // A cast to void says that the value is discarded; nothing is said of one that is not checked.
-    return e->u.cast.castKind == CAST_TO_VOID ||
-        Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_VALUE_UNKNOWN);
-  case EXPR_UNARY:
-    switch (e->u.unary.op) {
-    case EXPR_OP_PRE_INC:
-    case EXPR_OP_PRE_DEC:
-    case EXPR_OP_POST_INC:
-    case EXPR_OP_POST_DEC:
-      return true;
-    case EXPR_OP_EXTENSION:
-      return Expr_hasFlag(e->u.unary.operand, EXPR_FLAG_UNUSED_QUIET);
-    default:
-      return false;
-    }
-  case EXPR_ASSIGN:
-  case EXPR_CALL:
-  case EXPR_VA_ARG:
-    return true;
-  case EXPR_BINARY:
-    if (e->u.binary.op == EXPR_OP_COMMA) {
-      // `(e, 0)` hides the value of e.
-      const Expr *r = Expr_ignoreParens(e->u.binary.rhs);
-      uint64_t value = 0;
-      if (Sema_literalValue(r, &value) && value == 0)
-        return true;
-      return Expr_hasFlag(e->u.binary.rhs, EXPR_FLAG_UNUSED_QUIET);
-    }
-    if (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR)
-      return Expr_hasFlag(e->u.binary.lhs, EXPR_FLAG_UNUSED_QUIET) ||
-          Expr_hasFlag(e->u.binary.rhs, EXPR_FLAG_UNUSED_QUIET);
-    return false;
-  case EXPR_CONDITIONAL:
-    return Expr_hasFlag(e->u.conditional.lhs, EXPR_FLAG_UNUSED_QUIET) ||
-        Expr_hasFlag(e->u.conditional.rhs, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_GENERIC:
-    return Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, EXPR_FLAG_UNUSED_QUIET);
-  case EXPR_CHOOSE:
-    return Expr_hasFlag(
-        e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs, EXPR_FLAG_UNUSED_QUIET);
   default:
     return false;
   }
@@ -267,7 +206,7 @@ static bool isNeverConstant(const Expr *e) {
   case EXPR_TRANSPARENT_UNION:
     return true;
   case EXPR_CALL:
-    return !Expr_builtinCallee(e);
+    return !Expr_builtinCallee(e) && !Sema_isFoldedByClang(e);
   case EXPR_GENERIC:
     return Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, never);
   case EXPR_CHOOSE:
@@ -358,7 +297,8 @@ static bool isNotIce(const Expr *e) {
     }
     break;
   case EXPR_CALL:
-    return !Expr_builtinCallee(e);
+    // One that Clang computes and subc does not is one for Clang.
+    return !Expr_builtinCallee(e) && !Sema_isFoldedByClang(e);
   case EXPR_OFFSETOF:
     // As in Clang, it is one whenever the evaluator has its value, whatever its indexes are.
     break;
@@ -403,6 +343,15 @@ static unsigned alignMarks(const Expr *e) {
   return d->alignUnknown ? CHECKED_ERROR_MARKS : EXPR_FLAG_HAS_ERROR;
 }
 
+/// The flags that an operator takes from its operands.
+#define INHERITED_FLAGS (EXPR_ERROR_MARKS | EXPR_FLAG_MODIFIES)
+
+/// \param e An operand that an operator modifies.
+/// \return EXPR_FLAG_MODIFIES if it names an object.
+static unsigned modifiedFlag(const Expr *e) {
+  return Expr_ignoreParensAndSelections(e)->kind == EXPR_DECL_REF ? EXPR_FLAG_MODIFIES : 0;
+}
+
 /// The three marks of an expression with an error, as Clang's computeDependence() functions
 /// have them: an operator takes the marks of its operands, but that
 /// - a construct whose type is written (a cast, `__builtin_va_arg`, `__builtin_offsetof`, a
@@ -412,9 +361,12 @@ static unsigned alignMarks(const Expr *e) {
 /// - `_Generic` and `__builtin_choose_expr` have the type and the value of the expression they
 ///   select, unless what selects it is not known.
 ///
+/// And EXPR_FLAG_MODIFIES, which an operator takes from its operands too, if they are evaluated.
+///
 /// \param e A node whose children are complete.
-/// \return its EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR.
-static unsigned errorMarks(const Expr *e) {
+/// \return its EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN, EXPR_FLAG_HAS_ERROR and, unless it has
+///   the first of these because of its type, EXPR_FLAG_MODIFIES.
+static unsigned inheritedFlags(const Expr *e) {
   // Whatever made it, an expression of a type with an error in it depends on the error.
   // An unresolved reference shows the type of one of its set.
   if (QualType_hasError(e->type) && !Sema_overloadPlaceholder(e))
@@ -437,36 +389,38 @@ static unsigned errorMarks(const Expr *e) {
         ? CHECKED_ERROR_MARKS
         : 0;
   case EXPR_PAREN:
-    return e->u.paren.sub->flags & EXPR_ERROR_MARKS;
+    return e->u.paren.sub->flags & INHERITED_FLAGS;
   case EXPR_UNARY:
-    return e->u.unary.operand->flags & EXPR_ERROR_MARKS;
+    return (e->u.unary.operand->flags & INHERITED_FLAGS) |
+        (e->u.unary.op >= EXPR_OP_PRE_INC ? modifiedFlag(e->u.unary.operand) : 0);
   case EXPR_BINARY:
-    return (e->u.binary.lhs->flags | e->u.binary.rhs->flags) & EXPR_ERROR_MARKS;
+    return (e->u.binary.lhs->flags | e->u.binary.rhs->flags) & INHERITED_FLAGS;
   case EXPR_ASSIGN:
-    return (e->u.assign.lhs->flags | e->u.assign.rhs->flags) & EXPR_ERROR_MARKS;
+    return ((e->u.assign.lhs->flags | e->u.assign.rhs->flags) & INHERITED_FLAGS) |
+        modifiedFlag(e->u.assign.lhs);
   case EXPR_SUBSCRIPT:
-    return (e->u.subscript.lhs->flags | e->u.subscript.rhs->flags) & EXPR_ERROR_MARKS;
+    return (e->u.subscript.lhs->flags | e->u.subscript.rhs->flags) & INHERITED_FLAGS;
   case EXPR_MEMBER:
-    return e->u.member.base->flags & EXPR_ERROR_MARKS;
+    return e->u.member.base->flags & INHERITED_FLAGS;
   case EXPR_TRANSPARENT_UNION:
-    return e->u.unionArg.operand->flags & EXPR_ERROR_MARKS;
+    return e->u.unionArg.operand->flags & INHERITED_FLAGS;
   case EXPR_CONDITIONAL:
     return (e->u.conditional.cond->flags | e->u.conditional.lhs->flags |
             e->u.conditional.rhs->flags) &
-        EXPR_ERROR_MARKS;
+        INHERITED_FLAGS;
   case EXPR_OPAQUE_VALUE:
-    return e->u.opaque.source->flags & EXPR_ERROR_MARKS;
+    return e->u.opaque.source->flags & INHERITED_FLAGS;
   case EXPR_CALL: {
     unsigned flags = e->u.call.callee->flags;
     for (unsigned i = 0; i < e->u.call.argCount; ++i)
       flags |= e->u.call.args[i]->flags;
-    return flags & EXPR_ERROR_MARKS;
+    return flags & INHERITED_FLAGS;
   }
   case EXPR_IMPLICIT_CAST:
   case EXPR_CAST:
-    return e->u.cast.operand->flags & CHECKED_ERROR_MARKS;
+    return e->u.cast.operand->flags & (CHECKED_ERROR_MARKS | EXPR_FLAG_MODIFIES);
   case EXPR_VA_ARG:
-    return e->u.vaArg.list->flags & CHECKED_ERROR_MARKS;
+    return e->u.vaArg.list->flags & (CHECKED_ERROR_MARKS | EXPR_FLAG_MODIFIES);
   case EXPR_OFFSETOF: {
     unsigned flags = QualType_hasError(e->u.offsetOf.type) ? CHECKED_ERROR_MARKS : 0;
     for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
@@ -495,7 +449,7 @@ static unsigned errorMarks(const Expr *e) {
     for (unsigned i = 0; i < e->u.generic.assocCount; ++i)
       flags |= e->u.generic.assocs[i].expr->flags;
     return (flags & EXPR_FLAG_HAS_ERROR) |
-        (e->u.generic.assocs[e->u.generic.selected].expr->flags & EXPR_ERROR_MARKS);
+        (e->u.generic.assocs[e->u.generic.selected].expr->flags & INHERITED_FLAGS);
   }
   case EXPR_CHOOSE: {
     const Expr *cond = e->u.choose.cond;
@@ -503,14 +457,15 @@ static unsigned errorMarks(const Expr *e) {
       return EXPR_ERROR_MARKS;
     unsigned flags = cond->flags | e->u.choose.lhs->flags | e->u.choose.rhs->flags;
     const Expr *chosen = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
-    return (flags & EXPR_FLAG_HAS_ERROR) | (chosen->flags & EXPR_ERROR_MARKS);
+    return (flags & EXPR_FLAG_HAS_ERROR) | (chosen->flags & INHERITED_FLAGS);
   }
   case EXPR_COMPOUND_LITERAL: {
     // A list that is not checked does not complete an array of unknown bound.
     unsigned marks = e->u.compound.syntax->errorMarks;
     bool unknownBound =
         QualType_kind(e->type) == TY_ARRAY && ArrayType_bound(e->type) == ARRAY_BOUND_UNKNOWN;
-    return unknownBound ? marks : marks & CHECKED_ERROR_MARKS;
+    return (unknownBound ? marks : marks & CHECKED_ERROR_MARKS) |
+        (e->u.compound.syntax->modifies ? EXPR_FLAG_MODIFIES : 0);
   }
   case EXPR_RECOVERY: {
     // Also one of a known type depends on an operand that is not checked.
@@ -527,12 +482,14 @@ static unsigned errorMarks(const Expr *e) {
 }
 
 Expr *Sema_finishExpr(Expr *e) {
-  unsigned marks = errorMarks(e);
+  unsigned marks = inheritedFlags(e);
   bool never = (marks & EXPR_FLAG_VALUE_UNKNOWN) || isNeverConstant(e);
-  e->flags = (unsigned char)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
-                             (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
-                             (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
-                             (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
+  // Sema_isUnusedQuiet() asks for the marks.
+  e->flags = (unsigned short)marks;
+  e->flags = (unsigned short)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
+                              (Sema_isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
+                              (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
+                              (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
   return e;
 }
 
@@ -683,10 +640,11 @@ Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
   return finish(e);
 }
 
-Expr *Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range) {
+Expr *
+Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range, size_t correctedAt) {
   Expr *e = items[0];
   for (size_t i = 1; i < count; ++i) {
-    e = Sema_actOnBinary(s, EXPR_OP_COMMA, range.start, e, items[i]);
+    e = Sema_actOnBinary(s, EXPR_OP_COMMA, range.start, e, items[i], i >= correctedAt);
     if (e->kind == EXPR_RECOVERY)
       return NULL;
   }

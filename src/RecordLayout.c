@@ -479,6 +479,10 @@ uint64_t RecordType_memberBitOffset(QualType t, size_t i) {
   return r->u.tag.bitOffsets[i];
 }
 
+bool RecordType_isLastMember(QualType t, size_t i) {
+  return QualType_kind(t) == TY_UNION || i + 1 == RecordType_memberCount(t);
+}
+
 bool RecordType_findMember(
     QualType t,
     const UniqString *name,

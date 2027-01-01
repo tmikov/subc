@@ -46,6 +46,15 @@ void ConstAddress_initCompoundLiteral(ConstAddress *a, const ConstCompoundLitera
   a->mostDerivedType = literal->type;
 }
 
+void ConstAddress_initMember(ConstAddress *a, const Expr *member) {
+  assert(member->kind == EXPR_MEMBER && "a member access");
+  memset(a, 0, sizeof(*a));
+  a->baseKind = CONST_BASE_MEMBER;
+  a->base.member = member;
+  a->baseType = member->type;
+  a->mostDerivedType = member->type;
+}
+
 void ConstAddress_initNull(ConstAddress *a, QualType pointee) {
   memset(a, 0, sizeof(*a));
   a->baseKind = CONST_BASE_NONE;
@@ -187,7 +196,7 @@ static bool checkNull(ConstAddress *a, ConstSubobjectKind kind, ConstDetail *d) 
 
 /// Clang's checkSubobject(): whether a subobject of what \p a designates may be added to its
 /// path: not of a null pointer (but for an array's decay), not past the end of an object (its
-/// path becomes unknown), not after the element of an array of unknown bound.
+/// path becomes unknown). An array of unknown bound has at least the element designated.
 ///
 /// \param a The address.
 /// \param kind What is done to it.
@@ -196,7 +205,7 @@ static bool checkNull(ConstAddress *a, ConstSubobjectKind kind, ConstDetail *d) 
 static bool checkSubobject(ConstAddress *a, ConstSubobjectKind kind, ConstDetail *d) {
   if (kind != CONST_SUBOBJECT_ARRAY_ELEMENT && !checkNull(a, kind, d))
     return false;
-  if (a->invalid || isUnsizedElement(a))
+  if (a->invalid)
     return false;
   if (ConstAddress_isOnePastTheEnd(a)) {
     keep(d, CONST_PROBLEM_PAST_END_SUBOBJECT);
@@ -215,11 +224,7 @@ ConstProblem ConstAddress_member(
     ConstDetail *d) {
   ConstValue_detailInit(d);
   const RecordMember *m = RecordType_member(record, index);
-  if (m->bitWidth >= 0) {
-    // A bit-field has no address; a read of one goes through the value of its record.
-    d->hasValue = false;
-    return CONST_PROBLEM_NONE;
-  }
+  // Of a bit-field, whose address only a read of it has, the byte its first bit is in, as Clang.
   uint64_t offset = RecordType_memberBitOffset(record, index) / 8;
   a->offset += offset;
   if (offset)
@@ -377,6 +382,28 @@ static void pathArrayDone(PathArray *p) {
     free(p->items);
 }
 
+bool ConstAddress_isAtEnd(const ConstAddress *a) {
+  assert(!a->invalid && "a known path");
+  PathArray p;
+  pathArrayInit(&p, a);
+  QualType t = a->baseType;
+  bool atEnd = true;
+  for (uint32_t i = 0; i < p.count && atEnd; ++i) {
+    const ConstPathEntry *e = p.items[i];
+    if (e->record.type) {
+      atEnd = RecordType_isLastMember(e->record, (size_t)e->index);
+      t = RecordType_member(e->record, (size_t)e->index)->type;
+      continue;
+    }
+    // Nothing is known of the bound of an array without one, so any element may be its last.
+    bool unsized = i == 0 && a->firstEntryIsUnsizedArray;
+    atEnd = i + 1 == p.count || unsized || e->index + 1 == ArrayType_size(t);
+    t = ArrayType_element(t);
+  }
+  pathArrayDone(&p);
+  return atEnd;
+}
+
 /// Clang's FindDesignatorMismatch().
 ///
 /// \param a The entries of a path.
@@ -462,6 +489,8 @@ bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b) {
     return a->base.string == b->base.string;
   case CONST_BASE_COMPOUND_LITERAL:
     return a->base.literal == b->base.literal;
+  case CONST_BASE_MEMBER:
+    return a->base.member == b->base.member;
   }
   return false;
 }
@@ -486,6 +515,8 @@ bool ConstAddress_isGlobal(const ConstAddress *a) {
     return a->base.decl->kind == DECL_FUNCTION || a->base.decl->duration == STORAGE_STATIC;
   case CONST_BASE_COMPOUND_LITERAL:
     return a->base.literal->isStatic;
+  case CONST_BASE_MEMBER:
+    return false;
   }
   return false;
 }
@@ -515,16 +546,16 @@ static bool isPastCompleteObject(const ConstAddress *a) {
 }
 
 /// \param a An address.
-/// \return whether its base is an object of an array type of size zero or of unknown bound
-///   (Clang's isZeroSized()).
+/// \return whether its base is an object of an array type of size zero, of unknown bound or of
+///   variable length, whose size is zero in Clang (its isZeroSized()).
 static bool isZeroSized(const ConstAddress *a) {
   if (a->baseKind != CONST_BASE_DECL || a->base.decl->kind != DECL_VAR)
     return false;
   QualType t = a->baseType;
   if (QualType_kind(t) != TY_ARRAY)
     return false;
-  return !QualType_isComplete(t) ||
-      (QualType_hasConstantSize(t) && !QualType_isTooLarge(t) && QualType_sizeOf(t) == 0);
+  return !QualType_isComplete(t) || !QualType_hasConstantSize(t) ||
+      (!QualType_isTooLarge(t) && QualType_sizeOf(t) == 0);
 }
 
 /// Record a failed comparison of different bases, with the operands its text prints.
@@ -676,6 +707,9 @@ static void formatBase(TypeTable *tt, const ConstAddress *a, StringBuffer *out) 
     return;
   case CONST_BASE_COMPOUND_LITERAL:
     Expr_print(a->base.literal->expr, tt, false, out);
+    return;
+  case CONST_BASE_MEMBER:
+    Expr_print(a->base.member, tt, false, out);
     return;
   case CONST_BASE_NONE:
     break;

@@ -16,7 +16,7 @@ from collections import Counter, namedtuple
 
 from tree_clang import (ATTRIBUTE_ARGUMENTS, HOLES, TAG_PLACE_RE, TreeError, Type,
                         array_length)
-from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, NOT_CONSTANT,
+from tree_rules import (BOUND_RE, BUILTIN_TYPE, INT_MAX, NAME_RE, NONNULL, NOT_CONSTANT,
                         PARAMETER_QUALIFIER_RE, QUALIFIER, RULE_NAMED, RULES, TAG_RE, TEXT_CHANGES,
                         TYPE_SOURCES, TYPEOF_RE, VA_BUILTINS, WORD_RE, NodeRules, by_value,
                         count_nodes, drops_attribute, folded_bounds, function_named, is_cast,
@@ -26,7 +26,7 @@ from tree_rules import (BOUND_RE, BUILTIN_TYPE, NAME_RE, NONNULL, NOT_CONSTANT,
 VA_LIST = "__builtin_va_list"
 # An array that a string can initialize.
 STRING_TYPE_RE = re.compile(r"[\w ]+\[\d+\]")
-INT_MIN, INT_MAX = -(1 << 31), (1 << 31) - 1
+INT_MIN = -INT_MAX - 1
 # The attributes whose argument Clang's output has, unless it is empty.
 SHOWN_ARGUMENTS = {kind[:-len("Attr")].lower() for kind in ATTRIBUTE_ARGUMENTS}
 # The hexadecimal digits of the encodings of `_Float16`, `float` and `double`, which every host
@@ -581,13 +581,18 @@ class Comparison(NodeRules):
     def folded(self, x, y):
         """Of Clang's Type x and subc's, y, that are the same but for bounds which x has as numbers:
         [whether subc's dump tells the value of each such bound]; it is empty if there is none. None
-        if the two differ in anything else, or if a number is another one than the value."""
+        if the two differ in anything else, or if a number is another one than the value. In a list
+        of parameters a name may be that of one, which no text of a type has."""
         pairs = {}
         for left, right in zip(x[:2], y[:2]):
             bounds = folded_bounds(self.changed(left), plain_unnamed(right))
-            if bounds is None or any(pairs.setdefault(b, n) != n for b, n in bounds):
+            if bounds is None:
                 return None
-        values = [(value_of_bound(b, self.known_value), n) for b, n in pairs.items()]
+            for bound, number, is_outside in bounds:
+                if pairs.setdefault((bound, is_outside), number) != number and is_outside:
+                    return None
+        values = [(value_of_bound(b, self.known_value) if is_outside else None, n)
+                  for (b, is_outside), n in pairs.items()]
         return None if any(v not in (None, n) for v, n in values) else \
             [v is not None for v, _ in values]
 
@@ -611,8 +616,10 @@ class Comparison(NodeRules):
 
     def declare_value(self, frame):
         """Remember the value that subc's node of a declaration gives to its name: that of an
-        enumerator, or of a `const` object whose initializer is an integer of its type; an object of
-        an arithmetic type that is not `const` has none."""
+        enumerator, or of an object whose type is that of its initializer, an integer, but for the
+        `const`, so that no conversion changes it; an object of an arithmetic type that is not
+        `const` has none. A typedef name has no value, but may hide an object. An enumerator that is
+        declared in an expression, which subc's dump does not have, is not seen."""
         b = frame.b
         name, value = b.keys.get("name"), None
         if b.kind == "EnumConstantDecl":
@@ -621,9 +628,10 @@ class Comparison(NodeRules):
             text = b.keys["type"].desugared
             if re.fullmatch(r"(?!const )[\w ]+", text):
                 value = NOT_CONSTANT
-            elif b.kids and b.kids[0].kind == "IntegerLiteral" and "volatile" not in text:
+            elif b.kids and b.kids[0].kind == "IntegerLiteral" and \
+                    text == f"const {b.kids[0].keys['type'].desugared}":
                 value = b.kids[0].keys.get("value")
-        elif b.kind != "FunctionDecl":
+        elif b.kind not in ("FunctionDecl", "TypedefDecl"):
             return
         values = self.values if self.in_function and frame.parent else self.file_values
         values[name] = None if name in values else value
@@ -931,9 +939,6 @@ class Comparison(NodeRules):
             if x is None and y is not None and key != "function" and \
                     not (y and name.replace("_", "") in SHOWN_ARGUMENTS):
                 self.result.not_in_clang[f"the argument of `{name}`"] += 1
-            elif y is None and x is not None and key == "argument" \
-                    and frame.a.kind in ("RecordDecl", "EnumDecl"):
-                self.result.not_in_subc[f"the argument of the `{name}` of a tag"] += 1
             elif x != y:
                 self.report(frame, f"{key} of `{name}`", x, y)
         if "decl" in left.keys or "decl" in right.keys:

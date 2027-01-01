@@ -81,6 +81,11 @@ static int entryOf(const Decl *d) {
   return (int)Decl_extra(d)->builtinIndex - 1;
 }
 
+bool Sema_isUnevaluatedBuiltin(const Decl *d) {
+  int i = entryOf(d);
+  return i >= 0 && strchr(kTable[i].attrs, 'u') != NULL;
+}
+
 bool Sema_isLibraryBuiltin(const Decl *d) {
   int i = entryOf(d);
   return i >= 0 && strchr(kTable[i].attrs, 'f') != NULL;
@@ -350,7 +355,7 @@ void Sema_addBuiltinMarks(Sema *s, Decl *d) {
   if (strchr(attrs, 'c') || strchr(attrs, 'g') || (!isLinux && strchr(attrs, 'e')) ||
       (isLinux && isFma))
     d->isConst = true;
-  d->isPure = !d->isConst && (d->isPure || strchr(attrs, 'U'));
+  d->isPure = d->isPure || strchr(attrs, 'U');
 }
 
 Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {

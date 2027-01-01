@@ -82,6 +82,10 @@ __attribute__((constructor, visibility("hidden"))) void ctor(void) {}
 __attribute__((weak, used, malloc, returns_nonnull)) void *many(void) {
   return (void *)1;
 }
+__attribute__((nonnull(1, 1 + 2))) void someNonNull(int *p, int n, int *q);
+__attribute__((nonnull)) void allNonNull(int (*p)(int *) __attribute__((nonnull(1))));
+__attribute__((sentinel(1))) void ended(int n, ...);
+void (*endedPointer)(int n, ...) __attribute__((sentinel));
 int asmname(void) __asm__("other_name");
 int asmname(void) {
   return 1;

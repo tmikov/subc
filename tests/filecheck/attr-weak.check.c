@@ -49,6 +49,7 @@ void f1(void) {
 // CHECK-NEXT: {{.*}}.c:16:56: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:17:12: warning: comparison of function 'b3' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:17:12: note: prefix with the address-of operator to silence this warning
+// CHECK-NEXT: {{.*}}.c:17:12: note: suffix with parentheses to turn this into a function call
 // CHECK-NEXT: {{.*}}.c:18:67: warning: comparison of address of 'b6' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:18:70: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:19:14: error: initializer element is not a compile-time constant
@@ -66,9 +67,11 @@ void f1(void) {
 // CHECK-NEXT: {{.*}}.c:27:47: warning: comparison of address of 'e2' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:27:65: warning: comparison of function 'e3' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:27:65: note: prefix with the address-of operator to silence this warning
+// CHECK-NEXT: {{.*}}.c:27:65: note: suffix with parentheses to turn this into a function call
 // CHECK-NEXT: {{.*}}.c:27:86: warning: address of 'e2' will always evaluate to 'true'
 // CHECK-NEXT: {{.*}}.c:28:10: warning: comparison of function 'e3' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:28:10: note: prefix with the address-of operator to silence this warning
+// CHECK-NEXT: {{.*}}.c:28:10: note: suffix with parentheses to turn this into a function call
 // CHECK-NEXT: {{.*}}.c:28:74: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:32:16: warning: comparison of address of 'c6.b' equal to a null pointer is always false
 // CHECK-NEXT: {{.*}}.c:33:81: warning: comparison of address of 'l3' equal to a null pointer is always false
@@ -87,6 +90,7 @@ void f1(void) {
 // CHECK-NEXT: {{.*}}.c:16:56: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:17:12: warning: comparison of function 'b3' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:17:12: note: prefix with the address-of operator to silence this warning
+// CHECK-NEXT: {{.*}}.c:17:12: note: suffix with parentheses to turn this into a function call
 // CHECK-NEXT: {{.*}}.c:18:67: warning: comparison of address of 'b6' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:18:70: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:19:14: error: initializer element is not a compile-time constant
@@ -104,9 +108,11 @@ void f1(void) {
 // CHECK-NEXT: {{.*}}.c:27:47: warning: comparison of address of 'e2' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:27:65: warning: comparison of function 'e3' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:27:65: note: prefix with the address-of operator to silence this warning
+// CHECK-NEXT: {{.*}}.c:27:65: note: suffix with parentheses to turn this into a function call
 // CHECK-NEXT: {{.*}}.c:27:86: warning: address of 'e2' will always evaluate to 'true'
 // CHECK-NEXT: {{.*}}.c:28:10: warning: comparison of function 'e3' not equal to a null pointer is always true
 // CHECK-NEXT: {{.*}}.c:28:10: note: prefix with the address-of operator to silence this warning
+// CHECK-NEXT: {{.*}}.c:28:10: note: suffix with parentheses to turn this into a function call
 // CHECK-NEXT: {{.*}}.c:28:74: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:32:16: warning: comparison of address of 'c6.b' equal to a null pointer is always false
 // CHECK-NEXT: {{.*}}.c:33:81: warning: comparison of address of 'l3' equal to a null pointer is always false

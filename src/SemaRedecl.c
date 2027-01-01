@@ -83,10 +83,7 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
     extra->asmLabel = oldExtra->asmLabel;
     extra->asmLabelLoc = oldExtra->asmLabelLoc;
   }
-  if (!d->deprecated && old->deprecated) {
-    d->deprecated = true;
-    Decl_extraForWrite(d, s->alloc)->deprecatedMessage = oldExtra->deprecatedMessage;
-  }
+  Sema_inheritAvailability(s, d, old);
   // The larger alignment wins, as in Clang's mergeAlignedAttrs(), which merges none if one is not
   // known because of an error.
   if (!old->alignUnknown && !d->alignUnknown && old->alignedAttr > d->alignedAttr)
@@ -97,8 +94,10 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
   d->gnuInline = d->gnuInline || old->gnuInline;
   d->transparentUnion = d->transparentUnion || old->transparentUnion;
   d->isConst = d->isConst || old->isConst;
-  d->isPure = !d->isConst && (d->isPure || old->isPure);
+  d->isPure = d->isPure || old->isPure;
   d->warnUnusedResult = d->warnUnusedResult || old->warnUnusedResult;
+  d->allocSize = d->allocSize || old->allocSize;
+  Sema_inheritArgumentAttrs(s, d, old);
 }
 
 void Sema_makeVisible(Sema *s, Decl *d) {
@@ -286,8 +285,11 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
     break;
   case ATTR_DEPRECATED:
     d->deprecated = false;
-    if (d->extra)
-      d->extra->deprecatedMessage = StringRef_empty();
+    d->extra->deprecated = NULL;
+    break;
+  case ATTR_UNAVAILABLE:
+    d->unavailable = false;
+    d->extra->unavailable = NULL;
     break;
   case ATTR_UNUSED:
     d->unused = false;
@@ -309,6 +311,15 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
     break;
   case ATTR_CLEANUP:
     d->extra->cleanup = NULL;
+    break;
+  case ATTR_NONNULL:
+    d->extra->nonNull = NULL;
+    break;
+  case ATTR_RETURNS_NONNULL:
+    d->extra->returnsNonNullLoc = NULL;
+    break;
+  case ATTR_SENTINEL:
+    d->extra->sentinel = NULL;
     break;
   default:
     // `mode` has changed the type, which stays.
@@ -399,7 +410,8 @@ void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old) {
 }
 
 /// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type, not
-/// variably modified. The new one keeps the earlier one's `aligned` if it is larger than its own.
+/// variably modified. The new one keeps the earlier one's `aligned` if it is larger than its own,
+/// and its `warn_unused_result`.
 ///
 /// \param s The state.
 /// \param d The new typedef.
@@ -432,10 +444,14 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
     Sema_keepConflicting(s, d);
     return;
   }
-  // The larger `aligned` of the two stays, as in Clang (mergeAlignedAttrs()) and GCC.
+  // The larger `aligned` of the two stays, as in Clang (mergeAlignedAttrs()) and GCC; and
+  // `warn_unused_result`.
   QualType type = d->type;
-  if (old->alignedAttr > d->alignedAttr)
-    type = TypeTable_typedef(s->types, d->ident->name, newType, old->alignedAttr);
+  unsigned align = old->alignedAttr > d->alignedAttr ? old->alignedAttr : d->alignedAttr;
+  if (old->warnUnusedResult || d->warnUnusedResult)
+    type = TypeTable_warnedTypedef(s->types, d->ident->name, newType, align);
+  else if (align != d->alignedAttr)
+    type = TypeTable_typedef(s->types, d->ident->name, newType, align);
   Sema_linkRedeclaration(s, d, old, type);
 }
 

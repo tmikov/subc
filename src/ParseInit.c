@@ -217,17 +217,18 @@ static bool parseItemParts(Parser *p, InitItem *item) {
 static COMPILER_NEVER_INLINE bool parseItem(Parser *p) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   InitItem item;
-  if (!parseItemParts(p, &item)) {
-    Sema_loseWaitingTypos(p->sema_, open);
-  } else {
+  bool ok = parseItemParts(p, &item);
+  if (ok) {
     Sema_reportWaitingTypos(p->sema_, open);
-    if (!Sema_hasUndeclared(p->sema_, open)) {
-      ParserStack_push(&p->initItems_, &item, sizeof(item));
-      return true;
-    }
+    ok = !Sema_hasUndeclared(p->sema_, open);
+  } else {
+    Sema_loseWaitingTypos(p->sema_, open);
   }
+  // The names corrected in it are taken too.
   Sema_closeUndeclared(p->sema_, open, NULL);
-  return false;
+  if (ok)
+    ParserStack_push(&p->initItems_, &item, sizeof(item));
+  return ok;
 }
 
 InitList *Parser_parseBraceInitializer(Parser *p) {
@@ -244,6 +245,7 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
         WARN_C23_EMPTY_INITIALIZER,
         "use of an empty initializer is a C23 extension");
     list->rbrace = Parser_consume(p).start;
+    list->end = p->prevEnd_;
     return list;
   }
   GrowableBuffer *stack = &p->initItems_;
@@ -263,6 +265,7 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   size_t count = ParserStack_count(stack, sizeof(InitItem)) - base;
   list->rbrace = Parser_kind(p) == TOK_RBRACE ? Parser_tokLoc(p) : p->prevEnd_;
   BracketEnd end = Parser_endBracket(p, &br);
+  list->end = p->prevEnd_;
   bool closed = end == BRACKET_CLOSED || end == BRACKET_CLOSED_AFTER_SEMI;
   if (count) {
     list->items = BumpAlloc_alloc(p->sema_->cur, count * sizeof(InitItem));

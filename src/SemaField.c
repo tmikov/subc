@@ -80,6 +80,9 @@ void Sema_startRecord(Sema *s, Decl *tag, const TagHead *head) {
   f.invalid = tag->invalid;
   Sema_processTagAttrs(s, &head->attrs, tag->type, &f.keywordAttrs);
   Sema_takeForwardAttrs(s, tag->type, &f.keywordAttrs);
+  Sema_applyTagAttrs(s, tag, &f.keywordAttrs);
+  if (tag->prev)
+    Sema_inheritAvailability(s, tag, tag->prev);
   f.keywordTransparent = AttrList_find(&head->attrs, ATTR_TRANSPARENT_UNION);
   Sema_pushTagFrame(s, &f);
 }
@@ -330,11 +333,11 @@ static bool injectAnonymousMembers(Sema *s, QualType type) {
   return ok;
 }
 
-void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
+Decl *Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
   bool isTag = ds->type == TST_STRUCT || ds->type == TST_UNION || ds->type == TST_ENUM;
   // As Clang's ParsedFreeStandingDeclSpec() in a record, in its order.
   if (isTag && ds->tagDecl->invalid)
-    return;
+    return NULL;
   if (ds->quals & QUAL_RESTRICT)
     SourceMgr_reportError(s->sm, ds->restrictLoc, "restrict requires a pointer or reference");
   if ((ds->type == TST_STRUCT || ds->type == TST_UNION) && !ds->tagDecl->ident &&
@@ -358,18 +361,19 @@ void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
     if (!injectAnonymousMembers(s, type) || attrs.invalid)
       decl->invalid = true;
     addMember(s, decl, type, -1, &attrs);
-    return;
+    return decl;
   }
   // After a type specifier reported as an error, Clang says nothing more. In a record, only an
   // enumeration without a tag declares something (its constants).
   if (ds->type == TST_ERROR && !ds->typeHasError)
-    return;
+    return NULL;
   if (!isTag || ds->tagDecl->ident) {
     SourceMgr_reportWarningWithRange(
         s->sm, ds->range, WARN_NO_DECLARATORS, "declaration does not declare anything");
-    return;
+    return NULL;
   }
   Sema_warnTagDeclSpecifiers(s, ds);
+  return ds->tagDecl;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -487,6 +491,7 @@ void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
 
   DeclAttrs after;
   Sema_processTagAttrsAt(s, attrs, tag->type, TAG_ATTRS_AFTER_BRACE, members, count, &after);
+  Sema_applyTagAttrs(s, tag, &after);
   RecordAttrs ra;
   memset(&ra, 0, sizeof(ra));
   ra.packed = f->keywordAttrs.packed || after.packed;
